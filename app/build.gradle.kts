@@ -211,11 +211,11 @@ dependencies {
     // DexKit — dynamic symbol resolution for Xiaomi symbols that get renamed across ROM
     // versions. Brought in by the 2885511 sync; used only under the optional DexKit arm of
     // SymbolResolver (bundled reflection stays the fast path).
-    implementation("org.luckypray:dexkit:2.3.0")
+    implementation("org.luckypray:dexkit:2.3.1")
     // lyricon subscriber SDK — consumes lyrics from lyricon's central service
     // (Xposed-injected into com.android.systemui). Transitively pulls in
     // io.github.proify.lyricon.lyric:model (the Song/RichLyricLine model).
-    implementation("io.github.proify.lyricon:subscriber:0.1.70")
+    implementation("io.github.proify.lyricon:subscriber:0.1.85")
     // SuperLyricApi — Binder-based receiver for lyrics published by the SuperLyric
     // Xposed module (com.hchen.superlyricapi: SuperLyricHelper / ISuperLyricReceiver).
     // 3.7 起支持全量歌词包（allLyrics/currentLyricIndex/duration/position/lyricId）与
