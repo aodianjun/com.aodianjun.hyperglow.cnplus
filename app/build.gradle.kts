@@ -220,7 +220,7 @@ dependencies {
     // Xposed module (com.hchen.superlyricapi: SuperLyricHelper / ISuperLyricReceiver).
     // 3.7 起支持全量歌词包（allLyrics/currentLyricIndex/duration/position/lyricId）与
     // 行级 translation/secondary；旧版模块（≤3.4）的逐行包在新 jar 下仍按旧语义解析。
-    implementation("com.github.HChenX:SuperLyricApi:3.7")
+    implementation("com.github.HChenX:SuperLyricApi:4.0")
     // LyricInfo needs no dependency: it injects lyrics into MediaSession metadata
     // (MediaMetadata.extras.lyricInfo, elrc format), consumed via MediaSessionManager.
     compileOnly("io.github.libxposed:api:102.0.0")
