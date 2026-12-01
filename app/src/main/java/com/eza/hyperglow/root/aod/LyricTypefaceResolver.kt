@@ -95,10 +95,14 @@ object LyricTypefaceResolver {
     }
 
     private fun queryProviderVersion(cacheContext: Context, family: String): String? = runCatching {
+        // Provider 的 call() 只拿得到 arg、拿不到 URI;字体 id 必须走 arg。
+        // 传 null 会被 Provider 当成历史单槽 custom.ttf,多字体 id 永远查不到版本,
+        // 最终静默回退默认字体(预览正常、实机不生效)。
+        val id = CustomFontContract.fontIdOf(family) ?: return@runCatching null
         val result = cacheContext.contentResolver.call(
             CustomFontContract.customFontUri(family),
             CustomFontContract.METHOD_VERSION,
-            null,
+            id,
             null
         )
         result?.getString(CustomFontContract.EXTRA_VERSION)

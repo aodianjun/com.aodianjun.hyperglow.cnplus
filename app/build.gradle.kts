@@ -193,20 +193,21 @@ dependencies {
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-rc01")
-    implementation("top.yukonga.miuix.kmp:miuix-icons-android:0.9.5-rc01")
-    implementation("top.yukonga.miuix.kmp:miuix-preference-android:0.9.5-rc01")
+    implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-rc03")
+    // 可变符号图标:AppIcons 从这里取图标并转成静态 ImageVector。
+    implementation("top.yukonga.miuix.kmp:miuix-icons-symbol-android:0.9.5-rc03")
+    implementation("top.yukonga.miuix.kmp:miuix-preference-android:0.9.5-rc03")
     // 背景生效时顶栏的渐变模糊(backdrop 渐进式纹理模糊,RuntimeShader 路径需 API 33+,与 minSdk 一致)。
-    implementation("top.yukonga.miuix.kmp:miuix-blur-android:0.9.5-rc01")
+    implementation("top.yukonga.miuix.kmp:miuix-blur-android:0.9.5-rc03")
     // 玻璃渲染原语:EdgeStroke / GlassShape / GlassStyle(0.9.5 起从 blur.highlight 迁移过来)。
-    implementation("top.yukonga.miuix.kmp:miuix-material-android:0.9.5-rc01")
+    implementation("top.yukonga.miuix.kmp:miuix-material-android:0.9.5-rc03")
     // 官方玻璃组件:GlassNavigationBar / GlassSegmentedTabRow 等,材质由本项目的调参映射后传入。
-    implementation("top.yukonga.miuix.kmp:miuix-glass-android:0.9.5-rc01")
+    implementation("top.yukonga.miuix.kmp:miuix-glass-android:0.9.5-rc03")
     // 连续圆角(超椭圆):玻璃胶囊/分段的轮廓与裁剪共用同一 Path,避免圆弧折角。
-    implementation("top.yukonga.miuix.kmp:miuix-squircle-android:0.9.5-rc01")
+    implementation("top.yukonga.miuix.kmp:miuix-squircle-android:0.9.5-rc03")
     // miuix-nav:连续栈深度导航运行时,承载 App 内界面返回栈;系统预测性返回手势按 1:1
     // 跟手驱动转场(NavDisplay 内置 PredictiveBackHandler,经 androidx.navigationevent 接入)。
-    implementation("top.yukonga.miuix.kmp:miuix-nav-android:0.9.5-rc01")
+    implementation("top.yukonga.miuix.kmp:miuix-nav-android:0.9.5-rc03")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.10.0")
     // HyperMusicCover 的歌词解析器（Apache-2.0）：TTML/LRC/YRC/QRC/KRC/Lyricify 统一进 AutoParser。
@@ -215,16 +216,16 @@ dependencies {
     // DexKit — dynamic symbol resolution for Xiaomi symbols that get renamed across ROM
     // versions. Brought in by the 2885511 sync; used only under the optional DexKit arm of
     // SymbolResolver (bundled reflection stays the fast path).
-    implementation("org.luckypray:dexkit:2.3.0")
+    implementation("org.luckypray:dexkit:2.3.1")
     // lyricon subscriber SDK — consumes lyrics from lyricon's central service
     // (Xposed-injected into com.android.systemui). Transitively pulls in
     // io.github.proify.lyricon.lyric:model (the Song/RichLyricLine model).
-    implementation("io.github.proify.lyricon:subscriber:0.1.70")
+    implementation("io.github.proify.lyricon:subscriber:0.1.85")
     // SuperLyricApi — Binder-based receiver for lyrics published by the SuperLyric
     // Xposed module (com.hchen.superlyricapi: SuperLyricHelper / ISuperLyricReceiver).
     // 3.7 起支持全量歌词包（allLyrics/currentLyricIndex/duration/position/lyricId）与
     // 行级 translation/secondary；旧版模块（≤3.4）的逐行包在新 jar 下仍按旧语义解析。
-    implementation("com.github.HChenX:SuperLyricApi:3.7")
+    implementation("com.github.HChenX:SuperLyricApi:4.0")
     // LyricInfo needs no dependency: it injects lyrics into MediaSession metadata
     // (MediaMetadata.extras.lyricInfo, elrc format), consumed via MediaSessionManager.
     compileOnly("io.github.libxposed:api:102.0.0")

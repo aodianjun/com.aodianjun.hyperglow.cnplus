@@ -45,7 +45,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -81,7 +80,6 @@ import com.eza.hyperglow.aod.AodRenderPreferences
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toArgb
@@ -153,19 +151,6 @@ import com.eza.hyperglow.root.surface.WidgetMeasurement
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Album
-import top.yukonga.miuix.kmp.icon.extended.ExpandMore
-import top.yukonga.miuix.kmp.icon.extended.Layers
-import top.yukonga.miuix.kmp.icon.extended.Location
-import top.yukonga.miuix.kmp.icon.extended.Lock
-import top.yukonga.miuix.kmp.icon.extended.Music
-import top.yukonga.miuix.kmp.icon.extended.Notes
-import top.yukonga.miuix.kmp.icon.extended.Photos
-import top.yukonga.miuix.kmp.icon.extended.Sidebar
-import top.yukonga.miuix.kmp.icon.extended.Theme
-import top.yukonga.miuix.kmp.icon.extended.Tune
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.ColorPicker
@@ -173,13 +158,13 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 /**
  * 歌词外观设置本体(息屏/锁屏共用一份实现,[surface] 决定编辑哪一面):顶部常驻可折叠实时预览
@@ -1788,7 +1773,7 @@ internal fun LyricAppearanceSection(
     }
 
     if (showMaterialTuningDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.setting_material_tuning),
             summary = stringResource(R.string.summary_material_tuning),
@@ -1846,7 +1831,7 @@ internal fun LyricAppearanceSection(
     }
 
     if (activePartsEditor) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.setting_song_info_parts),
             show = true,
@@ -1955,16 +1940,17 @@ internal fun LyricAppearanceSection(
         var text by remember(activePureMusicTextEditor) {
             mutableStateOf(selectedProfile.pureMusicText)
         }
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.setting_pure_music_text),
             show = true,
             onDismissRequest = { activePureMusicTextEditor = false }
         ) {
             Column(Modifier.dialogScrollable()) {
-                TextField(
+                AppTextField(
                     value = text,
-                    onValueChange = { text = it.take(PURE_MUSIC_TEXT_MAX_LENGTH) },
+                    onValueChange = { text = it },
+                    transform = { it.take(PURE_MUSIC_TEXT_MAX_LENGTH) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     label = stringResource(R.string.pure_music_text_hint),
@@ -1975,12 +1961,12 @@ internal fun LyricAppearanceSection(
                     ),
                     cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = {
+                    onDone = {
                         updateSelected {
                             it.copy(pureMusicText = normalizePureMusicText(text))
                         }
                         activePureMusicTextEditor = false
-                    })
+                    }
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(
@@ -2013,7 +1999,7 @@ internal fun LyricAppearanceSection(
             // 辅助文字内容:多选。逐项勾选即时生效(不关闭弹窗);勾选态用本地状态推进——
             // AodChoice.current 是打开弹窗那一刻的快照,拿它判勾选会永远停在打开时的样子。
             var mode by remember(selected) { mutableStateOf(selected.current) }
-            WindowDialog(
+            AppDialog(
                 motion = appDialogMotion,
                 title = stringResource(selected.kind.titleRes),
                 show = true,
@@ -2043,7 +2029,7 @@ internal fun LyricAppearanceSection(
                 onDismiss = { activeChoice = null }
             )
         } else {
-            WindowDialog(
+            AppDialog(
                 motion = appDialogMotion,
                 title = stringResource(selected.kind.titleRes),
                 show = true,
@@ -2547,7 +2533,7 @@ private fun FontChoiceDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    WindowDialog(
+    AppDialog(
         motion = appDialogMotion,
         title = stringResource(selected.kind.titleRes),
         show = true,
@@ -2634,7 +2620,7 @@ private fun PaletteColorPickerDialog(
     onReset: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    WindowDialog(
+    AppDialog(
         motion = appDialogMotion,
         title = stringResource(R.string.dialog_pick_color),
         summary = stringResource(key.titleRes),
@@ -2698,7 +2684,7 @@ private fun SpectrumColorPickerDialog(
     onReset: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    WindowDialog(
+    AppDialog(
         motion = appDialogMotion,
         title = stringResource(R.string.palette_spectrum),
         summary = stringResource(R.string.dialog_pick_color),
@@ -3235,10 +3221,11 @@ private fun AppearanceSectionRail(
                     }
                 }
                 IconButton(onClick = onExpand, modifier = Modifier.size(24.dp)) {
-                    Icon(
-                        imageVector = MiuixIcons.Regular.ExpandMore,
+                    AppIcon(
+                        symbol = AppSymbols.ExpandMore,
                         contentDescription = stringResource(R.string.appearance_nav_toggle),
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(16.dp),
+                        weight = SymbolWeights.Light
                     )
                 }
             }
@@ -3285,8 +3272,8 @@ private fun AppearanceSectionRail(
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(onClick = onCollapse) {
-                        Icon(
-                            imageVector = MiuixIcons.Regular.Sidebar,
+                        AppIcon(
+                            symbol = AppSymbols.Sidebar,
                             contentDescription = stringResource(R.string.appearance_nav_toggle)
                         )
                     }
@@ -3314,14 +3301,19 @@ private fun AppearanceSectionRail(
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = appearanceSectionIcon(anchor),
+                            AppIcon(
+                                symbol = appearanceSectionIcon(anchor),
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp),
                                 tint = if (selected) {
                                     MiuixTheme.colorScheme.primary
                                 } else {
                                     MiuixTheme.colorScheme.onSurfaceContainerVariant
+                                },
+                                weight = if (selected) {
+                                    SymbolWeights.Medium
+                                } else {
+                                    SymbolWeights.Regular
                                 }
                             )
                             Spacer(Modifier.width(6.dp))
@@ -3342,15 +3334,15 @@ private fun AppearanceSectionRail(
     }
 }
 
-private fun appearanceSectionIcon(anchor: String): ImageVector = when (anchor) {
-    GlobalSearchAnchor.APPEARANCE_PLACEMENT -> MiuixIcons.Regular.Location
-    GlobalSearchAnchor.APPEARANCE_TEXT_LANGUAGE -> MiuixIcons.Regular.Notes
-    GlobalSearchAnchor.APPEARANCE_SONG_INFO -> MiuixIcons.Regular.Album
-    GlobalSearchAnchor.APPEARANCE_TEXT_STYLE -> MiuixIcons.Regular.Theme
-    GlobalSearchAnchor.APPEARANCE_EFFECTS -> MiuixIcons.Regular.Tune
-    GlobalSearchAnchor.APPEARANCE_SPECTRUM -> MiuixIcons.Regular.Music
-    GlobalSearchAnchor.APPEARANCE_SPRITES -> MiuixIcons.Regular.Layers
-    GlobalSearchAnchor.APPEARANCE_COLORS -> MiuixIcons.Regular.Photos
-    GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_CARD -> MiuixIcons.Regular.Lock
-    else -> MiuixIcons.Regular.Sidebar
+private fun appearanceSectionIcon(anchor: String): VariableSymbol = when (anchor) {
+    GlobalSearchAnchor.APPEARANCE_PLACEMENT -> AppSymbols.Location
+    GlobalSearchAnchor.APPEARANCE_TEXT_LANGUAGE -> AppSymbols.Notes
+    GlobalSearchAnchor.APPEARANCE_SONG_INFO -> AppSymbols.Album
+    GlobalSearchAnchor.APPEARANCE_TEXT_STYLE -> AppSymbols.Theme
+    GlobalSearchAnchor.APPEARANCE_EFFECTS -> AppSymbols.Tune
+    GlobalSearchAnchor.APPEARANCE_SPECTRUM -> AppSymbols.Music
+    GlobalSearchAnchor.APPEARANCE_SPRITES -> AppSymbols.Layers
+    GlobalSearchAnchor.APPEARANCE_COLORS -> AppSymbols.Photos
+    GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_CARD -> AppSymbols.Lock
+    else -> AppSymbols.Sidebar
 }

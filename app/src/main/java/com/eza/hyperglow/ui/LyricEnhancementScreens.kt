@@ -44,7 +44,6 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -471,7 +470,7 @@ internal fun PluginCacheScreen(
     }
 
     detailEntry?.let { entry ->
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = entry.title,
             summary = entry.summary,
@@ -523,7 +522,7 @@ internal fun PluginCacheScreen(
     }
 
     if (showClearAll) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.plugin_cache_clear_confirm_title),
             summary = stringResource(R.string.plugin_cache_clear_confirm_summary),
@@ -669,7 +668,7 @@ internal fun PluginChainCacheScreen(
     }
 
     detailEntry?.let { entry ->
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = entry.displayTitle,
             summary = chainCacheEntrySummary(context, entry),
@@ -731,7 +730,7 @@ internal fun PluginChainCacheScreen(
     }
 
     if (showClearAll) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.plugin_cache_clear_confirm_title),
             summary = stringResource(R.string.chain_cache_clear_confirm_summary),

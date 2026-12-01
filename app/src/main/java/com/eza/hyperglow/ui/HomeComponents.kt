@@ -51,14 +51,10 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Copy
-import top.yukonga.miuix.kmp.icon.extended.Home
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 /**
  * Home hero section (HyperHome 风格):顶部的模块运行状态卡 + 两个 surface 统计卡 + 系统信息卡。
@@ -226,7 +222,7 @@ internal fun AboutHeroCard(systemUiVersion: String, aodVersion: String) {
     }
 
     updateDialogVersion?.let { version ->
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.update_dialog_title),
             summary = stringResource(R.string.update_dialog_summary, version),
@@ -425,11 +421,12 @@ private fun HomeStatusCard(working: Boolean, supportLabel: String, modifier: Mod
                 Modifier.fillMaxSize().clipToBounds(),
                 contentAlignment = Alignment.BottomEnd
             ) {
-                Icon(
-                    imageVector = MiuixIcons.Copy,
+                AppIcon(
+                    symbol = AppSymbols.Copy,
                     contentDescription = null,
                     tint = statusColor.copy(alpha = 0.78f),
-                    modifier = Modifier.size(120.dp).padding(end = 4.dp, bottom = 4.dp)
+                    modifier = Modifier.size(120.dp).padding(end = 4.dp, bottom = 4.dp),
+                    weight = SymbolWeights.Light
                 )
             }
             Column(Modifier.fillMaxSize().padding(16.dp)) {

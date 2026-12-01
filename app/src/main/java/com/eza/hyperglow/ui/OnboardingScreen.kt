@@ -44,7 +44,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -66,22 +65,16 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Lock
-import top.yukonga.miuix.kmp.icon.extended.Music
-import top.yukonga.miuix.kmp.icon.extended.Settings
-import top.yukonga.miuix.kmp.icon.extended.Tune
 import top.yukonga.miuix.kmp.nav.gesture.PredictiveBackHandler
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -181,8 +174,8 @@ internal fun OnboardingScreen(onFinish: () -> Unit, onBack: (() -> Unit)? = null
             ) {
                 if (onBack != null) {
                     IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = MiuixIcons.Regular.Back,
+                        AppIcon(
+                            symbol = AppSymbols.Back,
                             contentDescription = stringResource(R.string.onboarding_back)
                         )
                     }
@@ -197,8 +190,8 @@ internal fun OnboardingScreen(onFinish: () -> Unit, onBack: (() -> Unit)? = null
                 Spacer(Modifier.weight(1f))
                 if (!isLastPage) {
                     IconButton(onClick = onFinish) {
-                        Icon(
-                            imageVector = MiuixIcons.Regular.Close,
+                        AppIcon(
+                            symbol = AppSymbols.Close,
                             contentDescription = stringResource(R.string.onboarding_skip)
                         )
                     }
@@ -282,12 +275,13 @@ private fun OnboardingPageColumn(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun StepHero(icon: ImageVector) {
-    Icon(
-        imageVector = icon,
+private fun StepHero(icon: VariableSymbol) {
+    AppIcon(
+        symbol = icon,
         contentDescription = null,
         tint = MiuixTheme.colorScheme.primary,
-        modifier = Modifier.size(70.dp)
+        modifier = Modifier.size(70.dp),
+        weight = SymbolWeights.Light
     )
 }
 
@@ -415,7 +409,7 @@ private fun ModulePage() {
         effectiveReport.has(XiaomiCapability.LOCKSCREEN_GEOMETRY)
 
     OnboardingPageColumn {
-        StepHero(MiuixIcons.Regular.Settings)
+        StepHero(AppSymbols.Settings)
         OnboardingTitle(stringResource(R.string.onboarding_module_title))
         OnboardingSummary(stringResource(R.string.onboarding_module_summary))
         SmallTitle(
@@ -549,7 +543,7 @@ private fun ModulePage() {
 @Composable
 private fun PresetPage(selectedPresetName: String?, onOpenPicker: () -> Unit) {
     OnboardingPageColumn {
-        StepHero(MiuixIcons.Regular.Tune)
+        StepHero(AppSymbols.Tune)
         OnboardingTitle(stringResource(R.string.onboarding_preset_title))
         OnboardingSummary(stringResource(R.string.onboarding_preset_summary))
         SmallTitle(
@@ -730,7 +724,7 @@ private fun LyricSourcePage() {
     //(下载地址/通知使用权)、同一个选择对话框,避免引导页只是「展示有这玩意」。
     var showSourceDialog by rememberSaveable { mutableStateOf(false) }
     OnboardingPageColumn {
-        StepHero(MiuixIcons.Regular.Music)
+        StepHero(AppSymbols.Music)
         OnboardingTitle(stringResource(R.string.onboarding_source_title))
         OnboardingSummary(stringResource(R.string.onboarding_source_summary))
         LyricSourceSection(onOpenSourceDialog = { showSourceDialog = true })
@@ -745,7 +739,7 @@ private fun LyricSourcePage() {
 private fun PermissionPage() {
     // 与状态页同一套权限检查组件:通知、前台服务、电池优化、Root(含跳转 Root 管理器)。
     OnboardingPageColumn {
-        StepHero(MiuixIcons.Regular.Lock)
+        StepHero(AppSymbols.Lock)
         OnboardingTitle(stringResource(R.string.onboarding_permission_title))
         OnboardingSummary(stringResource(R.string.onboarding_permission_summary))
         SettingsCard {

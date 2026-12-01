@@ -237,6 +237,12 @@ class LyriconLyricProducer(
      * (见 [activeSourceEligible])。
      */
     @Volatile internal var activePlayerPackage: String? = null
+    /**
+     * 活动 provider 的进程名(`ProviderInfo.processName`)。SDK 的 ProviderInfo 相等性
+     * 只比较 provider/player/process 三项:同一 provider 包的另一个进程是不同会话,
+     * 歌曲通道宽限需要按它重开(见 createPlayerListener.onActiveProviderChanged)。
+     */
+    @Volatile internal var activeProviderProcess: String? = null
     @Volatile private var stopConverged = false
     @Volatile private var stoppedStreak = 0
     private var mediaSessionManager: MediaSessionManager? = null

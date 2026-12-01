@@ -74,7 +74,6 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBarItem
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarDefaults
@@ -87,19 +86,11 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Home
-import top.yukonga.miuix.kmp.icon.extended.Info
-import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.icon.extended.Search
-import top.yukonga.miuix.kmp.icon.extended.Settings
-import top.yukonga.miuix.kmp.icon.extended.Tune
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 /** 底部导航项:tab 枚举 + 图标 + 标签资源;悬浮/贴底两种底栏共用同一份清单。 */
 private data class HomeTab(
@@ -463,15 +454,15 @@ internal fun HomeScreen(
                 actions = {
                     // 全局搜索:四个 Tab 都可用,索引覆盖设置项、外观逐项与关于页入口。
                     IconButton(onClick = { showGlobalSearch = true }) {
-                        Icon(
-                            imageVector = MiuixIcons.Regular.Search,
+                        AppIcon(
+                            symbol = AppSymbols.Search,
                             contentDescription = stringResource(R.string.search_title),
                             tint = appTopBarTitleColor()
                         )
                     }
                     IconButton(onClick = { showRestartDialog = true }) {
-                        Icon(
-                            imageVector = MiuixIcons.Regular.Refresh,
+                        AppIcon(
+                            symbol = AppSymbols.Refresh,
                             contentDescription =
                                 stringResource(R.string.action_restart_systemui),
                             tint = appTopBarTitleColor()
@@ -483,10 +474,10 @@ internal fun HomeScreen(
         bottomBar = {
             // 悬浮底栏开关(App 外观设置):开=miuix FloatingNavigationBar,关=贴底 NavigationBar。
             val tabs = listOf(
-                HomeTab(SettingsTab.STATUS, MiuixIcons.Regular.Home, R.string.nav_status),
-                HomeTab(SettingsTab.SETTINGS, MiuixIcons.Regular.Settings, R.string.nav_settings),
-                HomeTab(SettingsTab.APP, MiuixIcons.Tune, R.string.nav_app_settings),
-                HomeTab(SettingsTab.ABOUT, MiuixIcons.Info, R.string.nav_about)
+                HomeTab(SettingsTab.STATUS, AppIcons.Home, R.string.nav_status),
+                HomeTab(SettingsTab.SETTINGS, AppIcons.Settings, R.string.nav_settings),
+                HomeTab(SettingsTab.APP, AppIcons.Tune, R.string.nav_app_settings),
+                HomeTab(SettingsTab.ABOUT, AppIcons.Info, R.string.nav_about)
             )
             val itemColors = NavigationBarDefaults.navigationBarItemColors(
                 unselectedContentColor = appControlContentColor(MiuixTheme.colorScheme.onSurfaceContainer),
@@ -1444,9 +1435,9 @@ internal fun HomeScreen(
             }
         }
     }
-    if (showGlobalSearch) {
-        GlobalSearchOverlay(
-            onDismiss = { showGlobalSearch = false },
+    GlobalSearchOverlay(
+        expanded = showGlobalSearch,
+        onDismiss = { showGlobalSearch = false },
             experimentalEligible = experimentalEligible,
             onSelect = { entry ->
                 showGlobalSearch = false
@@ -1478,12 +1469,11 @@ internal fun HomeScreen(
                 }
             }
         )
-        }
     }
 
     if (showLanguageDialog) {
         val currentLanguage = currentUiLanguage(context)
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = englishInterfaceLanguageLabel(context),
             summary = stringResource(R.string.dialog_language_summary),
@@ -1510,7 +1500,7 @@ internal fun HomeScreen(
     }
 
     if (showResetDefaultsDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.dialog_reset_defaults_title),
             summary = stringResource(R.string.dialog_reset_defaults_summary),
@@ -1544,7 +1534,7 @@ internal fun HomeScreen(
     }
 
     if (showRestartDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.dialog_restart_systemui_title),
             summary =
@@ -1639,7 +1629,7 @@ internal fun HomeScreen(
     }
 
     if (showPauseLingerDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.setting_after_spotify_pauses),
             summary = stringResource(R.string.dialog_pause_summary),
@@ -1662,7 +1652,7 @@ internal fun HomeScreen(
     }
 
     if (showLogRetentionDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.setting_log_retention),
             show = true,
@@ -1684,7 +1674,7 @@ internal fun HomeScreen(
     }
 
     if (showLogLevelDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.setting_log_level),
             summary = stringResource(R.string.dialog_log_level_summary),
@@ -1707,7 +1697,7 @@ internal fun HomeScreen(
     }
 
     if (showClearLogsDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.dialog_clear_logs_title),
             summary = stringResource(R.string.dialog_clear_logs_summary),
@@ -1761,8 +1751,8 @@ private fun ConfigPresetEntryCard(onClick: () -> Unit) {
             modifier = Modifier.searchRowAnchor(SearchRowKeys.STATUS_CONFIG_PRESET),
             summary = stringResource(R.string.config_preset_entry_summary),
             startAction = {
-                Icon(
-                    imageVector = MiuixIcons.Tune,
+                AppIcon(
+                    symbol = AppSymbols.Tune,
                     contentDescription = null,
                     tint = MiuixTheme.colorScheme.primary,
                     modifier = Modifier.size(22.dp)

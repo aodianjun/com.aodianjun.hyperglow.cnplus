@@ -49,10 +49,8 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 /** 云端失败类型 → 用户文案；网络客户端只抛 [PresetHubFailure]。 */
 internal fun hubFailureText(context: Context, error: Throwable): String {
@@ -322,7 +320,7 @@ internal fun PresetGridSearchField(
             contentColor = appControlContentColor(MiuixTheme.colorScheme.onSurfaceContainer)
         )
     ) {
-        TextField(
+        AppTextField(
             value = value,
             onValueChange = onValueChange,
             modifier = Modifier.fillMaxWidth(),
@@ -334,7 +332,8 @@ internal fun PresetGridSearchField(
                 fontSize = 16.sp
             ),
             cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search)
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            transform = { it.take(40) }
         )
     }
 }
@@ -389,7 +388,7 @@ internal fun PresetUploadDialog(
         mutableStateOf(hub.login.ifBlank { preset.author })
     }
 
-    WindowDialog(
+    AppDialog(
         motion = appDialogMotion,
         title = stringResource(R.string.preset_hub_upload),
         summary = stringResource(R.string.preset_hub_upload_summary),
@@ -403,9 +402,10 @@ internal fun PresetUploadDialog(
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
             )
-            TextField(
+            AppTextField(
                 value = author,
-                onValueChange = { author = it.take(20) },
+                onValueChange = { author = it },
+                transform = { it.take(20) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 label = stringResource(R.string.preset_hub_author_hint),
@@ -515,7 +515,7 @@ internal fun PresetHubSettingsDialog(
         }
     }
 
-    WindowDialog(
+    AppDialog(
         motion = appDialogMotion,
         title = stringResource(R.string.preset_hub_settings),
         summary = stringResource(R.string.preset_hub_settings_note),
@@ -523,12 +523,13 @@ internal fun PresetHubSettingsDialog(
         onDismissRequest = onDismiss
     ) {
         Column(Modifier.dialogScrollable()) {
-            TextField(
+            AppTextField(
                 value = repo,
                 onValueChange = {
-                    repo = it.take(120)
+                    repo = it
                     invalid = false
                 },
+                transform = { it.take(120) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 label = stringResource(R.string.preset_hub_repo_hint),
@@ -541,12 +542,13 @@ internal fun PresetHubSettingsDialog(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
             )
             Spacer(Modifier.height(8.dp))
-            TextField(
+            AppTextField(
                 value = tag,
                 onValueChange = {
-                    tag = it.take(60)
+                    tag = it
                     invalid = false
                 },
+                transform = { it.take(60) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 label = stringResource(R.string.preset_hub_tag_hint),
@@ -559,9 +561,10 @@ internal fun PresetHubSettingsDialog(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
             )
             Spacer(Modifier.height(8.dp))
-            TextField(
+            AppTextField(
                 value = token,
-                onValueChange = { token = it.take(255) },
+                onValueChange = { token = it },
+                transform = { it.take(255) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 label = stringResource(R.string.preset_hub_token_hint),
@@ -577,12 +580,13 @@ internal fun PresetHubSettingsDialog(
                 )
             )
             Spacer(Modifier.height(8.dp))
-            TextField(
+            AppTextField(
                 value = anonymousUrl,
                 onValueChange = {
-                    anonymousUrl = it.take(300)
+                    anonymousUrl = it
                     invalid = false
                 },
+                transform = { it.take(300) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 label = stringResource(R.string.preset_hub_anonymous_url_hint),
@@ -598,12 +602,13 @@ internal fun PresetHubSettingsDialog(
                 )
             )
             Spacer(Modifier.height(8.dp))
-            TextField(
+            AppTextField(
                 value = anonymousBackupUrl,
                 onValueChange = {
-                    anonymousBackupUrl = it.take(300)
+                    anonymousBackupUrl = it
                     invalid = false
                 },
+                transform = { it.take(300) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 label = stringResource(R.string.preset_hub_backup_url_hint),

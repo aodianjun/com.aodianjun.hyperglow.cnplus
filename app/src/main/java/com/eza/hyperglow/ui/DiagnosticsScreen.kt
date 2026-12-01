@@ -67,13 +67,11 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 private data class SuccessfulDiagnosticReport(
     val receipt: DiagnosticReportReceipt,
@@ -538,7 +536,7 @@ internal fun DiagnosticsScreen(onBack: () -> Unit) {
     }
 
     if (showCategoryDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.diagnostic_category),
             show = true,
@@ -569,7 +567,7 @@ internal fun DiagnosticsScreen(onBack: () -> Unit) {
         previewJson?.let(DiagnosticJsonPreviewFormatter::format)
     }
     if (showPreviewDialog && previewJson != null) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.diagnostic_included_json),
             show = true,
@@ -673,7 +671,7 @@ private fun DiagnosticDescriptionField(
             .padding(start = 14.dp, top = 12.dp, end = 14.dp, bottom = 34.dp)
             .alpha(if (enabled) 1f else 0.56f)
     ) {
-        TextField(
+        AppTextField(
             value = value,
             onValueChange = onValueChange,
             modifier = Modifier

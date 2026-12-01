@@ -77,7 +77,9 @@ data class SpicyBridgeDocument(
     val type: String,
     val durationMs: Long,
     val processingVersion: Int,
-    val rows: List<SpicyBridgeRow>
+    val rows: List<SpicyBridgeRow>,
+    /** 尾奏应答署名（Spicy EX 提供，可缺省）：最后一句领唱结束后展示的整段文本。 */
+    val responseCredit: String = ""
 ) {
     /**
      * 持有的文档在曲目一致、且时长与 state 相差不超过
@@ -251,6 +253,19 @@ internal data class SpicyDocumentSessionIdentity(
 internal class SpicyDocumentCommitOrder {
     private var session: SpicyDocumentSessionIdentity? = null
     private var revision = -1L
+    private var arrival = 0L
+
+    /**
+     * The arrival revision for the next document.
+     *
+     * It belongs to the commit order rather than to the service because the service is destroyed
+     * and recreated whenever the producer reconnects — turning the bridge off and on does it — while
+     * this order survives in the process. A counter scoped to the service restarted at 1 against an
+     * already committed revision of 7 for the same session, so the replayed document was rejected as
+     * stale and the song ran untimed for the rest of the track.
+     */
+    @Synchronized
+    fun nextArrivalRevision(): Long = ++arrival
 
     @Synchronized
     fun accept(identity: SpicyDocumentSessionIdentity, nextRevision: Long): Boolean {
@@ -264,6 +279,9 @@ internal class SpicyDocumentCommitOrder {
 
 private const val MAX_DOCUMENT_COMPRESSED_BYTES = 1024 * 1024
 private const val MAX_DOCUMENT_UNCOMPRESSED_BYTES = 4 * 1024 * 1024
+
+/** 尾奏署名上限（上游 v0.4 同值）：超出按文档畸形整份拒绝，避免异常大文本进投影。 */
+private const val MAX_RESPONSE_CREDIT_CHARS = 8_192
 
 internal fun readBoundedSpicyDocumentGzip(
     input: InputStream,
@@ -330,6 +348,12 @@ object SpicyBridgeDocumentStore {
     private val mutableState = MutableStateFlow<SpicyBridgeDocument?>(null)
     val state = mutableState.asStateFlow()
     private val commitOrder = SpicyDocumentCommitOrder()
+
+    /**
+     * 文档到达序号,进程内共享(见 [SpicyDocumentCommitOrder.nextArrivalRevision])。
+     * service 在 binder 线程取号,保证到达顺序跨 worker 队列不丢失。
+     */
+    internal fun nextArrivalRevision(): Long = commitOrder.nextArrivalRevision()
 
     /** null 表示文档已提交;非 null 为丢弃原因。 */
     internal fun accept(
@@ -472,7 +496,12 @@ object SpicyBridgeDocumentStore {
                 root.boundedString("type"),
                 root.requiredLong("durationMs"),
                 root.requiredInt("processingVersion"),
-                rows
+                rows,
+                root["responseCredit"]?.jsonPrimitive?.contentOrNull.orEmpty().also {
+                    if (it.length > MAX_RESPONSE_CREDIT_CHARS) {
+                        return "oversized responseCredit=${it.length}"
+                    }
+                }
             )
             return commit(metadata, arrivalRevision, document)
         }

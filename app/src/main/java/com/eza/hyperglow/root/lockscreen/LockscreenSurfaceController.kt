@@ -2482,7 +2482,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         val density = host.resources.displayMetrics.density
         val margin = (TOP_MARGIN_DP * density).roundToInt()
         val notificationGap = (NOTIFICATION_GAP_DP * density).roundToInt()
-        val clockBottom = resolveClockBottom(controller, host)
+        val measuredClockBottom = resolveClockBottom(controller, host)
         val profile = currentLockscreenProfile()
         val resolvedNotificationBounds = resolveNotificationBounds(controller, host)
         // The island stands for the notifications: their rows are folded and drawn at alpha 0,
@@ -2537,7 +2537,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         // it: the card's own top has to anchor the lyrics (the card and the pill are both
         // drawn during the morph, and ignoring the card put the block under it).
         val visibleCardTop = resolveVisibleMediaHeaderTop(controller, host)?.takeIf { top ->
-            top >= clockBottom + margin
+            top >= measuredClockBottom + margin
         }
         val islandReplacesCard = profile.musicIsland == true && latestSnapshot != null &&
             if (HMC_ISLAND_BACKEND) hmcPillTop != null && visibleCardTop == null
@@ -2553,6 +2553,16 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
             null
         }
         val pinnedBelowMediaHeader = reserveEnabled && mediaHeaderBottom != null
+        // 自定义锁屏时钟的可见容器可能一路包到媒体卡甚至整屏;时钟底边必须落在媒体卡
+        // 顶边之上,否则视为锚点不可信(0)。否则「媒体卡上方」可用区会被压成 0,
+        // 歌词会被误判为放不下而退到下方。
+        val clockBottom = if (aboveMedia && mediaHeaderTop != null &&
+            measuredClockBottom >= mediaHeaderTop
+        ) {
+            0
+        } else {
+            measuredClockBottom
+        }
         val mediaCardGap = (MEDIA_CARD_GAP_DP * density).roundToInt()
         // The block ends above whatever is actually drawn at the bottom: the expanded media
         // card, the visible notification rows, or the pill. Only avoiding when *both* cards
@@ -2589,13 +2599,50 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         val estimatedSceneHeightPx = estimatedLockscreenSceneHeight(profile, density, fontScale)
             .coerceAtMost(host.height.toFloat())
             .roundToInt()
+        // 上方模式:通知已经堆进「时钟下方 ~ 媒体卡上方」的区域时,先按通知块把可用区
+        // 切段,让歌词贴在通知块外侧(仍以媒体卡上方为第一优先)。通知行会盖住歌词卡
+        // (surface 在原生子视图之前),所以必须绕开。通知几何是 fail-closed 全屏占位
+        // (没有实测左右边界)时按未知处理,不参与切段。
+        val abovePlan = if (aboveMedia && mediaHeaderTop != null) {
+            planAboveMediaRegions(
+                rootWidth = host.width,
+                clockBottom = clockBottom,
+                topMargin = margin,
+                mediaCardTop = mediaHeaderTop,
+                mediaCardGap = mediaCardGap,
+                notificationGap = notificationGap,
+                notificationBounds = notificationBounds.takeIf { avoidsNotifications }
+            )
+        } else {
+            null
+        }
+        val minimumSceneHeightPx = MIN_HEIGHT_DP * density
+        val notificationAdjusted = abovePlan?.notificationAdjusted == true
+        val notificationAdjustedRegion = if (notificationAdjusted) {
+            // 取能放下最小歌词高度的最大空带:两条空带(通知块上/下)高度差很大时,
+            // 窄的那条会把卡片压到只够最小高度,优先保证内容完整。
+            abovePlan.regions
+                .filter { it.height >= minimumSceneHeightPx }
+                .maxByOrNull { it.height }
+        } else {
+            null
+        }
         // 上方模式:用设置估算高度给媒体卡一次性让位(稳定值,不随当前行数抖动),
         // 实际空间不足时按剩余空间收紧;卡片在该区域底部向上生长。
-        // The card keeps its own place (with no lyrics it rests at the very bottom); the lyric
-        // block takes the free area above it. Shifting the card up to "reserve" the block is
-        // exactly what left it floating over an empty band ("没有歌词框时卡是贴底的",
-        // 2026-11-28).
-        val aboveShiftPx = 0
+        // 通知已经侵入时不再上移媒体卡/通知栈:媒体卡会顶进上方的通知行。
+        // 自定义锁屏时钟量到整屏/0 时,时钟锚点不可信;这时不要用估算高度上移媒体卡,
+        // 否则会把媒体卡和通知栈整体顶飞。可用区仍以媒体卡顶边为底,卡片贴底生长。
+        val clockAnchorValid = mediaHeaderTop == null || clockBottom in 1 until mediaHeaderTop
+        val aboveShiftPx = if (clockAnchorValid && !notificationAdjusted && aboveMedia &&
+            mediaHeaderTop != null
+        ) {
+            val requested = estimatedSceneHeightPx + mediaCardGap
+            val available = (mediaHeaderTop - (clockBottom + margin) -
+                mediaCardGap - estimatedSceneHeightPx).coerceAtLeast(0)
+            minOf(requested, available)
+        } else {
+            0
+        }
         // 下方模式:媒体卡也要上移,把「卡片高度 + 间距」从卡下腾出来;上移量用估算值,
         // 歌词行数变化只改通知位移,不再推动媒体卡。
         val belowShiftPx = if (pinnedBelowMediaHeader && mediaHeaderTop != null) {
@@ -2605,10 +2652,48 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         } else {
             0
         }
-        val shiftedMediaTop = if (aboveMedia && mediaHeaderTop != null) {
+        val shiftedMediaTop = if (!notificationAdjusted && aboveMedia &&
+            mediaHeaderTop != null
+        ) {
             (mediaHeaderTop - aboveShiftPx).coerceAtLeast(clockBottom + margin)
         } else {
             null
+        }
+        val aboveRegion = notificationAdjustedRegion ?: shiftedMediaTop?.let { mediaTop ->
+            PlacementRect(
+                0f,
+                (clockBottom + margin).toFloat(),
+                host.width.toFloat(),
+                (mediaTop - mediaCardGap)
+                    .coerceAtLeast(clockBottom + margin)
+                    .toFloat()
+            )
+        }?.takeIf { it.height >= minimumSceneHeightPx }
+        // 通知把「媒体卡上方」挤到放不下最小歌词高度时,退到媒体卡/通知块下方的空带;
+        // 媒体卡本身被顶到时钟下面时,上方已经没有任何可读空间。
+        val belowFallbackRegion = if (aboveMedia && aboveRegion == null &&
+            mediaHeaderTop != null
+        ) {
+            belowMediaFallbackRegion(
+                rootWidth = host.width,
+                rootHeight = host.height,
+                mediaCardTop = mediaHeaderTop,
+                mediaCardBottom = mediaHeaderBottom,
+                notificationGap = notificationGap,
+                bottomReserve = bottomReserve,
+                notificationBounds = notificationBounds.takeIf { avoidsNotifications }
+            )?.takeIf { it.height >= minimumSceneHeightPx }
+        } else {
+            null
+        }
+        if (aboveMedia && mediaHeaderTop != null &&
+            aboveRegion == null && belowFallbackRegion == null
+        ) {
+            layoutDiagnostic =
+                "above-media-squeezed host=${host.width}x${host.height} clock=$clockBottom " +
+                "media=$mediaHeaderTop notification=${notificationBounds ?: "none"} " +
+                "regions=${abovePlan?.regions.orEmpty()}"
+            return null
         }
         val freeRegion = when {
             hmcReachBottom -> PlacementRect(
@@ -2633,14 +2718,8 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
                     .coerceAtLeast(clockBottom + margin)
                     .toFloat()
             )
-            shiftedMediaTop != null -> PlacementRect(
-                0f,
-                (clockBottom + margin).toFloat(),
-                host.width.toFloat(),
-                (shiftedMediaTop - mediaCardGap)
-                    .coerceAtLeast(clockBottom + margin)
-                    .toFloat()
-            )
+            aboveRegion != null -> aboveRegion
+            belowFallbackRegion != null -> belowFallbackRegion
             pinnedBelowMediaHeader -> {
                 val top = (mediaHeaderBottom - belowShiftPx + mediaCardGap)
                     .coerceIn(0, host.height)
@@ -2779,18 +2858,23 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
                 else -> null
             }
         }
+        // 上方可用区成立时用「贴媒体卡底部」的锚点(通知切段时换成通知块外侧的窄带)。
+        // 上方被通知挤没、退到媒体卡下方时回到常规 below_stock_clock 锚点。
+        val usesAboveMediaAnchor = aboveMedia && aboveRegion != null
+        val usesBelowMediaFallback = aboveRegion == null && belowFallbackRegion != null
         val placementProfile = when {
             // 上方模式:卡片贴住预留区底部(媒体卡上方),高度变化向上生长。
-            aboveMedia -> profile.copy(
+            usesAboveMediaAnchor -> profile.copy(
                 anchor = "screen_bottom_safe",
                 maxHeightFraction = 1f,
                 widthFraction = placementWidthFraction
             )
-            avoidsNotifications || pinnedBelowMediaHeader -> profile.copy(
-                anchor = "below_stock_clock",
-                maxHeightFraction = 1f,
-                widthFraction = placementWidthFraction
-            )
+            usesBelowMediaFallback || avoidsNotifications || pinnedBelowMediaHeader ->
+                profile.copy(
+                    anchor = "below_stock_clock",
+                    maxHeightFraction = 1f,
+                    widthFraction = placementWidthFraction
+                )
             else -> profile.copy(widthFraction = placementWidthFraction)
         }
         val placement = PlacementEngine.resolve(
@@ -2827,12 +2911,12 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
             return null
         }
         val mediaHeaderOffsetPx = when {
-            aboveMedia -> -aboveShiftPx
+            usesAboveMediaAnchor -> -aboveShiftPx
             pinnedBelowMediaHeader -> -belowShiftPx
             else -> 0
         }
         val notificationOffsetPx = when {
-            aboveMedia -> -aboveShiftPx
+            usesAboveMediaAnchor -> -aboveShiftPx
             pinnedBelowMediaHeader ->
                 -belowShiftPx + mediaCardGap + rect.height + notificationGap
             else -> 0
@@ -2840,6 +2924,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         layoutDiagnostic =
             "rect=$rect clock=$clockBottom media=${mediaHeaderBottom ?: "none"} " +
             "mode=$placementMode pin=$pinnedBelowMediaHeader " +
+            "notifBand=$notificationAdjusted belowFallback=$usesBelowMediaFallback " +
             "headerOffset=$mediaHeaderOffsetPx childOffset=$notificationOffsetPx " +
             "notification=${notificationBounds ?: "none"} free=$freeRegion"
         val progressEnabled = "media_progress" in visibleTypes
@@ -2906,9 +2991,13 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
 
     private fun resolveClockBottom(controller: Any, host: ViewGroup): Int {
         val injector = readField(controller, "keyguardClockInjector")
+        // 自定义锁屏时钟的容器可能铺满整屏,getClockBottom/可见底边会量到 host.height。
+        // 这种值会把锁屏歌词的「时钟下方」锚点直接压到屏底,过滤掉再回落到真实候选。
         val preferred = invokeNoArgInt(injector, "getClockBottom")
+            .takeIf { it in 1 until host.height } ?: 0
         val clockView = readField(injector, "keyguardClockView") as? View
         val direct = invokeNoArgInt(clockView, "getClockBottom")
+            .takeIf { it in 1 until host.height } ?: 0
         val root = rootRef.get() ?: host
         val clockContainer = root.findViewById<View>(
             root.resources.getIdentifier(
@@ -2928,7 +3017,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
             visibleBottomInHost(host, clockView),
             visibleBottomInHost(host, clockContainer),
             visibleBottomInHost(host, foregroundClockContainer)
-        )
+        ).map { bottom -> bottom.takeIf { it in 1 until host.height } ?: 0 }
         val resolved = preferredLockscreenClockBottom(
             host.height,
             preferred,

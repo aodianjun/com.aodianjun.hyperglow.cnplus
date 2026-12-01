@@ -45,6 +45,7 @@ import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
 import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
 import top.yukonga.miuix.kmp.nav.gesture.PredictiveBackHandler
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.MiuixPopupHost
 import top.yukonga.miuix.kmp.utils.WindowNavigationEventScope
 
 class MainActivity : ComponentActivity() {
@@ -336,6 +337,10 @@ class MainActivity : ComponentActivity() {
                                     }
                                 )
                             }
+                            // 根级弹窗宿主:各页面把 AppDialog 放在自己的 Scaffold 之外时,
+                            // 会注册到默认的全局 dialog state;由这里的宿主统一渲染,
+                            // 否则 GlassDialog 找不到 popup host 会直接不显示。
+                            MiuixPopupHost()
                         }
                     }
                 }

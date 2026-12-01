@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -38,13 +37,11 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 /** 自定义保活时长输入的分钟上限（与 [MAX_KEEP_AWAKE_DURATION_MS] 对齐）。 */
 private const val CUSTOM_DURATION_MAX_MINUTES = 1440
@@ -531,7 +528,7 @@ internal fun AodBehaviorScreen(onBack: () -> Unit) {
     }
 
     if (showKeepAwakeDurationDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.setting_keep_aod_active_for),
             summary = stringResource(R.string.dialog_keep_aod_duration_summary),
@@ -569,7 +566,7 @@ internal fun AodBehaviorScreen(onBack: () -> Unit) {
     }
 
     if (showKeepAwakeCustomDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.dialog_custom_duration_title),
             summary = stringResource(R.string.dialog_custom_duration_summary),
@@ -577,12 +574,13 @@ internal fun AodBehaviorScreen(onBack: () -> Unit) {
             onDismissRequest = { showKeepAwakeCustomDialog = false }
         ) {
             Column(Modifier.dialogScrollable()) {
-                TextField(
+                AppTextField(
                     value = customDurationMinutes,
                     onValueChange = {
-                        customDurationMinutes = it.filter { ch -> ch.isDigit() }.take(4)
+                        customDurationMinutes = it
                         customDurationInvalid = false
                     },
+                    transform = { it.filter { ch -> ch.isDigit() }.take(4) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     label = stringResource(R.string.dialog_custom_duration_hint),
@@ -596,7 +594,7 @@ internal fun AodBehaviorScreen(onBack: () -> Unit) {
                         keyboardType = KeyboardType.Number,
                         imeAction = ImeAction.Done
                     ),
-                    keyboardActions = KeyboardActions(onDone = { applyCustomDuration() })
+                    onDone = { applyCustomDuration() }
                 )
                 if (customDurationInvalid) {
                     Text(
@@ -618,7 +616,7 @@ internal fun AodBehaviorScreen(onBack: () -> Unit) {
     }
 
     if (showBurnInPatternDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.setting_aod_clock_image),
             show = true,
@@ -660,7 +658,7 @@ internal fun AodBehaviorScreen(onBack: () -> Unit) {
     }
 
     if (showBurnInIntervalDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.setting_movement_interval),
             show = true,
@@ -683,7 +681,7 @@ internal fun AodBehaviorScreen(onBack: () -> Unit) {
     }
 
     if (showRefreshRateCapDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.setting_aod_refresh_rate_cap),
             show = true,
@@ -705,7 +703,7 @@ internal fun AodBehaviorScreen(onBack: () -> Unit) {
     }
 
     if (showRotationModeDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.setting_aod_rotation_mode),
             show = true,
@@ -727,7 +725,7 @@ internal fun AodBehaviorScreen(onBack: () -> Unit) {
     }
 
     if (showRotationSettleDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.setting_aod_rotation_settle),
             show = true,

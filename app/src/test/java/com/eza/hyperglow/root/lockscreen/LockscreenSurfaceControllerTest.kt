@@ -1,6 +1,7 @@
 package com.eza.hyperglow.root.lockscreen
 
 import com.eza.hyperglow.customization.SceneCompiler
+import com.eza.hyperglow.root.surface.PlacementRect
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -205,6 +206,189 @@ class LockscreenSurfaceControllerTest {
         assertEquals(
             LockscreenNotificationBounds(720, 1200),
             lockscreenNotificationBounds(candidates, 2670)
+        )
+    }
+
+    @Test
+    fun aboveMediaPlanSplitsAroundMeasuredNotificationBlock() {
+        val plan = planAboveMediaRegions(
+            rootWidth = 1200,
+            clockBottom = 578,
+            topMargin = 50,
+            mediaCardTop = 2100,
+            mediaCardGap = 25,
+            notificationGap = 25,
+            notificationBounds = LockscreenNotificationBounds(1500, 1950, 42, 1158)
+        )
+
+        assertTrue(plan.notificationAdjusted)
+        assertEquals(
+            listOf(
+                PlacementRect(0f, 1975f, 1200f, 2075f),
+                PlacementRect(0f, 628f, 1200f, 1475f)
+            ),
+            plan.regions
+        )
+    }
+
+    @Test
+    fun aboveMediaPlanIgnoresNotificationsBelowMediaCard() {
+        val plan = planAboveMediaRegions(
+            rootWidth = 1200,
+            clockBottom = 578,
+            topMargin = 50,
+            mediaCardTop = 2100,
+            mediaCardGap = 25,
+            notificationGap = 25,
+            notificationBounds = LockscreenNotificationBounds(2200, 2400, 42, 1158)
+        )
+
+        assertFalse(plan.notificationAdjusted)
+        assertEquals(listOf(PlacementRect(0f, 628f, 1200f, 2075f)), plan.regions)
+    }
+
+    @Test
+    fun aboveMediaPlanIgnoresFailClosedFullScreenBounds() {
+        // 通知栈 shown 但没有可见候选时,几何会 fail-closed 成全屏(左右边界为 0)。
+        // 这种「未知」不能把歌词区域整块切没。
+        val plan = planAboveMediaRegions(
+            rootWidth = 1200,
+            clockBottom = 578,
+            topMargin = 50,
+            mediaCardTop = 2100,
+            mediaCardGap = 25,
+            notificationGap = 25,
+            notificationBounds = LockscreenNotificationBounds(0, 2400, 0, 0)
+        )
+
+        assertFalse(plan.notificationAdjusted)
+        assertEquals(listOf(PlacementRect(0f, 628f, 1200f, 2075f)), plan.regions)
+    }
+
+    @Test
+    fun aboveMediaPlanDropsRegionWhenNotificationsCoverClockToMediaCard() {
+        val plan = planAboveMediaRegions(
+            rootWidth = 1200,
+            clockBottom = 578,
+            topMargin = 50,
+            mediaCardTop = 2100,
+            mediaCardGap = 25,
+            notificationGap = 25,
+            notificationBounds = LockscreenNotificationBounds(600, 2100, 42, 1158)
+        )
+
+        assertTrue(plan.notificationAdjusted)
+        assertTrue(plan.regions.isEmpty())
+    }
+
+    @Test
+    fun belowMediaFallbackStartsUnderMediaCardOrNotificationBlock() {
+        assertEquals(
+            PlacementRect(0f, 1325f, 1200f, 2310f),
+            belowMediaFallbackRegion(
+                rootWidth = 1200,
+                rootHeight = 2670,
+                mediaCardTop = 955,
+                mediaCardBottom = 1300,
+                notificationGap = 25,
+                bottomReserve = 360,
+                notificationBounds = LockscreenNotificationBounds(820, 1300, 42, 1158)
+            )
+        )
+    }
+
+    @Test
+    fun belowMediaFallbackUsesMeasuredNotificationBottomWhenMediaBottomIsUnknown() {
+        assertEquals(
+            PlacementRect(0f, 1325f, 1200f, 2310f),
+            belowMediaFallbackRegion(
+                rootWidth = 1200,
+                rootHeight = 2670,
+                mediaCardTop = 955,
+                mediaCardBottom = null,
+                notificationGap = 25,
+                bottomReserve = 360,
+                notificationBounds = LockscreenNotificationBounds(820, 1300, 42, 1158)
+            )
+        )
+    }
+
+    @Test
+    fun belowMediaFallbackNeedsKnownMediaBottomOrMeasuredNotifications() {
+        assertNull(
+            belowMediaFallbackRegion(
+                rootWidth = 1200,
+                rootHeight = 2670,
+                mediaCardTop = 955,
+                mediaCardBottom = null,
+                notificationGap = 25,
+                bottomReserve = 360,
+                notificationBounds = null
+            )
+        )
+    }
+
+    @Test
+    fun belowMediaFallbackFailsClosedWhenBottomReserveExceedsSpace() {
+        assertNull(
+            belowMediaFallbackRegion(
+                rootWidth = 1200,
+                rootHeight = 2670,
+                mediaCardTop = 2400,
+                mediaCardBottom = 2600,
+                notificationGap = 25,
+                bottomReserve = 360,
+                notificationBounds = null
+            )
+        )
+    }
+
+    @Test
+    fun aboveMediaPlanClearsRealNotificationRowFromLyricArea() {
+        // 实机 1080x2400@2.75 的一组几何(OS4):时钟底 591,媒体卡顶约 2169,
+        // 通知行实测 1867..2070(左右 39..1041)。修复前歌词卡落在 1855..2136,
+        // 正好被这条通知行盖住;修复后应取通知行上方的空带,卡片底边停在 1845。
+        val plan = planAboveMediaRegions(
+            rootWidth = 1080,
+            clockBottom = 591,
+            topMargin = 44,
+            mediaCardTop = 2169,
+            mediaCardGap = 33,
+            notificationGap = 22,
+            notificationBounds = LockscreenNotificationBounds(1867, 2070, 39, 1041)
+        )
+
+        assertTrue(plan.notificationAdjusted)
+        assertEquals(
+            listOf(
+                PlacementRect(0f, 2092f, 1080f, 2136f),
+                PlacementRect(0f, 635f, 1080f, 1845f)
+            ),
+            plan.regions
+        )
+        // 控制器取「能放下最小歌词高度的最大空带」→ 1845 是歌词卡底边,通知行在 1867,
+        // 两者之间留 22px(8dp)间距。
+        val chosen = plan.regions
+            .filter { it.height >= 72f * 2.75f }
+            .maxByOrNull { it.height }
+        assertEquals(PlacementRect(0f, 635f, 1080f, 1845f), chosen)
+    }
+
+    @Test
+    fun belowMediaFallbackKeepsLyricsVisibleWhenMediaCardIsSqueezedToClock() {
+        // 通知把媒体卡顶到时钟底边(媒体卡 626..927),上方已无可用区;
+        // 媒体卡/通知块下方到安全底边(2400-330=2070)仍有空间,歌词降到这里。
+        assertEquals(
+            PlacementRect(0f, 949f, 1080f, 2070f),
+            belowMediaFallbackRegion(
+                rootWidth = 1080,
+                rootHeight = 2400,
+                mediaCardTop = 626,
+                mediaCardBottom = 927,
+                notificationGap = 22,
+                bottomReserve = 330,
+                notificationBounds = LockscreenNotificationBounds(0, 927, 39, 1041)
+            )
         )
     }
 

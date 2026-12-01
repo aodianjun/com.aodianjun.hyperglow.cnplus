@@ -252,8 +252,11 @@ class LyriconLyricProducerTest {
     }
 
     @Test
-    fun translatedLine_prefersTranslationTextOverWords() {
-        // 冗余对同时存在：文本优先，词表只兜底（不覆盖已有译文）。
+    fun translatedLine_isRebuiltFromWordsByModelNormalize() {
+        // 0.1.85 的 RichLyricLine.normalize() 以词表为准重建文本(rebuildTextOrKeep):
+        // 词表非空时,传入的 translation 文本会被词表拼出的内容覆盖。冗余对在 CN+ 侧
+        // 仍按「文本优先、词表兜底」消费(LyricSongRow.effectiveTranslation),但到达
+        // producer 时文本已经与词表一致。
         val song = Song(
             id = "song-both",
             name = "Both Song",
@@ -272,7 +275,7 @@ class LyriconLyricProducerTest {
         producer.playerListener.onSongChanged(song)
         producer.playerListener.onPositionChanged(2_000L)
 
-        assertEquals("文本", producer.state.value!!.translatedLine)
+        assertEquals("词", producer.state.value!!.translatedLine)
     }
 
     @Test
@@ -373,7 +376,7 @@ class LyriconLyricProducerTest {
     }
 
     @Test
-    fun positionWithinSecondLine_selectsLine1WithTwoWords() {
+    fun positionWithinSecondLine_mergesContiguousAsciiFragments() {
         producer.playerListener.onSongChanged(threeLineSong())
         producer.playerListener.onPositionChanged(4_200L) // within line 1 [3500,5000]
 
@@ -382,12 +385,12 @@ class LyriconLyricProducerTest {
         assertEquals("second", state.line)
         val words = state.words
         assertNotNull(words)
-        assertEquals(2, words!!.size)
-        assertEquals("sec", words[0].text)
+        // 0.1.85 的模型规范化会把无空白的 ASCII 片段合并成一个英文词:
+        // "sec" + "ond" → "second"(3500..5000),不再保留两个片段。
+        assertEquals(1, words!!.size)
+        assertEquals("second", words[0].text)
         assertEquals(3_500L, words[0].startMs)
-        assertEquals("ond", words[1].text)
-        assertEquals(4_000L, words[1].startMs)
-        assertEquals(5_000L, words[1].endMs)
+        assertEquals(5_000L, words[0].endMs)
     }
 
     @Test
@@ -427,7 +430,8 @@ class LyriconLyricProducerTest {
         val s1 = producer.state.value!!
         assertEquals(1, s1.lineIndex)
         assertEquals("second", s1.line)
-        assertEquals(2, s1.words!!.size)
+        // 0.1.85 起模型把 "sec"+"ond" 规范化为一个词(见上一个用例)。
+        assertEquals(1, s1.words!!.size)
         // Sequence increments on each emit.
         assertTrue("sequence advances", s1.sequence > s0.sequence)
     }
@@ -507,10 +511,43 @@ class LyriconLyricProducerTest {
 
     // --- 「当前音频源是不是音乐」门控(见 MediaSourcePolicy) ---
 
-    private fun provider(providerPkg: String, playerPkg: String) = ProviderInfo(
+    private fun provider(
+        providerPkg: String,
+        playerPkg: String,
+        processName: String? = null
+    ) = ProviderInfo(
         providerPackageName = providerPkg,
-        playerPackageName = playerPkg
+        playerPackageName = playerPkg,
+        processName = processName
     )
+
+    @Test
+    fun sameProviderPackageInAnotherProcessReopensSongSyncGrace() {
+        // SDK 的 ProviderInfo 身份包含 processName:同一 provider 包换进程是一次新会话,
+        // 歌曲同步宽限必须重开,否则「provider 半死」会被当成同一会话而永不重建订阅。
+        producer.playerListener.onActiveProviderChanged(
+            provider("io.github.proify.lyricon.cmprovider", "com.netease.cloudmusic")
+        )
+        assertEquals(0L, producer.providerSyncPendingSinceMs)
+
+        // 同 provider、同播放器、同进程(均为 null):重复回调不重开宽限。
+        producer.providerSyncPendingSinceMs = 12_345L
+        producer.playerListener.onActiveProviderChanged(
+            provider("io.github.proify.lyricon.cmprovider", "com.netease.cloudmusic")
+        )
+        assertEquals(12_345L, producer.providerSyncPendingSinceMs)
+
+        // 进程变化 → 新会话,宽限重开(测试时钟固定 0L)。
+        producer.playerListener.onActiveProviderChanged(
+            provider(
+                "io.github.proify.lyricon.cmprovider",
+                "com.netease.cloudmusic",
+                "com.netease.cloudmusic:player"
+            )
+        )
+        assertEquals(0L, producer.providerSyncPendingSinceMs)
+        assertEquals("com.netease.cloudmusic:player", producer.activeProviderProcess)
+    }
 
     @Test
     fun musicPlayerPackage_emitsSong() {

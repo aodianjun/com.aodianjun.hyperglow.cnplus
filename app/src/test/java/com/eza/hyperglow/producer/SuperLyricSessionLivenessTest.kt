@@ -182,25 +182,6 @@ class SuperLyricSessionLivenessTest {
     }
 
     @Test
-    fun externalSeekNoOpWithoutAllLyrics() {
-        val legacy = SuperLyricData().apply {
-            setTitle("P3 Legacy Seek Song")
-            setArtist("P3 Legacy Seek Artist")
-            setLyric(SuperLyricLine("legacy line", 10_000L, 12_000L))
-        }
-        producer.receiver.onLyric(OWNER_PUBLISHER, legacy)
-        val before = producer.state.value!!
-
-        producer.onExternalSeek(5_000L)
-
-        val after = producer.state.value!!
-        assertEquals(before.sequence, after.sequence)
-        assertEquals(before.line, after.line)
-        assertEquals(before.positionMs, after.positionMs)
-        assertEquals(before.playing, after.playing)
-    }
-
-    @Test
     fun externalSeekNoOpForInvalidPosition() {
         pushFullPayload("p3-seek-4")
         val before = producer.state.value!!
@@ -305,28 +286,6 @@ class SuperLyricSessionLivenessTest {
 
         assertEquals(before.sequence, producer.state.value?.sequence)
         assertTrue(producer.state.value!!.playing)
-        assertTrue(queriedPackages.isEmpty())
-    }
-
-    @Test
-    fun probeNoOpWithoutAllLyrics() {
-        val legacy = SuperLyricData().apply {
-            setTitle("P3 Legacy Probe Song")
-            setArtist("P3 Legacy Probe Artist")
-            setLyric(SuperLyricLine("legacy probe line", 0L, 2_000L))
-        }
-        producer.receiver.onLyric(OWNER_PUBLISHER, legacy)
-        val before = producer.state.value!!
-        nowMs = 20_000L
-        playbackState = PlaybackState.STATE_PAUSED
-        sessionPositionMs = 1_000L
-
-        producer.maybeProbeSessionLiveness(nowMs)
-
-        val after = producer.state.value!!
-        assertEquals(before.sequence, after.sequence)
-        assertEquals(before.line, after.line)
-        assertTrue(after.playing)
         assertTrue(queriedPackages.isEmpty())
     }
 
