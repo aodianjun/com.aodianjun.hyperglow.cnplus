@@ -51,9 +51,9 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
@@ -422,11 +422,12 @@ private fun HomeStatusCard(working: Boolean, supportLabel: String, modifier: Mod
                 Modifier.fillMaxSize().clipToBounds(),
                 contentAlignment = Alignment.BottomEnd
             ) {
-                Icon(
-                    imageVector = AppIcons.Copy,
+                AppIcon(
+                    symbol = AppSymbols.Copy,
                     contentDescription = null,
                     tint = statusColor.copy(alpha = 0.78f),
-                    modifier = Modifier.size(120.dp).padding(end = 4.dp, bottom = 4.dp)
+                    modifier = Modifier.size(120.dp).padding(end = 4.dp, bottom = 4.dp),
+                    weight = SymbolWeights.Light
                 )
             }
             Column(Modifier.fillMaxSize().padding(16.dp)) {

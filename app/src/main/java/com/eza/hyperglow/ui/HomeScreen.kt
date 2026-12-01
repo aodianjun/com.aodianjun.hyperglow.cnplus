@@ -74,7 +74,6 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBarItem
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarDefaults
@@ -432,15 +431,15 @@ internal fun HomeScreen(
                 actions = {
                     // 全局搜索:四个 Tab 都可用,索引覆盖设置项、外观逐项与关于页入口。
                     IconButton(onClick = { showGlobalSearch = true }) {
-                        Icon(
-                            imageVector = AppIcons.Search,
+                        AppIcon(
+                            symbol = AppSymbols.Search,
                             contentDescription = stringResource(R.string.search_title),
                             tint = appTopBarTitleColor()
                         )
                     }
                     IconButton(onClick = { showRestartDialog = true }) {
-                        Icon(
-                            imageVector = AppIcons.Refresh,
+                        AppIcon(
+                            symbol = AppSymbols.Refresh,
                             contentDescription =
                                 stringResource(R.string.action_restart_systemui),
                             tint = appTopBarTitleColor()
@@ -1626,8 +1625,8 @@ private fun ConfigPresetEntryCard(onClick: () -> Unit) {
             modifier = Modifier.searchRowAnchor(SearchRowKeys.STATUS_CONFIG_PRESET),
             summary = stringResource(R.string.config_preset_entry_summary),
             startAction = {
-                Icon(
-                    imageVector = AppIcons.Tune,
+                AppIcon(
+                    symbol = AppSymbols.Tune,
                     contentDescription = null,
                     tint = MiuixTheme.colorScheme.primary,
                     modifier = Modifier.size(22.dp)

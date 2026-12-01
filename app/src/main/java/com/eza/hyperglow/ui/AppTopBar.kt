@@ -22,7 +22,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.eza.hyperglow.R
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.ProgressiveBlur
@@ -117,8 +116,8 @@ internal fun AppTopBar(
         ) {
             if (onBack != null) {
                 IconButton(onClick = onBack) {
-                    Icon(
-                        AppIcons.Back,
+                    AppIcon(
+                        AppSymbols.Back,
                         contentDescription = stringResource(R.string.action_back),
                         tint = titleColor
                     )

@@ -62,7 +62,6 @@ import java.util.Locale
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.ColorPicker
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -70,6 +69,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
@@ -263,9 +263,10 @@ internal fun AppAppearanceScreen(
                             stringResource(R.string.background_image_unset)
                         },
                         endActions = {
-                            Icon(
-                                imageVector = AppIcons.ArrowRight,
-                                contentDescription = null
+                            AppIcon(
+                                symbol = AppSymbols.ArrowRight,
+                                contentDescription = null,
+                                weight = SymbolWeights.Light
                             )
                         },
                         onClick = {

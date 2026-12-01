@@ -80,7 +80,6 @@ import com.eza.hyperglow.aod.AodRenderPreferences
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toArgb
@@ -152,7 +151,6 @@ import com.eza.hyperglow.root.surface.WidgetMeasurement
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.ColorPicker
@@ -164,6 +162,8 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
@@ -3222,10 +3222,11 @@ private fun AppearanceSectionRail(
                     }
                 }
                 IconButton(onClick = onExpand, modifier = Modifier.size(24.dp)) {
-                    Icon(
-                        imageVector = AppIcons.ExpandMore,
+                    AppIcon(
+                        symbol = AppSymbols.ExpandMore,
                         contentDescription = stringResource(R.string.appearance_nav_toggle),
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(16.dp),
+                        weight = SymbolWeights.Light
                     )
                 }
             }
@@ -3272,8 +3273,8 @@ private fun AppearanceSectionRail(
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(onClick = onCollapse) {
-                        Icon(
-                            imageVector = AppIcons.Sidebar,
+                        AppIcon(
+                            symbol = AppSymbols.Sidebar,
                             contentDescription = stringResource(R.string.appearance_nav_toggle)
                         )
                     }
@@ -3301,14 +3302,19 @@ private fun AppearanceSectionRail(
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = appearanceSectionIcon(anchor),
+                            AppIcon(
+                                symbol = appearanceSectionIcon(anchor),
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp),
                                 tint = if (selected) {
                                     MiuixTheme.colorScheme.primary
                                 } else {
                                     MiuixTheme.colorScheme.onSurfaceContainerVariant
+                                },
+                                weight = if (selected) {
+                                    SymbolWeights.Medium
+                                } else {
+                                    SymbolWeights.Regular
                                 }
                             )
                             Spacer(Modifier.width(6.dp))
@@ -3329,15 +3335,15 @@ private fun AppearanceSectionRail(
     }
 }
 
-private fun appearanceSectionIcon(anchor: String): ImageVector = when (anchor) {
-    GlobalSearchAnchor.APPEARANCE_PLACEMENT -> AppIcons.Location
-    GlobalSearchAnchor.APPEARANCE_TEXT_LANGUAGE -> AppIcons.Notes
-    GlobalSearchAnchor.APPEARANCE_SONG_INFO -> AppIcons.Album
-    GlobalSearchAnchor.APPEARANCE_TEXT_STYLE -> AppIcons.Theme
-    GlobalSearchAnchor.APPEARANCE_EFFECTS -> AppIcons.Tune
-    GlobalSearchAnchor.APPEARANCE_SPECTRUM -> AppIcons.Music
-    GlobalSearchAnchor.APPEARANCE_SPRITES -> AppIcons.Layers
-    GlobalSearchAnchor.APPEARANCE_COLORS -> AppIcons.Photos
-    GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_CARD -> AppIcons.Lock
-    else -> AppIcons.Sidebar
+private fun appearanceSectionIcon(anchor: String): VariableSymbol = when (anchor) {
+    GlobalSearchAnchor.APPEARANCE_PLACEMENT -> AppSymbols.Location
+    GlobalSearchAnchor.APPEARANCE_TEXT_LANGUAGE -> AppSymbols.Notes
+    GlobalSearchAnchor.APPEARANCE_SONG_INFO -> AppSymbols.Album
+    GlobalSearchAnchor.APPEARANCE_TEXT_STYLE -> AppSymbols.Theme
+    GlobalSearchAnchor.APPEARANCE_EFFECTS -> AppSymbols.Tune
+    GlobalSearchAnchor.APPEARANCE_SPECTRUM -> AppSymbols.Music
+    GlobalSearchAnchor.APPEARANCE_SPRITES -> AppSymbols.Layers
+    GlobalSearchAnchor.APPEARANCE_COLORS -> AppSymbols.Photos
+    GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_CARD -> AppSymbols.Lock
+    else -> AppSymbols.Sidebar
 }
