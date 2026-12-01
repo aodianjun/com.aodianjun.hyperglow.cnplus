@@ -681,7 +681,7 @@
     <string name="summary_material_tuning">边缘、折射、光照、柔光与混色参数收进子页面。</string>
     <string name="summary_card_hdr_highlight">增强卡片边缘高光峰值与光晕；峰值仍受 SDR 输出上限约束。</string>
     <string name="setting_glass_blur">模糊强度</string>
-    <string name="summary_glass_blur">相对材质基础模糊半径：0% ≈ 关闭，50% = 0.75×，100% = 1.5×。</string>
+    <string name="summary_glass_blur" formatted="false">相对材质基础模糊半径：0% ≈ 关闭，50% = 0.75×，100% = 1.5×。</string>
     <string name="setting_card_material_alpha">模糊强度</string>
     <string name="summary_card_material_alpha">调整玻璃模糊层的强度，0% 接近不模糊；玻璃材质不使用卡片颜色与卡片透明度。系统级实时模糊仅在 HyperOS 4 上启用，旧系统自动回退为静态壁纸模糊。</string>
     <string name="material_blend_section">混色</string>

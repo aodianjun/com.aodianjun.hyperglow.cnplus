@@ -192,9 +192,6 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-rc03")
-    // rc03 起官方移除 legacy miuix-icons,改用 miuix-icons-symbol;应用仍用 ImageVector 图标表,
-    // 暂时钉在最后一个 legacy 版本,避免一次性迁移全部图标。
-    implementation("top.yukonga.miuix.kmp:miuix-icons-android:0.9.5-rc02")
     // 可变符号图标:AppIcons 从这里取图标并转成静态 ImageVector。
     implementation("top.yukonga.miuix.kmp:miuix-icons-symbol-android:0.9.5-rc03")
     implementation("top.yukonga.miuix.kmp:miuix-preference-android:0.9.5-rc03")

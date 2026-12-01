@@ -682,7 +682,7 @@
     <string name="summary_material_tuning">Edge, refraction, light, soft-glass and blend parameters in a subpage.</string>
     <string name="summary_card_hdr_highlight">Boosts the card edge highlight and bloom. The peak still stays within SDR output.</string>
     <string name="setting_glass_blur">Blur strength</string>
-    <string name="summary_glass_blur">Relative to the material\'s base blur radius: 0% ≈ off, 50% = 0.75×, 100% = 1.5×.</string>
+    <string name="summary_glass_blur" formatted="false">Relative to the material\'s base blur radius: 0% ≈ off, 50% = 0.75×, 100% = 1.5×.</string>
     <string name="setting_card_material_alpha">Blur strength</string>
     <string name="summary_card_material_alpha">Adjusts the glass blur strength; 0% is nearly off. Glass materials do not use the card color or card opacity. System-level live blur is available on HyperOS 4 only; older systems fall back to static wallpaper blur.</string>
     <string name="material_blend_section">Blend</string>
