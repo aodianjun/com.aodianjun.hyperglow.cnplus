@@ -113,22 +113,27 @@ internal fun LyriconLyricProducer.createPlayerListener(): ActivePlayerListener =
         override fun onActiveProviderChanged(providerInfo: ProviderInfo?) {
             val pkg = providerInfo?.providerPackageName
             val playerPkg = providerInfo?.playerPackageName
-            AppLog.i("LyriconLyricProducer", "provider=$pkg player=$playerPkg")
+            val processPkg = providerInfo?.processName
+            AppLog.i("LyriconLyricProducer", "provider=$pkg player=$playerPkg process=$processPkg")
             resetStopDetection()
             if (providerInfo == null) {
                 activeProviderPackage = null
                 activePlayerPackage = null
+                activeProviderProcess = null
                 // No active player: clear state, let arbiter fall back / go idle.
                 resetToIdle("onActiveProviderChanged: null (no active player)")
             } else {
                 // issue #64:provider 切换后 SDK 应补发 onSongChanged;若始终不到(歌曲
-                // 通道半死),歌曲侧看门狗会在宽限期后强制重建订阅。相同包名的重复回调
-                // 不重开宽限。
-                if (pkg != activeProviderPackage) {
+                // 通道半死),歌曲侧看门狗会在宽限期后强制重建订阅。相同 **身份** 的重复
+                // 回调不重开宽限。身份按 SDK 的 ProviderInfo 口径包含 processName:同一
+                // provider 包的另一个进程(或进程重建后同名进程)是一次新的会话,歌曲
+                // 通道需要重新等待,否则半死状态会被当成「还在同一会话」而永不重连。
+                if (pkg != activeProviderPackage || processPkg != activeProviderProcess) {
                     providerSyncPendingSinceMs = clock()
                 }
                 activeProviderPackage = pkg
                 activePlayerPackage = playerPkg
+                activeProviderProcess = processPkg
                 // 当前音频源不是音乐(视频应用等):整体释放,后续 onSongChanged 一并忽略
                 // (见 createPlayerListener.onSongChanged)。视频播放不触发歌词显示。
                 if (!activeSourceEligible()) {

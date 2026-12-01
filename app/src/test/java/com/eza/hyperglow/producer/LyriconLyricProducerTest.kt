@@ -511,10 +511,43 @@ class LyriconLyricProducerTest {
 
     // --- 「当前音频源是不是音乐」门控(见 MediaSourcePolicy) ---
 
-    private fun provider(providerPkg: String, playerPkg: String) = ProviderInfo(
+    private fun provider(
+        providerPkg: String,
+        playerPkg: String,
+        processName: String? = null
+    ) = ProviderInfo(
         providerPackageName = providerPkg,
-        playerPackageName = playerPkg
+        playerPackageName = playerPkg,
+        processName = processName
     )
+
+    @Test
+    fun sameProviderPackageInAnotherProcessReopensSongSyncGrace() {
+        // SDK 的 ProviderInfo 身份包含 processName:同一 provider 包换进程是一次新会话,
+        // 歌曲同步宽限必须重开,否则「provider 半死」会被当成同一会话而永不重建订阅。
+        producer.playerListener.onActiveProviderChanged(
+            provider("io.github.proify.lyricon.cmprovider", "com.netease.cloudmusic")
+        )
+        assertEquals(0L, producer.providerSyncPendingSinceMs)
+
+        // 同 provider、同播放器、同进程(均为 null):重复回调不重开宽限。
+        producer.providerSyncPendingSinceMs = 12_345L
+        producer.playerListener.onActiveProviderChanged(
+            provider("io.github.proify.lyricon.cmprovider", "com.netease.cloudmusic")
+        )
+        assertEquals(12_345L, producer.providerSyncPendingSinceMs)
+
+        // 进程变化 → 新会话,宽限重开(测试时钟固定 0L)。
+        producer.playerListener.onActiveProviderChanged(
+            provider(
+                "io.github.proify.lyricon.cmprovider",
+                "com.netease.cloudmusic",
+                "com.netease.cloudmusic:player"
+            )
+        )
+        assertEquals(0L, producer.providerSyncPendingSinceMs)
+        assertEquals("com.netease.cloudmusic:player", producer.activeProviderProcess)
+    }
 
     @Test
     fun musicPlayerPackage_emitsSong() {
