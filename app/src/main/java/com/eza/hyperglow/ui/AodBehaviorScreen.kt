@@ -42,7 +42,6 @@ import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 /** 自定义保活时长输入的分钟上限（与 [MAX_KEEP_AWAKE_DURATION_MS] 对齐）。 */
 private const val CUSTOM_DURATION_MAX_MINUTES = 1440
@@ -529,7 +528,7 @@ internal fun AodBehaviorScreen(onBack: () -> Unit) {
     }
 
     if (showKeepAwakeDurationDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.setting_keep_aod_active_for),
             summary = stringResource(R.string.dialog_keep_aod_duration_summary),
@@ -567,7 +566,7 @@ internal fun AodBehaviorScreen(onBack: () -> Unit) {
     }
 
     if (showKeepAwakeCustomDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.dialog_custom_duration_title),
             summary = stringResource(R.string.dialog_custom_duration_summary),
@@ -617,7 +616,7 @@ internal fun AodBehaviorScreen(onBack: () -> Unit) {
     }
 
     if (showBurnInPatternDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.setting_aod_clock_image),
             show = true,
@@ -659,7 +658,7 @@ internal fun AodBehaviorScreen(onBack: () -> Unit) {
     }
 
     if (showBurnInIntervalDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.setting_movement_interval),
             show = true,
@@ -682,7 +681,7 @@ internal fun AodBehaviorScreen(onBack: () -> Unit) {
     }
 
     if (showRefreshRateCapDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.setting_aod_refresh_rate_cap),
             show = true,
@@ -704,7 +703,7 @@ internal fun AodBehaviorScreen(onBack: () -> Unit) {
     }
 
     if (showRotationModeDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.setting_aod_rotation_mode),
             show = true,
@@ -726,7 +725,7 @@ internal fun AodBehaviorScreen(onBack: () -> Unit) {
     }
 
     if (showRotationSettleDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.setting_aod_rotation_settle),
             show = true,

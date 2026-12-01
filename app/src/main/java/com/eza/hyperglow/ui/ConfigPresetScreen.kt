@@ -51,7 +51,6 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 /**
  * 配置预设列表（参考 HyperIsland 的 PresetConfigPage，按本应用设置面收敛）：
@@ -429,7 +428,7 @@ private fun CreateConfigPresetDialog(
         }
     }
 
-    WindowDialog(
+    AppDialog(
         motion = appDialogMotion,
         title = stringResource(R.string.config_preset_new),
         summary = stringResource(R.string.config_preset_new_summary),
@@ -1094,7 +1093,7 @@ internal fun ConfigPresetDetailScreen(
     }
 
     if (showDelete) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.config_preset_delete_title),
             summary = stringResource(R.string.config_preset_delete_summary, active.name),
@@ -1137,7 +1136,7 @@ internal fun ConfigPresetDetailScreen(
     }
 
     if (showDeleteCloud) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.preset_hub_delete_cloud_title),
             summary = stringResource(R.string.preset_hub_delete_cloud_summary, active.name),

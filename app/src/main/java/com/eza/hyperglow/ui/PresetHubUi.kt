@@ -51,7 +51,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 /** 云端失败类型 → 用户文案；网络客户端只抛 [PresetHubFailure]。 */
 internal fun hubFailureText(context: Context, error: Throwable): String {
@@ -389,7 +388,7 @@ internal fun PresetUploadDialog(
         mutableStateOf(hub.login.ifBlank { preset.author })
     }
 
-    WindowDialog(
+    AppDialog(
         motion = appDialogMotion,
         title = stringResource(R.string.preset_hub_upload),
         summary = stringResource(R.string.preset_hub_upload_summary),
@@ -516,7 +515,7 @@ internal fun PresetHubSettingsDialog(
         }
     }
 
-    WindowDialog(
+    AppDialog(
         motion = appDialogMotion,
         title = stringResource(R.string.preset_hub_settings),
         summary = stringResource(R.string.preset_hub_settings_note),

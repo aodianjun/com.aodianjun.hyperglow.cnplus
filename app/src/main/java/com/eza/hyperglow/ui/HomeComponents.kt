@@ -55,7 +55,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 /**
  * Home hero section (HyperHome 风格):顶部的模块运行状态卡 + 两个 surface 统计卡 + 系统信息卡。
@@ -223,7 +222,7 @@ internal fun AboutHeroCard(systemUiVersion: String, aodVersion: String) {
     }
 
     updateDialogVersion?.let { version ->
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.update_dialog_title),
             summary = stringResource(R.string.update_dialog_summary, version),

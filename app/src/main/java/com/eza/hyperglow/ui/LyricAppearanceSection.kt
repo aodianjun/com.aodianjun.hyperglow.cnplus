@@ -165,7 +165,6 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 /**
  * 歌词外观设置本体(息屏/锁屏共用一份实现,[surface] 决定编辑哪一面):顶部常驻可折叠实时预览
@@ -1774,7 +1773,7 @@ internal fun LyricAppearanceSection(
     }
 
     if (showMaterialTuningDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.setting_material_tuning),
             summary = stringResource(R.string.summary_material_tuning),
@@ -1832,7 +1831,7 @@ internal fun LyricAppearanceSection(
     }
 
     if (activePartsEditor) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.setting_song_info_parts),
             show = true,
@@ -1941,7 +1940,7 @@ internal fun LyricAppearanceSection(
         var text by remember(activePureMusicTextEditor) {
             mutableStateOf(selectedProfile.pureMusicText)
         }
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.setting_pure_music_text),
             show = true,
@@ -2000,7 +1999,7 @@ internal fun LyricAppearanceSection(
             // 辅助文字内容:多选。逐项勾选即时生效(不关闭弹窗);勾选态用本地状态推进——
             // AodChoice.current 是打开弹窗那一刻的快照,拿它判勾选会永远停在打开时的样子。
             var mode by remember(selected) { mutableStateOf(selected.current) }
-            WindowDialog(
+            AppDialog(
                 motion = appDialogMotion,
                 title = stringResource(selected.kind.titleRes),
                 show = true,
@@ -2030,7 +2029,7 @@ internal fun LyricAppearanceSection(
                 onDismiss = { activeChoice = null }
             )
         } else {
-            WindowDialog(
+            AppDialog(
                 motion = appDialogMotion,
                 title = stringResource(selected.kind.titleRes),
                 show = true,
@@ -2534,7 +2533,7 @@ private fun FontChoiceDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    WindowDialog(
+    AppDialog(
         motion = appDialogMotion,
         title = stringResource(selected.kind.titleRes),
         show = true,
@@ -2621,7 +2620,7 @@ private fun PaletteColorPickerDialog(
     onReset: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    WindowDialog(
+    AppDialog(
         motion = appDialogMotion,
         title = stringResource(R.string.dialog_pick_color),
         summary = stringResource(key.titleRes),
@@ -2685,7 +2684,7 @@ private fun SpectrumColorPickerDialog(
     onReset: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    WindowDialog(
+    AppDialog(
         motion = appDialogMotion,
         title = stringResource(R.string.palette_spectrum),
         summary = stringResource(R.string.dialog_pick_color),

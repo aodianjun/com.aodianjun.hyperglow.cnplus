@@ -91,7 +91,6 @@ import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 /** 底部导航项:tab 枚举 + 图标 + 标签资源;悬浮/贴底两种底栏共用同一份清单。 */
 private data class HomeTab(
@@ -1308,9 +1307,9 @@ internal fun HomeScreen(
             }
         }
     }
-    if (showGlobalSearch) {
-        GlobalSearchOverlay(
-            onDismiss = { showGlobalSearch = false },
+    GlobalSearchOverlay(
+        expanded = showGlobalSearch,
+        onDismiss = { showGlobalSearch = false },
             experimentalEligible = experimentalEligible,
             onSelect = { entry ->
                 showGlobalSearch = false
@@ -1342,12 +1341,11 @@ internal fun HomeScreen(
                 }
             }
         )
-        }
     }
 
     if (showLanguageDialog) {
         val currentLanguage = currentUiLanguage(context)
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = englishInterfaceLanguageLabel(context),
             summary = stringResource(R.string.dialog_language_summary),
@@ -1374,7 +1372,7 @@ internal fun HomeScreen(
     }
 
     if (showResetDefaultsDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.dialog_reset_defaults_title),
             summary = stringResource(R.string.dialog_reset_defaults_summary),
@@ -1408,7 +1406,7 @@ internal fun HomeScreen(
     }
 
     if (showRestartDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.dialog_restart_systemui_title),
             summary =
@@ -1503,7 +1501,7 @@ internal fun HomeScreen(
     }
 
     if (showPauseLingerDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.setting_after_spotify_pauses),
             summary = stringResource(R.string.dialog_pause_summary),
@@ -1526,7 +1524,7 @@ internal fun HomeScreen(
     }
 
     if (showLogRetentionDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.setting_log_retention),
             show = true,
@@ -1548,7 +1546,7 @@ internal fun HomeScreen(
     }
 
     if (showLogLevelDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.setting_log_level),
             summary = stringResource(R.string.dialog_log_level_summary),
@@ -1571,7 +1569,7 @@ internal fun HomeScreen(
     }
 
     if (showClearLogsDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.dialog_clear_logs_title),
             summary = stringResource(R.string.dialog_clear_logs_summary),

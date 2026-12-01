@@ -42,7 +42,6 @@ import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 /**
  * HyperIsland 材质页的完整滑条组:玻璃组(highlight/liquid)直接映射到卡片 SDF
@@ -309,7 +308,7 @@ internal fun MaterialBlendColorPickerDialog(
     onReset: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    WindowDialog(
+    AppDialog(
         motion = appDialogMotion,
         title = stringResource(R.string.material_blend_color),
         summary = stringResource(R.string.dialog_pick_color),

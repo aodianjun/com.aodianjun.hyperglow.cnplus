@@ -72,7 +72,6 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 private data class SuccessfulDiagnosticReport(
     val receipt: DiagnosticReportReceipt,
@@ -537,7 +536,7 @@ internal fun DiagnosticsScreen(onBack: () -> Unit) {
     }
 
     if (showCategoryDialog) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.diagnostic_category),
             show = true,
@@ -568,7 +567,7 @@ internal fun DiagnosticsScreen(onBack: () -> Unit) {
         previewJson?.let(DiagnosticJsonPreviewFormatter::format)
     }
     if (showPreviewDialog && previewJson != null) {
-        WindowDialog(
+        AppDialog(
             motion = appDialogMotion,
             title = stringResource(R.string.diagnostic_included_json),
             show = true,

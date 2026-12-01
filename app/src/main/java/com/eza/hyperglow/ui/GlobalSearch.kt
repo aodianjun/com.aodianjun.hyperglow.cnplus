@@ -1,12 +1,14 @@
 package com.eza.hyperglow.ui
 
 import android.content.Context
-import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,7 +16,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -24,28 +25,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.eza.hyperglow.R
 import java.util.Locale
+import top.yukonga.miuix.kmp.glass.GlassSearchOverlay
+import top.yukonga.miuix.kmp.glass.GlassSearchOverlayDefaults
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.InputField
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -1718,212 +1709,147 @@ private data class GlobalSearchResultGroup(
 )
 
 /**
- * 全屏搜索覆盖层:搜索范围覆盖除关于页外的所有设置页;
- * 选中结果后由调用方负责切页并滚动到对应分组。
+ * 全屏搜索覆盖层:查询输入、展开/收起动画与玻璃搜索条交给 Miuix [GlassSearchOverlay],
+ * 结果仍由本文件的分组索引产生;选中后由调用方切页并滚动到对应分组。
  */
 @Composable
 internal fun GlobalSearchOverlay(
+    expanded: Boolean,
     onDismiss: () -> Unit,
     onSelect: (GlobalSearchEntry) -> Unit,
     experimentalEligible: Boolean = true
 ) {
-    var query by rememberSaveable { mutableStateOf("") }
-    var fieldExpanded by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
-    val focusManager = LocalFocusManager.current
-    val keyboardController = LocalSoftwareKeyboardController.current
     // 文案只解析一次,输入时走纯匹配,避免每次按键都重新查资源。
     val documents = remember { resolveGlobalSearchDocuments(context) }
-    val results = remember(documents, query, experimentalEligible) {
-        filterGlobalSearchDocuments(documents, query, experimentalEligible)
+    val eligibleDocuments = remember(documents, experimentalEligible) {
+        documents.filter { experimentalEligible || !it.entry.requiresExperimental }
     }
-    val completions = remember(documents, query, experimentalEligible) {
-        globalSearchCompletionsFromTitles(
-            titles = documents
-                .filter { experimentalEligible || !it.entry.requiresExperimental }
-                .map { it.title },
-            query = query
-        )
-    }
-    // 结果按分组聚合,组内保持分数顺序;LazyColumn 以组为 item,长结果不再整块组合。
-    val groups = remember(results) {
-        val grouped = LinkedHashMap<Pair<SettingsTab, Int>, MutableList<GlobalSearchEntry>>()
-        results.forEach { entry ->
-            grouped.getOrPut(entry.tab to entry.sectionLabelRes) { mutableListOf() }
-                .add(entry)
-        }
-        grouped.map { (key, entries) ->
-            GlobalSearchResultGroup(key.first, key.second, entries)
-        }
-    }
-    // InputField 在 expanded=true 时自行请求焦点并拉起输入法;首帧后再展开,避免被系统忽略。
-    LaunchedEffect(Unit) {
-        withFrameNanos { }
-        fieldExpanded = true
-        withFrameNanos { }
-        keyboardController?.show()
-    }
-    BackHandler(onBack = onDismiss)
-    val glass = isAppGlassMaterialActive()
-    val pillShape = rememberSquircleShape(50.dp)
+    val listState = rememberLazyListState()
+    val glassStyle = rememberAppGlassComponentStyle()
+    val resultTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
+        GlassSearchOverlayDefaults.BarHeight +
+        GlassSearchOverlayDefaults.VerticalPadding * 2 + 8.dp
 
-    Box(Modifier.fillMaxSize()) {
-    AppSoftGlassBackground()
-    Scaffold(
-        modifier = Modifier.blockOverlayPointerInput(),
-        containerColor = Color.Transparent,
-        topBar = {
-            AppTopBar(
-                title = stringResource(R.string.search_title),
-                onBack = onDismiss,
-                overlay = true,
-                glassOverlay = true
-            )
+    GlassSearchOverlay(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        label = stringResource(R.string.search_placeholder),
+        scrollOffset = {
+            when {
+                listState.layoutInfo.totalItemsCount == 0 -> 0f
+                listState.firstVisibleItemIndex > 0 -> Float.MAX_VALUE
+                else -> listState.firstVisibleItemScrollOffset.toFloat()
+            }
+        },
+        blurEnabled = glassStyle != null,
+        material = glassStyle?.material ?: GlassSearchOverlayDefaults.material(),
+        stroke = glassStyle?.stroke ?: GlassSearchOverlayDefaults.stroke(),
+        searchIcon = AppIcons.Search,
+        closeIcon = AppIcons.Close
+    ) { query ->
+        val keyword = query.trim()
+        val groups = remember(eligibleDocuments, keyword) {
+            val results = filterGlobalSearchDocuments(eligibleDocuments, keyword, true)
+            val grouped = LinkedHashMap<Pair<SettingsTab, Int>, MutableList<GlobalSearchEntry>>()
+            results.forEach { entry ->
+                grouped.getOrPut(entry.tab to entry.sectionLabelRes) { mutableListOf() }
+                    .add(entry)
+            }
+            grouped.map { (key, entries) ->
+                GlobalSearchResultGroup(key.first, key.second, entries)
+            }
         }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .imePadding()
-        ) {
-            InputField(
-                query = query,
-                onQueryChange = { query = it },
-                onSearch = { keyboardController?.hide() },
-                expanded = fieldExpanded,
-                onExpandedChange = { fieldExpanded = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                    .then(
-                        if (glass) {
-                            Modifier.appGlassMaterial(RoundedCornerShape(50), cornerRadius = 24.dp)
-                        } else {
-                            Modifier
-                        }
-                    ),
-                label = stringResource(R.string.search_placeholder),
-                color = if (glass) {
-                    Color.Transparent
-                } else {
-                    MiuixTheme.colorScheme.surfaceContainerHigh
+        // 输入补全改成直达:GlassSearchOverlay 自管输入框,无法从外部回填 query,
+        // 因此点补全直接选中该标题对应的条目。
+        val completionTargets = remember(eligibleDocuments, keyword) {
+            globalSearchCompletionsFromTitles(eligibleDocuments.map { it.title }, keyword)
+                .mapNotNull { title ->
+                    eligibleDocuments.firstOrNull { it.title == title }
+                        ?.entry
+                        ?.let { title to it }
                 }
+        }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                top = resultTopPadding,
+                end = 16.dp,
+                bottom = 24.dp
             )
-            if (query.isNotBlank() && completions.isNotEmpty()) {
-                // 输入补全:点一下把输入补成完整标题,同时保留关键词搜索入口。
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    completions.forEach { completion ->
-                        Box(
-                            modifier = Modifier
-                                .then(
-                                    if (glass) {
-                                        Modifier.appGlassMaterial(
-                                            pillShape,
-                                            cornerRadius = 24.dp
-                                        )
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .clip(pillShape)
-                                .background(
-                                    if (glass) Color.Transparent else appCardContainerColor()
-                                )
-                                .clickable { query = completion }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
+        ) {
+            if (completionTargets.isNotEmpty()) {
+                item(key = "completions") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        completionTargets.forEach { (title, entry) ->
                             Text(
-                                text = completion,
+                                text = title,
                                 fontSize = 13.sp,
-                                color = MiuixTheme.colorScheme.onSurfaceContainerHighest
+                                color = MiuixTheme.colorScheme.onSurfaceContainerHighest,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(MiuixTheme.colorScheme.surfaceContainerHigh)
+                                    .clickable { onSelect(entry) }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
                             )
                         }
                     }
+                    Spacer(Modifier.height(8.dp))
                 }
-                Spacer(Modifier.height(8.dp))
             }
             when {
-                query.isBlank() -> Text(
-                    text = stringResource(R.string.search_hint),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    fontSize = 14.sp
-                )
+                keyword.isEmpty() -> item(key = "hint") {
+                    Text(
+                        text = stringResource(R.string.search_hint),
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        fontSize = 14.sp
+                    )
+                }
 
-                results.isEmpty() -> Text(
-                    text = stringResource(R.string.search_empty),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    fontSize = 14.sp
-                )
+                groups.isEmpty() -> item(key = "empty") {
+                    Text(
+                        text = stringResource(R.string.search_empty),
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        fontSize = 14.sp
+                    )
+                }
 
-                else -> LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)
-                ) {
-                    items(
-                        items = groups,
-                        key = { group -> "${group.tab.name}:${group.sectionLabelRes}" }
-                    ) { group ->
-                        SmallTitle(
-                            text = stringResource(
-                                R.string.search_scope,
-                                stringResource(group.tab.navLabelRes()),
-                                stringResource(group.sectionLabelRes)
-                            ),
-                            modifier = Modifier.padding(
-                                start = 12.dp,
-                                end = 12.dp,
-                                top = 8.dp,
-                                bottom = 4.dp
+                else -> items(
+                    items = groups,
+                    key = { group -> "${group.tab.name}:${group.sectionLabelRes}" }
+                ) { group ->
+                    SmallTitle(
+                        text = stringResource(
+                            R.string.search_scope,
+                            stringResource(group.tab.navLabelRes()),
+                            stringResource(group.sectionLabelRes)
+                        ),
+                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                    )
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp)
+                    ) {
+                        group.entries.forEach { entry ->
+                            ArrowPreference(
+                                title = stringResource(entry.titleRes),
+                                summary = entry.summaryRes?.let { stringResource(it) },
+                                onClick = { onSelect(entry) }
                             )
-                        )
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp)
-                                .padding(bottom = 12.dp)
-                                .then(
-                                    if (glass) {
-                                        Modifier.appGlassMaterial(
-                                            RoundedCornerShape(CardDefaults.CornerRadius),
-                                            cornerRadius = CardDefaults.CornerRadius
-                                        )
-                                    } else {
-                                        Modifier
-                                    }
-                                ),
-                            colors = CardDefaults.defaultColors(
-                                color = if (glass) Color.Transparent else appCardContainerColor(),
-                                contentColor = appControlContentColor(
-                                    MiuixTheme.colorScheme.onSurfaceContainer
-                                )
-                            )
-                        ) {
-                            group.entries.forEach { entry ->
-                                ArrowPreference(
-                                    title = stringResource(entry.titleRes),
-                                    summary = entry.summaryRes?.let { stringResource(it) },
-                                    onClick = {
-                                        // 选中即离开覆盖层,先把输入法收起来,避免键盘盖住新页面。
-                                        keyboardController?.hide()
-                                        focusManager.clearFocus()
-                                        onSelect(entry)
-                                    }
-                                )
-                            }
                         }
                     }
                 }
             }
         }
-    }
     }
 }

@@ -19,7 +19,6 @@ import com.eza.hyperglow.producer.ProducerConnection
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 /**
  * Live status card: surfaces the track the active source is currently reporting, plus the
@@ -242,7 +241,7 @@ internal fun LyricSourcePickerDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val arbiter = LyricProducers.arbiterOrNull()
     val current by collectPreference()
-    WindowDialog(
+    AppDialog(
         motion = appDialogMotion,
         title = stringResource(R.string.section_lyric_source),
         summary = stringResource(R.string.dialog_lyric_source_summary),

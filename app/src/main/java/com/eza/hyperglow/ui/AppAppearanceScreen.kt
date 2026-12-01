@@ -71,7 +71,6 @@ import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 /**
  * 应用外观子屏:主题模式/主题颜色/背景图片(变暗与模糊)/控件与文字颜色/字体/系统栏图标。
@@ -510,7 +509,7 @@ private fun CustomThemeColorDialog(
     onSave: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    WindowDialog(
+    AppDialog(
         motion = appDialogMotion,
         title = stringResource(R.string.dialog_pick_color),
         show = true,
@@ -566,7 +565,7 @@ private fun ControlColorDialog(
     onSave: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    WindowDialog(
+    AppDialog(
         motion = appDialogMotion,
         title = title,
         show = true,
@@ -657,7 +656,7 @@ private fun BackgroundImageDialog(
         else -> stringResource(R.string.background_image_unset)
     }
     val backgroundEditable = pendingUri != null || hasBackgroundImage
-    WindowDialog(
+    AppDialog(
         motion = appDialogMotion,
         title = stringResource(R.string.setting_background_image),
         show = true,
