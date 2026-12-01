@@ -45,7 +45,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -161,7 +160,6 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.SliderPreference
@@ -1950,9 +1948,10 @@ internal fun LyricAppearanceSection(
             onDismissRequest = { activePureMusicTextEditor = false }
         ) {
             Column(Modifier.dialogScrollable()) {
-                TextField(
+                AppTextField(
                     value = text,
-                    onValueChange = { text = it.take(PURE_MUSIC_TEXT_MAX_LENGTH) },
+                    onValueChange = { text = it },
+                    transform = { it.take(PURE_MUSIC_TEXT_MAX_LENGTH) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     label = stringResource(R.string.pure_music_text_hint),
@@ -1963,12 +1962,12 @@ internal fun LyricAppearanceSection(
                     ),
                     cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = {
+                    onDone = {
                         updateSelected {
                             it.copy(pureMusicText = normalizePureMusicText(text))
                         }
                         activePureMusicTextEditor = false
-                    })
+                    }
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(

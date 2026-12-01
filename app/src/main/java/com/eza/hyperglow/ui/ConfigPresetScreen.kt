@@ -48,7 +48,6 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -180,7 +179,7 @@ internal fun ConfigPresetScreen(
             item(span = { GridItemSpan(maxLineSpan) }) {
                 PresetGridSearchField(
                     value = searchQuery,
-                    onValueChange = { searchQuery = it.take(40) }
+                    onValueChange = { searchQuery = it }
                 )
             }
 
@@ -438,12 +437,13 @@ private fun CreateConfigPresetDialog(
         onDismissRequest = onDismiss
     ) {
         Column(Modifier.dialogScrollable()) {
-            TextField(
+            AppTextField(
                 value = name,
                 onValueChange = {
-                    name = it.take(CONFIG_PRESET_NAME_MAX)
+                    name = it
                     formError = false
                 },
+                transform = { it.take(CONFIG_PRESET_NAME_MAX) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 label = stringResource(R.string.config_preset_name_hint),
@@ -456,9 +456,10 @@ private fun CreateConfigPresetDialog(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
             )
             Spacer(Modifier.height(8.dp))
-            TextField(
+            AppTextField(
                 value = note,
-                onValueChange = { note = it.take(CONFIG_PRESET_NOTE_MAX) },
+                onValueChange = { note = it },
+                transform = { it.take(CONFIG_PRESET_NOTE_MAX) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 label = stringResource(R.string.config_preset_note_hint),

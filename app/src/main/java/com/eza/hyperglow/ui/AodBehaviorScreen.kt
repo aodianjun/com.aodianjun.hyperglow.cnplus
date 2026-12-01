@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -38,7 +37,6 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.SliderPreference
@@ -577,12 +575,13 @@ internal fun AodBehaviorScreen(onBack: () -> Unit) {
             onDismissRequest = { showKeepAwakeCustomDialog = false }
         ) {
             Column(Modifier.dialogScrollable()) {
-                TextField(
+                AppTextField(
                     value = customDurationMinutes,
                     onValueChange = {
-                        customDurationMinutes = it.filter { ch -> ch.isDigit() }.take(4)
+                        customDurationMinutes = it
                         customDurationInvalid = false
                     },
+                    transform = { it.filter { ch -> ch.isDigit() }.take(4) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     label = stringResource(R.string.dialog_custom_duration_hint),
@@ -596,7 +595,7 @@ internal fun AodBehaviorScreen(onBack: () -> Unit) {
                         keyboardType = KeyboardType.Number,
                         imeAction = ImeAction.Done
                     ),
-                    keyboardActions = KeyboardActions(onDone = { applyCustomDuration() })
+                    onDone = { applyCustomDuration() }
                 )
                 if (customDurationInvalid) {
                     Text(

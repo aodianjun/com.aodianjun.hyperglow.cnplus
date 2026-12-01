@@ -87,6 +87,94 @@ internal fun largestLockscreenFreeRegion(
     return if (below.height > above.height) below else above
 }
 
+/**
+ * 媒体卡上方可用区的通知避让计划。
+ *
+ * `above_media` 的语义是「歌词贴在媒体卡上方」,但锁屏通知栈同样会占用这段区域:
+ * 通知变多时媒体卡被顶高,通知行也会盖在歌词卡上(歌词 surface 插在原生子视图之前,
+ * 被盖住就等于不显示)。这里把 [时钟底部+边距, 媒体卡顶部-间距] 按实测通知块切成
+ * 不含通知的窄带(通知块上/下各一条,由调用方按可容纳高度选择)。
+ *
+ * 通知几何只有 fail-closed 全屏占位(没有实测左右边界)时视为未知,不参与切分,
+ * 避免把歌词区域整块挤没。
+ */
+internal data class AboveMediaRegionPlan(
+    val regions: List<PlacementRect>,
+    val notificationAdjusted: Boolean
+)
+
+internal fun planAboveMediaRegions(
+    rootWidth: Int,
+    clockBottom: Int,
+    topMargin: Int,
+    mediaCardTop: Int,
+    mediaCardGap: Int,
+    notificationGap: Int,
+    notificationBounds: LockscreenNotificationBounds?
+): AboveMediaRegionPlan {
+    val top = clockBottom + topMargin
+    val bottom = mediaCardTop - mediaCardGap
+    if (bottom <= top) return AboveMediaRegionPlan(emptyList(), false)
+    val full = PlacementRect(0f, top.toFloat(), rootWidth.toFloat(), bottom.toFloat())
+    val bounds = notificationBounds?.takeIf { it.right > it.left }
+        ?: return AboveMediaRegionPlan(listOf(full), false)
+    if (bounds.bottom <= top || bounds.top >= bottom) {
+        return AboveMediaRegionPlan(listOf(full), false)
+    }
+    val regions = buildList {
+        val belowNotificationTop = maxOf(top, bounds.bottom + notificationGap)
+        if (belowNotificationTop < bottom) {
+            add(
+                PlacementRect(
+                    0f,
+                    belowNotificationTop.toFloat(),
+                    rootWidth.toFloat(),
+                    bottom.toFloat()
+                )
+            )
+        }
+        val aboveNotificationBottom = minOf(bottom, bounds.top - notificationGap)
+        if (top < aboveNotificationBottom) {
+            add(
+                PlacementRect(
+                    0f,
+                    top.toFloat(),
+                    rootWidth.toFloat(),
+                    aboveNotificationBottom.toFloat()
+                )
+            )
+        }
+    }
+    return AboveMediaRegionPlan(regions, true)
+}
+
+/**
+ * 上方模式被通知挤到没有可用区时的退路:媒体卡/通知块下方的空带。
+ *
+ * 锁屏通知栈会把媒体卡顶到时钟下方(甚至压过时钟底边),这时「媒体卡上方」已经
+ * 放不下最小歌词高度;只要媒体卡或通知块下方还有空间,就把歌词降到它们下面,
+ * 避免歌词整块消失。返回 null 表示下方也没有可用空间(交给 fail-closed)。
+ */
+internal fun belowMediaFallbackRegion(
+    rootWidth: Int,
+    rootHeight: Int,
+    mediaCardTop: Int,
+    mediaCardBottom: Int?,
+    notificationGap: Int,
+    bottomReserve: Int,
+    notificationBounds: LockscreenNotificationBounds?
+): PlacementRect? {
+    val measuredBottom = notificationBounds
+        ?.takeIf { it.right > it.left && it.bottom > mediaCardTop }
+        ?.bottom
+    val contentBottom = mediaCardBottom ?: measuredBottom ?: return null
+    val top = (maxOf(contentBottom, measuredBottom ?: contentBottom) + notificationGap)
+        .coerceIn(0, rootHeight)
+    val bottom = (rootHeight - bottomReserve).coerceIn(top, rootHeight)
+    if (bottom <= top) return null
+    return PlacementRect(0f, top.toFloat(), rootWidth.toFloat(), bottom.toFloat())
+}
+
 internal fun lockscreenCardRegionAfterNotifications(
     rootWidth: Int,
     rootHeight: Int,
