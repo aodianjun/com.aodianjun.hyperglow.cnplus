@@ -56,6 +56,8 @@ Check:
 - The music app is actively playing.
 - The lyrics source module is installed and active (Spicy EX for Spotify; Lyricon / SuperLyric /
   LyricInfo for their apps).
+- For Lyricon: either the Xposed core module (System UI scope) or the standalone
+  `lyricon_service` APK shipped with lyricon-api v1.1.0 must be installed.
 - For Spicy EX: the HyperGlow bridge is enabled in Spicy EX.
 - HyperGlow profile supported.
 - Bridge connections between the music app and SystemUI are present.
@@ -159,6 +161,8 @@ Spicy EX 使用单独的、仅限 Spotify 的作用域。
 - 音乐 App 正在播放。
 - 歌词源模块已安装并启用（Spotify 用 Spicy EX；Lyricon / SuperLyric / LyricInfo 用于各自的
   App）。
+- 若使用 Lyricon：需安装词幕 core 模块（作用域 System UI）或 lyricon-api v1.1.0 提供的
+  独立 `lyricon_service` APK。
 - 若使用 Spicy EX：Spicy EX 中的 HyperGlow 桥接已启用。
 - HyperGlow 配置文件受支持。
 - 音乐 App 与 SystemUI 的桥接连接已建立。

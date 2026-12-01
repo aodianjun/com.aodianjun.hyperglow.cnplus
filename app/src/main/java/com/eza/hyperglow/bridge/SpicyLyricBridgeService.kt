@@ -10,7 +10,6 @@ import java.util.concurrent.Executors
 
 class SpicyLyricBridgeService : Service() {
     private val documentExecutor = Executors.newSingleThreadExecutor()
-    private var documentArrivalRevision = 0L
     private var lastStateLogKey = ""
     private var lastDocumentRejection = ""
 
@@ -81,6 +80,12 @@ class SpicyLyricBridgeService : Service() {
         }
     }
 
+    override fun onCreate() {
+        super.onCreate()
+        // service 会被重建(桥关开、进程内重连),每次重建都补一次授权。
+        SpotifyBridgeAccess.grant(this, reason = "bridge_service_create")
+    }
+
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onDestroy() {
@@ -88,8 +93,12 @@ class SpicyLyricBridgeService : Service() {
         super.onDestroy()
     }
 
-    @Synchronized
-    private fun nextDocumentArrivalRevision(): Long = ++documentArrivalRevision
+    /**
+     * 文档到达序号走 [SpicyBridgeDocumentStore] 的进程级计数:service 重建后从 1 重开,
+     * 而同一会话已提交的 revision 可能是 7,重放的文档会被当成过期丢弃,整首歌失去计时。
+     */
+    private fun nextDocumentArrivalRevision(): Long =
+        SpicyBridgeDocumentStore.nextArrivalRevision()
 
     @Synchronized
     private fun logTransition() {

@@ -2,7 +2,6 @@ package com.eza.hyperglow.bridge
 
 import android.content.ContentProvider
 import android.content.ContentValues
-import android.content.Intent
 import android.database.Cursor
 import android.net.Uri
 import android.os.Binder
@@ -11,11 +10,7 @@ import com.eza.hyperglow.AppLog
 
 class SpicyLyricBridgeProvider : ContentProvider() {
     override fun onCreate(): Boolean {
-        context?.grantUriPermission(
-            SPOTIFY_PACKAGE,
-            BRIDGE_URI,
-            Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-        )
+        context?.let { SpotifyBridgeAccess.grant(it, reason = "provider_create") }
         return true
     }
 
@@ -54,7 +49,5 @@ class SpicyLyricBridgeProvider : ContentProvider() {
 
     companion object {
         private const val TAG = "SpicyBridgeProvider"
-        private const val SPOTIFY_PACKAGE = "com.spotify.music"
-        private val BRIDGE_URI = Uri.parse("content://com.aodianjun.hyperglow.cnplus.spicybridge/session")
     }
 }

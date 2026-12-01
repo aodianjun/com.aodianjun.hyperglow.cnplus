@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Intent
 import com.eza.hyperglow.aod.AodLyricBridgeService
 import com.eza.hyperglow.aod.AodProjectionEngine
+import com.eza.hyperglow.bridge.SpotifyBridgeAccess
 import com.eza.hyperglow.diagnostics.DiagnosticCaptureManager
 import com.eza.hyperglow.diagnostics.DiagnosticDraftStore
 import com.eza.hyperglow.producer.LyricProducers
@@ -25,6 +26,10 @@ class HyperGlowApplication : Application() {
         )
         LyricProducers.start(this)
         AodProjectionEngine.start(this)
+        // Spotify 的包可见性授权会随它自身更新失效(forceQueryable 只对系统应用生效),
+        // 进程启动时补一次,并挂包变更监听在 Spotify 更新后自动重授。
+        SpotifyBridgeAccess.registerPackageReceiver(this)
+        SpotifyBridgeAccess.grant(this, reason = "application_create")
         // 插件运行时随 App 启动恢复已安装插件并接入投影链(总开关默认关闭)。
         com.eza.hyperglow.plugin.PluginPipeline.start(this)
         // 把 AodLyricBridgeService 提升为前台服务,避免 MIUI GreezeManager 在息屏时

@@ -140,15 +140,15 @@ class SuperLyricFullPayloadTest {
     }
 
     @Test
-    fun fullPayloadWithoutDurationPositionFallsBackToLineTimes() {
-        // 缺省回落：服务端没给歌长/进度时保持旧值（行末/行首）——旧模块逐字节等价的行为面。
+    fun viewWithoutDurationFallsBackToLastLineEnd() {
+        // 服务端没给歌长时退回末行结束时间;position 是 v4 帧的必带字段,原样发射(0 合法)。
         val lines = arrayOf(line("l0", 10_000L, 12_000L), line("l1", 12_000L, 14_000L))
 
         producer.receiver.onLyric("netease", fullPayload("nodur-1", lines, currentIndex = 1))
 
         val state = producer.state.value
         assertEquals(14_000L, state?.durationMs)
-        assertEquals(12_000L, state?.positionMs)
+        assertEquals(0L, state?.positionMs)
     }
 
     @Test
@@ -175,34 +175,6 @@ class SuperLyricFullPayloadTest {
         assertEquals(12_000L, state?.lineEndMs)
         assertEquals(12_000L, state?.durationMs)
         assertEquals(12_000L, state?.positionMs)
-    }
-
-    @Test
-    fun legacyPacketKeepsNextLineHeuristicAndBlankRoma() {
-        // 旧模块（≤3.4）逐行包回归：data.secondary 仍是下一行、罗马音恒空、行下标恒 0、
-        // 歌长/进度仍是行末/行首、trackUri 仍是标题——新字段全部按缺省回落。
-        val current = SuperLyricLine("current line", 10_000L, 12_000L)
-        val next = SuperLyricLine("next line", 12_500L, 14_000L)
-        val legacy = SuperLyricData().apply {
-            setTitle("Legacy Song")
-            setArtist("Legacy Artist")
-            setLyric(current)
-            setSecondary(next)
-        }
-
-        producer.receiver.onLyric("netease", legacy)
-
-        val state = producer.state.value
-        assertEquals("current line", state?.line)
-        assertEquals("next line", state?.nextLine)
-        assertEquals(12_500L, state?.nextLineStartMs)
-        assertEquals("", state?.romanizedLine)
-        assertEquals("", state?.nextLineRomanized)
-        assertEquals(0, state?.lineIndex)
-        assertEquals(12_000L, state?.durationMs)
-        assertEquals(10_000L, state?.positionMs)
-        assertEquals("superlyric:Legacy Song", state?.trackUri)
-        assertNull(producer.fullSongSnapshot())
     }
 
     @Test
@@ -320,28 +292,24 @@ class SuperLyricFullPayloadTest {
     }
 
     @Test
-    fun metadataOnlyFullPayloadMarksLyricsPending() {
-        // 4.2 首句前只发 metadata(index=-1、无 allLyrics),但 lyricId 已在:歌词文档存在、
-        // 只是还没唱到第一行。长前奏下不能据此判纯音乐,必须置 lyricPending。
-        // 标题/歌手必须唯一:3.7 的静态 SuperLyricCache 会用「标题+歌手」反查 lyricId,
-        // 复用 FULL_TITLE 会命中别的用例缓存的全曲包,合成出假歌词。
-        val metadata = SuperLyricData().apply {
-            setTitle("Pending One")
-            setArtist("Pending Artist")
-            setLyricId("pending-1")
-            setDuration(240_000L)
-            setPosition(0L)
-            setCurrentLyricIndex(-1)
-        }
-
-        producer.receiver.onLyric("netease", metadata)
+    fun metadataOnlyFrameMarksLyricsPending() {
+        // 4.x 首句前:整首 Lyric 已在,index=-1、没有活动行。长前奏下不能据此判纯音乐,
+        // 必须置 lyricPending;整首快照此时已经可用(与 3.7 的 metadata-only 不同)。
+        val lyric = slLyric(
+            id = "pending-1",
+            title = "Pending One",
+            artist = "Pending Artist",
+            lines = listOf(slLine("p0", 0L, 2_000L), slLine("p1", 2_000L, 4_000L)),
+            duration = 240_000L
+        )
+        producer.listener.onLyric(slView(lyric, index = -1, position = 0L))
 
         val state = producer.state.value
         assertEquals("", state?.line)
         assertEquals(LyricKind.NONE, state?.lyricKind)
         assertTrue(state?.lyricPending == true)
-        // 没有 allLyrics:整首快照仍然拿不到(插件链回落聚合器的行为不变)。
-        assertNull(producer.fullSongSnapshot())
+        // 整首行表随帧到达:快照可读(插件链不必回落聚合器)。
+        assertNotNull(producer.fullSongSnapshot())
     }
 
     @Test
@@ -370,29 +338,21 @@ class SuperLyricFullPayloadTest {
     }
 
     @Test
-    fun deltaAfterFullPayloadComposesIntoFullView() {
-        // resolve 集成：先喂全量包（入静态缓存），再喂增量包（lyric=当前行 + 下标）→
-        // 合成后仍有 allLyrics，活动行/下一行按下标取，快照仍是整首（元数据/歌长从缓存补齐）。
-        val lines = arrayOf(
-            line("d0", 0L, 2_000L),
-            line("d1", 2_000L, 4_000L),
-            line("d2", 4_000L, 6_000L),
-            line("d3", 6_000L, 8_000L)
+    fun stateFrameReusesLyricInstanceAndKeepsSnapshot() {
+        // 4.0 的 v4 帧:行切换只更新 STATE(index/position),复用同一个 Lyric 实例。
+        // 快照必须命中引用快路径,活动行/下一行按下标推进。
+        val lines = listOf(
+            slLine("d0", 0L, 2_000L),
+            slLine("d1", 2_000L, 4_000L),
+            slLine("d2", 4_000L, 6_000L),
+            slLine("d3", 6_000L, 8_000L)
         )
-        producer.receiver.onLyric(
-            "netease",
-            fullPayload("compose-1", lines, currentIndex = 0, durationMs = 60_000L)
-        )
-        val beforeDelta = producer.fullSongSnapshot()
-        val delta = SuperLyricData().apply {
-            setTitle(FULL_TITLE)
-            setArtist(FULL_ARTIST)
-            setLyricId("compose-1")
-            setLyric(lines[2])
-            setCurrentLyricIndex(2)
-        }
+        val lyric = slLyric("compose-1", FULL_TITLE, FULL_ARTIST, lines, 60_000L)
 
-        producer.receiver.onLyric("netease", delta)
+        producer.listener.onLyric(slView(lyric, index = 0, position = 0L))
+        val before = producer.fullSongSnapshot()
+
+        producer.listener.onLyric(slView(lyric, index = 2, position = 4_000L))
 
         val state = producer.state.value
         assertEquals("d2", state?.line)
@@ -400,40 +360,7 @@ class SuperLyricFullPayloadTest {
         assertEquals("d3", state?.nextLine)
         assertEquals(6_000L, state?.nextLineStartMs)
         assertEquals(60_000L, state?.durationMs)
-        val snapshot = producer.fullSongSnapshot()
-        assertNotNull(snapshot)
-        // 旧发布端增量包：resolve 复用缓存里的 allLyrics 实例 → 引用路径命中，仍是同一快照。
-        assertSame(beforeDelta, snapshot)
-        assertEquals(4, snapshot!!.rows.size)
-        assertEquals("superlyric:compose-1", snapshot.trackUri)
-    }
-
-    @Test
-    fun deltaWithoutIndexKeepsPushedLineOverStaleCachedIndex() {
-        // 增量包未带下标时，resolve 会用缓存里的旧下标补齐（缓存里是 0）；此时推送行
-        // （lyric=当前行）更新鲜——活动行与派生字段必须整体退回旧逐行语义，不能被旧下标
-        // 带回首行、也不能「行取推送行、下一行按旧下标取」。
-        val lines = arrayOf(
-            line("s0", 0L, 2_000L),
-            line("s1", 2_000L, 4_000L),
-            line("s2", 4_000L, 6_000L)
-        )
-        producer.receiver.onLyric("netease", fullPayload("stale-1", lines, currentIndex = 0))
-        val delta = SuperLyricData().apply {
-            setTitle(FULL_TITLE)
-            setArtist(FULL_ARTIST)
-            setLyricId("stale-1")
-            setLyric(lines[2])
-        }
-
-        producer.receiver.onLyric("netease", delta)
-
-        val state = producer.state.value
-        assertEquals("s2", state?.line)
-        assertEquals("", state?.nextLine)
-        assertEquals(6_000L, state?.nextLineStartMs)
-        // 下标来自缓存（旧逐行语义下恒为 0），只作活动行门；渲染行以上面钉的推送行为准。
-        assertEquals(0, state?.lineIndex)
+        assertSame(before, producer.fullSongSnapshot())
     }
 
     @Test

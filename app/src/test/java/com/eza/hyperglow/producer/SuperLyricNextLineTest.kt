@@ -1,7 +1,5 @@
 package com.eza.hyperglow.producer
 
-import com.hchen.superlyricapi.SuperLyricData
-import com.hchen.superlyricapi.SuperLyricLine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -13,12 +11,9 @@ import org.robolectric.annotation.Config
 /**
  * Tests for [SuperLyricLyricProducer]'s next-line mapping and channel staleness override.
  *
- * The 12:34 capture: Lyricon went silent → arbiter fell back to SuperLyric, whose `emit`
- * hard-coded `nextLine = ""` → the "next line" render path never drew. The SDK's `secondary`
- * field (decompiled SuperLyricApi-3.4) carries the next line; these tests pin that mapping.
- *
- * Robolectric is required because the producer's [com.hchen.superlyricapi.ISuperLyricReceiver]
- * stub extends [android.os.Binder], whose constructor is native.
+ * SuperLyricApi 4.0 的 v4 帧本身携带整首 [com.hchen.superlyricapi.model.Lyric]，下一行直接
+ * 从 `index + 1` 取；旧 3.x 的 `secondary` 语义由 SDK 的 LegacyTransport 归一，producer
+ * 不再自己推断。这里钉住下一行文本/起点与行事件通道的 stale 窗口。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -26,26 +21,19 @@ class SuperLyricNextLineTest {
 
     private val producer = SuperLyricLyricProducer { 0L }
 
-    private fun data(
-        lyric: SuperLyricLine,
-        secondary: SuperLyricLine? = null,
-        translation: SuperLyricLine? = null
-    ): SuperLyricData = SuperLyricData().apply {
-        setTitle("Test Song")
-        setArtist("Test Artist")
-        setLyric(lyric)
-        secondary?.let { setSecondary(it) }
-        translation?.let { setTranslation(it) }
-    }
-
     @Test
-    fun secondaryBecomesNextLineWithOwnStartTime() {
-        // 推送带 secondary(下一行)的快照:nextLine 必须取 secondary 文本,起点取其 startTime,
-        // 而不是写死空串(12:34 抓取的直接病因)。
-        val current = SuperLyricLine("current line", 10_000L, 12_000L)
-        val next = SuperLyricLine("next line", 12_500L, 14_000L)
+    fun nextLineComesFromFollowingRowWithOwnStartTime() {
+        val lyric = slLyric(
+            id = "netease:next-1",
+            title = "Test Song",
+            artist = "Test Artist",
+            lines = listOf(
+                slLine("current line", 10_000L, 12_000L),
+                slLine("next line", 12_500L, 14_000L)
+            )
+        )
 
-        producer.receiver.onLyric("netease", data(current, secondary = next))
+        producer.listener.onLyric(slView(lyric, index = 0, position = 10_000L))
 
         val state = producer.state.value
         assertEquals("next line", state?.nextLine)
@@ -54,38 +42,49 @@ class SuperLyricNextLineTest {
     }
 
     @Test
-    fun missingSecondaryFallsBackToLineEndAsNextStart() {
-        // 发布方不推 secondary(部分播放器/歌曲如此):nextLine 诚实留空,nextLineStartMs 用
-        // 当前行结束时间近似(下一行 ≈ 当前行结束后开始),渲染端据此安排下一行的进入动画。
-        val current = SuperLyricLine("current line", 10_000L, 12_000L)
+    fun lastRowHasNoNextStart() {
+        // 末行没有下一行:nextLine 诚实留空,nextLineStartMs 为 null(4.0 帧没有可推断的
+        // 「下一行起点」,渲染端按 null 处理)。
+        val lyric = slLyric(
+            id = "netease:next-2",
+            title = "Test Song",
+            artist = "Test Artist",
+            lines = listOf(slLine("only line", 10_000L, 12_000L))
+        )
 
-        producer.receiver.onLyric("netease", data(current))
+        producer.listener.onLyric(slView(lyric, index = 0, position = 10_000L))
 
         val state = producer.state.value
         assertEquals("", state?.nextLine)
-        assertEquals(12_000L, state?.nextLineStartMs)
-    }
-
-    @Test
-    fun zeroEndLineYieldsNullNextStart() {
-        // 无时间信息的行(startTime/endTime=0):nextLineStartMs 保持 null,不得把 0 当作
-        // 有效的下一行起点(渲染端会把它当成立即切换信号)。
-        val current = SuperLyricLine("current line", 0L, 0L)
-
-        producer.receiver.onLyric("netease", data(current))
-
-        val state = producer.state.value
         assertNull(state?.nextLineStartMs)
     }
 
     @Test
-    fun lineEventChannelUsesWiderStalenessWindow() {
-        // SuperLyric 只在行变化时推送:间奏/疏歌词的正常行间隔 > 3s,若沿用统一的 3s
-        // staleAfterMs,arbiter 会在歌中把本通道误判为死源并抖动回退链。12s 覆盖典型
-        // 行间隔,仍能在一段主歌内识别真死源。
-        val current = SuperLyricLine("current line", 10_000L, 12_000L)
+    fun zeroTimedRowKeepsNullNextStart() {
+        val lyric = slLyric(
+            id = "netease:next-3",
+            title = "Test Song",
+            artist = "Test Artist",
+            lines = listOf(slLine("current line", 0L, 0L))
+        )
 
-        producer.receiver.onLyric("netease", data(current))
+        producer.listener.onLyric(slView(lyric, index = 0, position = 0L))
+
+        assertNull(producer.state.value?.nextLineStartMs)
+    }
+
+    @Test
+    fun lineEventChannelUsesWiderStalenessWindow() {
+        // SuperLyric 只在行/状态变化时推送:间奏/疏歌词的正常行间隔 > 3s,若沿用统一的 3s
+        // staleAfterMs,arbiter 会在歌中把本通道误判为死源并抖动回退链。
+        val lyric = slLyric(
+            id = "netease:next-4",
+            title = "Test Song",
+            artist = "Test Artist",
+            lines = listOf(slLine("current line", 10_000L, 12_000L))
+        )
+
+        producer.listener.onLyric(slView(lyric, index = 0, position = 10_000L))
 
         val state = producer.state.value
         assertEquals(SuperLyricLyricProducer.LINE_EVENT_STALE_AFTER_MS, state?.staleAfterMs)
