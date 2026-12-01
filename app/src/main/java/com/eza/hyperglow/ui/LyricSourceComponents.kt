@@ -65,6 +65,7 @@ internal fun LyricSourceSection(onOpenSourceDialog: () -> Unit) {
         LyricSource.LYRICON -> collectConnection(LyricSource.LYRICON).value
         LyricSource.SUPERLYRIC -> collectConnection(LyricSource.SUPERLYRIC).value
         LyricSource.LYRICINFO -> collectConnection(LyricSource.LYRICINFO).value
+        LyricSource.HMC -> collectConnection(LyricSource.HMC).value
         LyricSource.SPICY -> collectConnection(LyricSource.SPICY).value
     }
     SettingsCard {
@@ -95,6 +96,7 @@ internal fun SourceSetupHint() {
         LyricSource.LYRICON -> collectConnection(LyricSource.LYRICON).value
         LyricSource.SUPERLYRIC -> collectConnection(LyricSource.SUPERLYRIC).value
         LyricSource.LYRICINFO -> collectConnection(LyricSource.LYRICINFO).value
+        LyricSource.HMC -> collectConnection(LyricSource.HMC).value
         LyricSource.SPICY -> collectConnection(LyricSource.SPICY).value
     }
     if (connection == ProducerConnection.CONNECTED ||
@@ -118,6 +120,8 @@ internal fun SourceSetupHint() {
         )
 
         LyricSource.LYRICINFO -> LyricInfoHint(context)
+
+        LyricSource.HMC -> HmcHint(context)
 
         LyricSource.SPICY -> SpicyHint(context)
     }
@@ -239,6 +243,24 @@ private fun LyricInfoHint(context: android.content.Context) {
 }
 
 @Composable
+private fun HmcHint(context: android.content.Context) {
+    SettingsCard {
+        BasicComponent(
+            title = stringResource(R.string.title_hmc_setup),
+            summary = stringResource(R.string.summary_hmc_not_connected)
+        )
+        ArrowPreference(
+            title = stringResource(R.string.action_hmc_notification_access),
+            onClick = {
+                context.startActivity(
+                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                )
+            }
+        )
+    }
+}
+
+@Composable
 internal fun LyricSourcePickerDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val arbiter = LyricProducers.arbiterOrNull()
@@ -272,6 +294,7 @@ internal fun lyricSourceLabel(context: android.content.Context, source: LyricSou
             LyricSource.LYRICON -> R.string.lyric_source_lyricon
             LyricSource.SUPERLYRIC -> R.string.lyric_source_superlyric
             LyricSource.LYRICINFO -> R.string.lyric_source_lyricinfo
+            LyricSource.HMC -> R.string.lyric_source_hmc
         }
     )
 

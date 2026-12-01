@@ -2,6 +2,7 @@ package com.eza.hyperglow.producer
 
 import android.content.Context
 import com.eza.hyperglow.customization.CustomizationRepository
+import com.eza.hyperglow.hmc.lyrics.HmcLyricProducer
 
 /**
  * Process-wide holder for the [LyricProducerArbiter] and its four producers.
@@ -33,13 +34,15 @@ object LyricProducers {
         val lyricon = LyriconLyricProducer()
         val superLyric = SuperLyricLyricProducer()
         val lyricInfo = LyricInfoLyricProducer()
-        val producers = listOf<LyricProducer>(spicy, lyricon, superLyric, lyricInfo)
+        val hmc = HmcLyricProducer()
+        val producers = listOf<LyricProducer>(spicy, lyricon, superLyric, lyricInfo, hmc)
         val arbiter = LyricProducerArbiter(
             mapOf(
                 LyricSource.SPICY to spicy,
                 LyricSource.LYRICON to lyricon,
                 LyricSource.SUPERLYRIC to superLyric,
-                LyricSource.LYRICINFO to lyricInfo
+                LyricSource.LYRICINFO to lyricInfo,
+                LyricSource.HMC to hmc
             )
         )
         arbiter.start(context.applicationContext)

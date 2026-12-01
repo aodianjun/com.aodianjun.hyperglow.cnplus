@@ -48,7 +48,14 @@ object SceneCompiler {
                 cardMaterial = lockscreenSource.cardMaterial,
                 cardHdrHighlight = lockscreenSource.cardHdrHighlight,
                 cardMaterialAlpha = lockscreenSource.cardMaterialAlpha,
-                cardMaterialTuning = lockscreenSource.cardMaterialTuning
+                cardMaterialTuning = lockscreenSource.cardMaterialTuning,
+                // 锁屏专属行为开关不随 linkSurfaces 继承息屏值:外观可以联动,这几个开关
+                // 是锁屏自己的,必须来自锁屏 profile。
+                multiLineLyrics = lockscreenSource.multiLineLyrics,
+                clockCollapse = lockscreenSource.clockCollapse,
+                musicIsland = lockscreenSource.musicIsland,
+                islandGestures = lockscreenSource.islandGestures,
+                mediaCardTitleTap = lockscreenSource.mediaCardTitleTap
             ) ?: lockscreenSource
         )
         val aod = compileProfile(SURFACE_AOD, aodSource)
@@ -256,6 +263,12 @@ object SceneCompiler {
                 profile.animation in ANIMATIONS -> profile.animation
                 else -> "Gradient"
             },
+            multiLineLyrics = profile.multiLineLyrics,
+            // 时钟收缩只在多行歌词栈启用时才有意义(2026-11-27).
+            clockCollapse = profile.multiLineLyrics && (profile.clockCollapse ?: true),
+            musicIsland = profile.musicIsland ?: profile.multiLineLyrics,
+            islandGestures = profile.islandGestures ?: profile.multiLineLyrics,
+            mediaCardTitleTap = profile.mediaCardTitleTap ?: profile.multiLineLyrics,
             // 自定义效果随配置 JSON 下发;非法规格静默丢弃并回落内置档,不阻断整份配置。
             wordEffect = normalizeWordEffectSpec(profile.wordEffect),
             glow = if (profile.glow == "On") "On" else "Off",

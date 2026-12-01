@@ -166,7 +166,12 @@ data class AodRenderConfig(
      * - `above_media`：歌词卡放在媒体卡上方，媒体卡与通知栈整体上移让位；
      * - `below_media`：歌词卡放在媒体卡下方，卡片高度变化只推动下面的通知，媒体卡不动。
      */
-    val lockscreenCardPlacement: String = "clock"
+    val lockscreenCardPlacement: String = "clock",
+    /**
+     * 隐藏锁屏/AOD 的屏下指纹图案与动画(只对锁屏与 AOD 生效,应用自己的指纹弹窗不动)。
+     * 见 [com.eza.hyperglow.root.lockscreen.FingerprintHider]。
+     */
+    val hideFingerprint: Boolean = false
 ) {
     companion object {
         /** 出厂默认配置;备份解码时用于逐字段回退缺失/类型错误的值。 */
@@ -385,6 +390,8 @@ object AodRenderPreferences {
     const val LOCKSCREEN_KEEP_AWAKE = "lockscreen_keep_awake"
     const val RAISE_TO_AOD = "raise_to_aod"
     const val SUPPRESS_LOCKSCREEN_EDITOR_LONG_PRESS = "suppress_lockscreen_editor_long_press"
+    /** 隐藏锁屏/AOD 指纹图案与动画(见 [com.eza.hyperglow.root.lockscreen.FingerprintHider])。 */
+    const val HIDE_FINGERPRINT = "hide_fingerprint"
     const val LYRIC_SOURCE = "lyric_source"
     const val EXPERIMENTAL_MODE = "experimental_mode"
     const val PERSISTENT_NOTIFICATION = "persistent_notification"
@@ -539,7 +546,8 @@ object AodRenderPreferences {
             prefs.safeBoolean(FORCE_LYRIC_PROVIDER, false),
             prefs.safeBoolean(PLUGIN_RESULT_CACHE_ENABLED, true),
             prefs.safeBoolean(PLUGIN_AUTO_UPDATE_ENABLED, true),
-            resolveLockscreenCardPlacement(prefs)
+            resolveLockscreenCardPlacement(prefs),
+            hideFingerprint = prefs.safeBoolean(HIDE_FINGERPRINT, false)
         ).also { cachedConfig = it }
     }
 

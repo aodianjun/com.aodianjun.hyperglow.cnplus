@@ -5,6 +5,7 @@ import androidx.annotation.StringRes
 import com.eza.hyperglow.R
 import com.eza.hyperglow.customization.CompiledSurfaceProfile
 import com.eza.hyperglow.customization.CustomizationDocument
+import com.eza.hyperglow.customization.CustomizationRepository
 import com.eza.hyperglow.customization.SceneCompiler
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
@@ -393,9 +394,49 @@ internal object ConfigPresetStore {
      * 与设置页同源），成功后把运行时配置推给 SystemUI。
      */
     fun apply(context: Context, decoded: ConfigBackupDecodeResult): Boolean {
-        val applied = applyImportedConfig(context, decoded)
+        val applied = applyImportedConfig(context, keepLockScreenFeatures(context, decoded))
         if (applied) publishRuntimeConfiguration(context)
         return applied
+    }
+
+    /**
+     * A preset carries an appearance document; the lock screen's behaviour switches
+     * (multi-line lyrics, clock give-way, music island, island gestures, card title tap) are
+     * not part of it. Applying one used to decode `null` for all five and silently turn the
+     * HMC island off. Keep the user's current choices unless the preset names them itself.
+     */
+    internal fun keepLockScreenFeatures(
+        context: Context,
+        decoded: ConfigBackupDecodeResult
+    ): ConfigBackupDecodeResult {
+        if (decoded !is ConfigBackupDecodeResult.Success) return decoded
+        val incoming = decoded.customizationDocument ?: return decoded
+        val current = runCatching { CustomizationRepository.loadDocument(context) }.getOrNull()
+            ?: return decoded
+        val currentProfile =
+            current.profiles[SceneCompiler.SURFACE_LOCKSCREEN] ?: return decoded
+        val presetProfile =
+            incoming.profiles[SceneCompiler.SURFACE_LOCKSCREEN] ?: return decoded
+        fun keep(currentValue: Boolean?, presetValue: Boolean?): Boolean? =
+            currentValue ?: presetValue
+        val merged = presetProfile.copy(
+            // multiLineLyrics is non-null on SurfaceProfile: presets never set it, so the
+            // user's current renderer choice is what a preset must keep.
+            multiLineLyrics = currentProfile.multiLineLyrics,
+            clockCollapse = keep(currentProfile.clockCollapse, presetProfile.clockCollapse),
+            musicIsland = keep(currentProfile.musicIsland, presetProfile.musicIsland),
+            islandGestures = keep(currentProfile.islandGestures, presetProfile.islandGestures),
+            mediaCardTitleTap = keep(
+                currentProfile.mediaCardTitleTap,
+                presetProfile.mediaCardTitleTap
+            )
+        )
+        if (merged == presetProfile) return decoded
+        return decoded.copy(
+            customizationDocument = incoming.copy(
+                profiles = incoming.profiles + (SceneCompiler.SURFACE_LOCKSCREEN to merged)
+            )
+        )
     }
 
     private fun currentEnvelope(context: Context): JsonObject? = runCatching {

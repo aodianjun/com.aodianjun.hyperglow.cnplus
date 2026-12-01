@@ -332,6 +332,13 @@ object CustomizationRepository {
         textSizeCustom = textSizeCustom,
         fontFamily = fontFamily,
         animation = animation,
+        // HMC 锁屏专属开关:canonicalize 逐字段重建时必须带上,否则保存一次就被清回默认,
+        // 设置页会表现为“开关拨了又弹回、实机无变化”。
+        multiLineLyrics = multiLineLyrics,
+        clockCollapse = clockCollapse,
+        musicIsland = musicIsland,
+        islandGestures = islandGestures,
+        mediaCardTitleTap = mediaCardTitleTap,
         // 自定义单词效果:canonicalize 逐字段重建时必须带上,否则保存/加载/导出会静默丢失。
         wordEffect = wordEffect,
         glow = glow,

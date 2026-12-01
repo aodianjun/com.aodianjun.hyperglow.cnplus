@@ -76,8 +76,10 @@ android {
         applicationId = "com.aodianjun.hyperglow.cnplus"
         minSdk = 33
         targetSdk = 37
-        versionCode = 301
-        versionName = "0.4.1"
+        // Local CN+ test line: upstream's 0.4.1 (301) is older than the 0.4.4 builds
+        // handed out here, so keep the line and move the code on.
+        versionCode = 305
+        versionName = "0.4.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField(
             "String",
@@ -207,6 +209,9 @@ dependencies {
     implementation("top.yukonga.miuix.kmp:miuix-nav-android:0.9.5-rc01")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.10.0")
+    // HyperMusicCover 的歌词解析器（Apache-2.0）：TTML/LRC/YRC/QRC/KRC/Lyricify 统一进 AutoParser。
+    // 纯 Kotlin/JVM，无 Android 依赖，不进入 SystemUI 的 hook 路径。
+    implementation("com.mocharealm.accompanist:lyrics-core:0.4.7")
     // DexKit — dynamic symbol resolution for Xiaomi symbols that get renamed across ROM
     // versions. Brought in by the 2885511 sync; used only under the optional DexKit arm of
     // SymbolResolver (bundled reflection stays the fast path).

@@ -83,6 +83,12 @@ internal object SystemUiCustomizationValidator {
                 cardHdrHighlight = rawLockscreen.cardHdrHighlight,
                 cardMaterialAlpha = rawLockscreen.cardMaterialAlpha,
                 cardMaterialTuning = rawLockscreen.cardMaterialTuning,
+                // 锁屏专属行为开关不随 linkSurfaces 继承息屏值;与 SceneCompiler 同源。
+                multiLineLyrics = rawLockscreen.multiLineLyrics,
+                clockCollapse = rawLockscreen.clockCollapse,
+                musicIsland = rawLockscreen.musicIsland,
+                islandGestures = rawLockscreen.islandGestures,
+                mediaCardTitleTap = rawLockscreen.mediaCardTitleTap,
                 metadataParts = rawAod.metadataParts,
                 metadataSeparators = rawAod.metadataSeparators,
                 duetMarkers = rawAod.duetMarkers,

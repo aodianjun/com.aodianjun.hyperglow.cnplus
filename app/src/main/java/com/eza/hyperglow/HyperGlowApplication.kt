@@ -11,6 +11,7 @@ import com.eza.hyperglow.producer.LyricProducers
 class HyperGlowApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        android.util.Log.i("HmcFeatures", "app build hmc-switch-fix-3")
         DiagnosticCaptureManager.expireIfNeeded(this)
         DiagnosticDraftStore.load(this)
         // 总闸开关、写入等级与详细档的 SystemUI 侧镜像一并接线。

@@ -126,6 +126,7 @@ internal object ConfigBackupCodec {
         BackupBooleanField(AodRenderPreferences.SUPPRESS_LOCKSCREEN_EDITOR_LONG_PRESS) {
             it.suppressLockscreenEditorLongPress
         },
+        BackupBooleanField(AodRenderPreferences.HIDE_FINGERPRINT) { it.hideFingerprint },
         BackupBooleanField(AodRenderPreferences.EXPERIMENTAL_MODE) { it.experimentalMode },
         BackupBooleanField(AodRenderPreferences.PERSISTENT_NOTIFICATION) {
             it.persistentNotification
@@ -605,6 +606,11 @@ internal object ConfigBackupCodec {
                 AodRenderPreferences.SUPPRESS_LOCKSCREEN_EDITOR_LONG_PRESS,
                 base.suppressLockscreenEditorLongPress,
                 DEFAULTS.suppressLockscreenEditorLongPress
+            ),
+            hideFingerprint = stored.resolveBoolean(
+                AodRenderPreferences.HIDE_FINGERPRINT,
+                base.hideFingerprint,
+                DEFAULTS.hideFingerprint
             ),
             experimentalMode = stored.resolveBoolean(
                 AodRenderPreferences.EXPERIMENTAL_MODE,

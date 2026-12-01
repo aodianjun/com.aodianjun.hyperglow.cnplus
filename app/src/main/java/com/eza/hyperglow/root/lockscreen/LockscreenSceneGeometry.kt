@@ -19,6 +19,80 @@ internal data class LockscreenSceneRect(
 
 internal const val TOP_MARGIN_DP = 16f
 
+/**
+ * 多行歌词栈可见时交给 OEM 的 notifY。HMC 的 ClockCollapse 用的是它自己探出的收缩 floor
+ * (通常接近 0),而不是屏高比例;0 会让 OEM 把可变字体压到最小并只平移容器。
+ */
+internal const val CLOCK_COLLAPSE_Y_FRACTION = 0f
+
+/** 音乐岛胶囊的尺寸/位置(仅 HMC 多行 profile 下显示)。 */
+internal const val MINI_PLAYER_WIDTH_DP = 221f
+internal const val MINI_PLAYER_HEIGHT_DP = 54f
+
+/**
+ * Where the two capsules of the shortcut row stand: the music pill and the notification count.
+ * They are one centred group with [gap] between them; if the group does not fit, the media pill
+ * gives width first (down to [minimumMedia]) and below that the count capsule is dropped.
+ */
+/**
+ * The count capsule's label with the focus notifications folded in. The OEM line counts the
+ * ordinary rows only; a focus notification is a notification too and has to be included.
+ */
+internal fun withFocusCountLabel(label: String, focusCount: Int): String {
+    if (focusCount <= 0) return label
+    val match = Regex("\\d+").find(label)
+    if (match != null) {
+        val total = match.value.toIntOrNull()?.plus(focusCount) ?: focusCount
+        return label.replaceRange(match.range, total.toString())
+    }
+    return "$focusCount 个通知"
+}
+
+internal data class CapsuleRowLayout(
+    val mediaWidth: Int,
+    val mediaCenterX: Float,
+    val noteLeft: Int,
+    val showNote: Boolean,
+)
+
+internal fun resolveCapsuleRow(
+    mediaWidth: Int,
+    noteWidth: Int,
+    leftLimit: Float,
+    rightLimit: Float,
+    preferredCenter: Float,
+    gap: Float,
+    minimumMedia: Int,
+): CapsuleRowLayout {
+    val rowWidth = (rightLimit - leftLimit).toInt()
+    val bothWidth = mediaWidth + noteWidth + gap
+    if (rowWidth > 0 && bothWidth <= rowWidth) {
+        val start = (preferredCenter - bothWidth / 2f)
+            .coerceIn(leftLimit, (rightLimit - bothWidth).coerceAtLeast(leftLimit))
+        return CapsuleRowLayout(
+            mediaWidth = mediaWidth,
+            mediaCenterX = start + mediaWidth / 2f,
+            noteLeft = (start + mediaWidth + gap).roundToInt(),
+            showNote = true
+        )
+    }
+    val shrunk = (rowWidth - noteWidth - gap).toInt()
+    if (rowWidth > 0 && shrunk >= minimumMedia) {
+        return CapsuleRowLayout(
+            mediaWidth = shrunk,
+            mediaCenterX = leftLimit + shrunk / 2f,
+            noteLeft = (leftLimit + shrunk + gap).roundToInt(),
+            showNote = true
+        )
+    }
+    return CapsuleRowLayout(
+        mediaWidth = mediaWidth,
+        mediaCenterX = preferredCenter,
+        noteLeft = 0,
+        showNote = false
+    )
+}
+
 internal const val NOTIFICATION_GAP_DP = 8f
 
 /** 音乐卡与歌词卡之间的固定间距。 */

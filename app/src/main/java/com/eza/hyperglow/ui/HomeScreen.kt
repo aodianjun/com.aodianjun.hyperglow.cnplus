@@ -356,6 +356,9 @@ internal fun HomeScreen(
     var suppressLockscreenEditorLongPress by remember {
         mutableStateOf(initialConfig.suppressLockscreenEditorLongPress)
     }
+    var hideFingerprint by remember {
+        mutableStateOf(initialConfig.hideFingerprint)
+    }
     var pauseLingerMs by remember { mutableStateOf(initialConfig.pauseLingerMs) }
     var pauseShowContent by remember { mutableStateOf(initialConfig.pauseShowContent) }
     // 「视频/非音乐音频不显示歌词」:识别当前音频源,视频/播客等来源播放期间不显示歌词。
@@ -396,6 +399,27 @@ internal fun HomeScreen(
     // 用 State 承载文档,预览 item 读取该 State,配置一变即触发重绘,无需依赖页面重建。
     var customizationDocument by remember {
         mutableStateOf(CustomizationRepository.loadDocument(context))
+    }
+    // HMC-style lockscreen toggles live in the lockscreen profile; the switches read the
+    // resolved values (an unset toggle follows multi-line, the preset's default).
+    val hmcLockscreenProfile = customizationDocument.profiles[SceneCompiler.SURFACE_LOCKSCREEN]
+    val hmcMultiLine = hmcLockscreenProfile?.multiLineLyrics == true
+    val hmcClockCollapse = hmcMultiLine && (hmcLockscreenProfile?.clockCollapse ?: true)
+    val hmcMusicIsland = hmcLockscreenProfile?.musicIsland ?: hmcMultiLine
+    val hmcIslandGestures = hmcLockscreenProfile?.islandGestures ?: hmcMultiLine
+    val hmcMediaCardTap = hmcLockscreenProfile?.mediaCardTitleTap ?: hmcMultiLine
+    var hmcMultiLineChecked by remember(customizationDocument) { mutableStateOf(hmcMultiLine) }
+    var hmcClockCollapseChecked by remember(customizationDocument) {
+        mutableStateOf(hmcClockCollapse)
+    }
+    var hmcMusicIslandChecked by remember(customizationDocument) {
+        mutableStateOf(hmcMusicIsland)
+    }
+    var hmcIslandGesturesChecked by remember(customizationDocument) {
+        mutableStateOf(hmcIslandGestures)
+    }
+    var hmcMediaCardTapChecked by remember(customizationDocument) {
+        mutableStateOf(hmcMediaCardTap)
     }
     DisposableEffect(context) {
         val prefs = context.getSharedPreferences(
@@ -767,6 +791,16 @@ internal fun HomeScreen(
                                             enabled = lockscreenEditorGestureSupported
                                         )
                                         SwitchPreference(
+                                            hideFingerprint,
+                                            { enabled ->
+                                                if (updateHideFingerprint(context, enabled)) {
+                                                    hideFingerprint = enabled
+                                                }
+                                            },
+                                            stringResource(R.string.setting_hide_fingerprint),
+                                            summary = stringResource(R.string.summary_hide_fingerprint)
+                                        )
+                                        SwitchPreference(
                                             raiseToAod,
                                             { enabled ->
                                                 if (updateRaiseToAod(context, enabled)) {
@@ -783,6 +817,100 @@ internal fun HomeScreen(
                                                 stringResource(R.string.summary_unavailable_systemui_version)
                                             },
                                             enabled = raiseToAodSupported
+                                        )
+                                    }
+                                    SmallTitle(text = stringResource(R.string.section_hmc_features))
+                                    SettingsCard {
+                                        RadioButtonPreference(
+                                            stringResource(R.string.option_lyric_style_original),
+                                            !hmcMultiLineChecked,
+                                            {
+                                                if (updateLockscreenFeature(
+                                                        context,
+                                                        LockscreenFeature.MULTI_LINE,
+                                                        false
+                                                    )
+                                                ) {
+                                                    hmcMultiLineChecked = false
+                                                }
+                                            }
+                                        )
+                                        RadioButtonPreference(
+                                            stringResource(R.string.option_lyric_style_multi_line),
+                                            hmcMultiLineChecked,
+                                            {
+                                                if (updateLockscreenFeature(
+                                                        context,
+                                                        LockscreenFeature.MULTI_LINE,
+                                                        true
+                                                    )
+                                                ) {
+                                                    hmcMultiLineChecked = true
+                                                }
+                                            }
+                                        )
+                                        SwitchPreference(
+                                            hmcClockCollapseChecked,
+                                            { enabled ->
+                                                if (updateLockscreenFeature(
+                                                        context,
+                                                        LockscreenFeature.CLOCK_COLLAPSE,
+                                                        enabled
+                                                    )
+                                                ) {
+                                                    hmcClockCollapseChecked = enabled
+                                                }
+                                            },
+                                            stringResource(R.string.setting_clock_collapse),
+                                            summary = stringResource(R.string.summary_clock_collapse),
+                                            enabled = hmcMultiLineChecked
+                                        )
+                                        SwitchPreference(
+                                            hmcMusicIslandChecked,
+                                            { enabled ->
+                                                if (updateLockscreenFeature(
+                                                        context,
+                                                        LockscreenFeature.MUSIC_ISLAND,
+                                                        enabled
+                                                    )
+                                                ) {
+                                                    hmcMusicIslandChecked = enabled
+                                                }
+                                            },
+                                            stringResource(R.string.setting_music_island),
+                                            summary = stringResource(R.string.summary_music_island)
+                                        )
+                                        SwitchPreference(
+                                            hmcIslandGesturesChecked,
+                                            { enabled ->
+                                                if (updateLockscreenFeature(
+                                                        context,
+                                                        LockscreenFeature.ISLAND_GESTURES,
+                                                        enabled
+                                                    )
+                                                ) {
+                                                    hmcIslandGesturesChecked = enabled
+                                                }
+                                            },
+                                            stringResource(R.string.setting_island_gestures),
+                                            summary = stringResource(R.string.summary_island_gestures),
+                                            enabled = hmcMusicIslandChecked
+                                        )
+                                        SwitchPreference(
+                                            hmcMediaCardTapChecked,
+                                            { enabled ->
+                                                if (updateLockscreenFeature(
+                                                        context,
+                                                        LockscreenFeature.MEDIA_CARD_TAP,
+                                                        enabled
+                                                    )
+                                                ) {
+                                                    hmcMediaCardTapChecked = enabled
+                                                }
+                                            },
+                                            stringResource(R.string.setting_media_card_title_tap),
+                                            summary = stringResource(R.string.summary_media_card_title_tap),
+                                            enabled = hmcMusicIslandChecked
                                         )
                                     }
                                 }

@@ -1,0 +1,416 @@
+package com.eza.hyperglow.hmc.lyrics
+
+import android.content.ComponentName
+import android.content.Context
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import com.eza.hyperglow.AppLog
+import com.eza.hyperglow.aod.AodRenderPreferences
+import com.eza.hyperglow.customization.LyricTimeOffset
+import com.eza.hyperglow.producer.LyricDuetLine
+import com.eza.hyperglow.producer.LyricKind
+import com.eza.hyperglow.producer.LyricProducer
+import com.eza.hyperglow.producer.LyricProducerState
+import com.eza.hyperglow.producer.LyricProducers
+import com.eza.hyperglow.producer.LyricSongRow
+import com.eza.hyperglow.producer.LyricSongSnapshot
+import com.eza.hyperglow.producer.LyricSource
+import com.eza.hyperglow.producer.LyricWord
+import com.eza.hyperglow.producer.LyricInfoNotificationListener
+import com.eza.hyperglow.producer.ProducerConnection
+import com.eza.hyperglow.producer.ProducerEmitSequence
+import com.eza.hyperglow.producer.ProducerRenderModes
+import com.eza.hyperglow.producer.isLyricEligibleSource
+import com.eza.hyperglow.producer.loadLyricTimeOffsetMs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * The built-in online lyric source: no provider module and no player hook.
+ *
+ * A song id or a name comes out of the active [MediaController], the lookup chain in
+ * [HmcLyricsRepository] resolves it, and the rows are emitted as the same
+ * [LyricProducerState] every other source emits. This is HyperMusicCover's lyric stack
+ * (NetEase / QQ / Kuwo / KuGou / LrcLib / AMLL / TTML Hub / local file) with its SystemUI
+ * state removed.
+ *
+ * The producer needs notification access, exactly like [com.eza.hyperglow.producer.LyricInfoLyricProducer]:
+ * a third-party app reads other apps' sessions through a [android.service.notification.NotificationListenerService]
+ * component.
+ */
+class HmcLyricProducer(
+    private val clock: () -> Long = SystemClock::elapsedRealtime,
+) : LyricProducer {
+
+    override val id: LyricSource = LyricSource.HMC
+
+    private val mutableState = MutableStateFlow<LyricProducerState?>(null)
+    override val state: StateFlow<LyricProducerState?> = mutableState.asStateFlow()
+
+    private val mutableConnection = MutableStateFlow(ProducerConnection.DISCONNECTED)
+    override val connection: StateFlow<ProducerConnection> = mutableConnection.asStateFlow()
+
+    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val emitSequence = ProducerEmitSequence()
+
+    private var started = false
+    private var contextRef: Context? = null
+    private var manager: MediaSessionManager? = null
+
+    @Volatile private var controller: MediaController? = null
+    @Volatile private var track: HmcTrack? = null
+    @Volatile private var lines: List<LyricLine> = emptyList()
+    @Volatile private var fetchGeneration = 0
+
+    @Volatile private var currentPositionMs = 0L
+    @Volatile private var lastRealPositionMs = 0L
+    @Volatile private var lastRealPositionClockMs = -1L
+    @Volatile private var lastSpeed = 0f
+    @Volatile private var playing = false
+
+    @Volatile private var offsetMs = 0
+    @Volatile private var filterNonMusic = true
+
+    private val sessionListener = object : MediaSessionManager.OnActiveSessionsChangedListener {
+        override fun onActiveSessionsChanged(sessions: List<MediaController>?) {
+            selectSession(sessions.orEmpty())
+        }
+    }
+
+    private val controllerCallback = object : MediaController.Callback() {
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            controller?.let { onController(it, force = false) }
+        }
+
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            if (state != null) applyPlaybackState(state)
+            emit()
+        }
+    }
+
+    override fun start(context: Context) {
+        if (started) return
+        started = true
+        val ctx = context.applicationContext
+        contextRef = ctx
+        offsetMs = loadLyricTimeOffsetMs(ctx)
+        filterNonMusic = runCatching {
+            AodRenderPreferences.read(ctx).filterNonMusicSources
+        }.getOrDefault(true)
+        manager = ctx.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
+        val component = ComponentName(ctx, LyricInfoNotificationListener::class.java)
+        runCatching {
+            manager?.addOnActiveSessionsChangedListener(sessionListener, component)
+        }.onFailure { AppLog.w(TAG, "addOnActiveSessionsChangedListener failed", it) }
+        val sessions = runCatching {
+            manager?.getActiveSessions(component) ?: emptyList()
+        }.getOrDefault(emptyList())
+        selectSession(sessions)
+        scope.launch { positionLoop() }
+        AppLog.i(TAG, "started (sessions=${sessions.size})")
+    }
+
+    override fun stop() {
+        if (!started) return
+        started = false
+        clearController()
+        runCatching { manager?.removeOnActiveSessionsChangedListener(sessionListener) }
+        manager = null
+        scope.cancel()
+        mutableState.value = null
+        mutableConnection.value = ProducerConnection.DISCONNECTED
+        AppLog.i(TAG, "stopped")
+    }
+
+    override fun restart() {
+        val ctx = contextRef ?: return
+        scope.launch {
+            clearController()
+            val component = ComponentName(ctx, LyricInfoNotificationListener::class.java)
+            runCatching {
+                manager?.removeOnActiveSessionsChangedListener(sessionListener)
+                manager?.addOnActiveSessionsChangedListener(sessionListener, component)
+            }
+            val sessions = runCatching {
+                manager?.getActiveSessions(component) ?: emptyList()
+            }.getOrDefault(emptyList())
+            selectSession(sessions)
+        }
+    }
+
+    override fun onExternalSeek(positionMs: Long) {
+        lastRealPositionMs = positionMs
+        lastRealPositionClockMs = clock()
+        currentPositionMs = positionMs
+        emit()
+    }
+
+    override fun onCustomizationChanged() {
+        offsetMs = loadLyricTimeOffsetMs(contextRef)
+        filterNonMusic = contextRef?.let {
+            runCatching { AodRenderPreferences.read(it).filterNonMusicSources }.getOrNull()
+        } ?: filterNonMusic
+    }
+
+    private fun selectSession(sessions: List<MediaController>) {
+        val eligible = sessions.filter { controller ->
+            controller.metadata != null && isLyricEligibleSource(controller, filterNonMusic)
+        }
+        val chosen = eligible.firstOrNull {
+            it.playbackState?.state == PlaybackState.STATE_PLAYING
+        } ?: eligible.firstOrNull()
+        if (chosen == null) {
+            clearController()
+            track = null
+            lines = emptyList()
+            fetchGeneration++
+            mutableState.value = null
+            mutableConnection.value = ProducerConnection.DISCONNECTED
+            return
+        }
+        val current = controller
+        if (current != null && current.sessionToken == chosen.sessionToken) {
+            onController(chosen, force = false)
+            return
+        }
+        clearController()
+        controller = chosen
+        chosen.registerCallback(controllerCallback, mainHandler)
+        onController(chosen, force = true)
+    }
+
+    private fun clearController() {
+        controller?.let { c ->
+            runCatching { c.unregisterCallback(controllerCallback) }
+        }
+        controller = null
+    }
+
+    private fun onController(c: MediaController, force: Boolean) {
+        val next = runCatching { HmcLyricsRepository.trackOf(c) }.getOrNull() ?: return
+        val previous = track
+        if (!force && previous != null && previous.playbackKey == next.playbackKey) {
+            applyPlaybackState(c.playbackState)
+            emit()
+            return
+        }
+        track = next
+        lines = emptyList()
+        emitSequence.nextGeneration()
+        applyPlaybackState(c.playbackState)
+        mutableState.value = null
+        mutableConnection.value = ProducerConnection.DISCONNECTED
+        val generation = ++fetchGeneration
+        val app = contextRef
+        if (app == null) {
+            AppLog.w(TAG, "no context; cannot fetch '${next.title}'")
+            return
+        }
+        AppLog.i(TAG, "track: '${next.title}' / '${next.artist}' pkg=${next.pkg}")
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { HmcLyricsRepository.fetch(app, c, next) }
+                    .onFailure { AppLog.w(TAG, "lookup failed for '${next.title}'", it) }
+                    .getOrNull()
+            }
+            if (generation != fetchGeneration) return@launch
+            if (result == null) {
+                mutableState.value = null
+                mutableConnection.value = ProducerConnection.DISCONNECTED
+                return@launch
+            }
+            lines = result.lines
+            mutableConnection.value = ProducerConnection.CONNECTED
+            emit()
+        }
+    }
+
+    private fun applyPlaybackState(ps: PlaybackState?) {
+        if (ps == null) return
+        val now = clock()
+        val updateTime = ps.lastPositionUpdateTime
+        if (ps.state == PlaybackState.STATE_PLAYING && updateTime > 0L &&
+            now - updateTime > STALE_POSITION_MS && lastSpeed > 0f &&
+            lastRealPositionClockMs >= 0L
+        ) {
+            currentPositionMs =
+                lastRealPositionMs + ((now - lastRealPositionClockMs) * lastSpeed).toLong()
+        } else {
+            lastRealPositionMs = ps.position
+            lastRealPositionClockMs = now
+            currentPositionMs = ps.position
+        }
+        lastSpeed = ps.playbackSpeed
+        playing = ps.state == PlaybackState.STATE_PLAYING
+    }
+
+    private suspend fun positionLoop() {
+        while (scope.isActive) {
+            controller?.let { c ->
+                applyPlaybackState(c.playbackState)
+                emit()
+            }
+            delay(POSITION_POLL_MS)
+        }
+    }
+
+    private fun emit() {
+        val t = track ?: run { mutableState.value = null; return }
+        val now = clock()
+        val displayPos = LyricTimeOffset.displayPositionMs(currentPositionMs, offsetMs)
+        val active = activeLine(displayPos)
+        val next = lines.firstOrNull { it.start() > displayPos }
+        val words = active?.let { wordList(it, offsetMs) }
+        val kind = when {
+            active == null -> LyricKind.NONE
+            words != null -> LyricKind.SYLLABLE
+            else -> LyricKind.LINE
+        }
+        mutableState.value = LyricProducerState(
+            producerId = PRODUCER_ID,
+            generation = emitSequence.generation,
+            sequence = emitSequence.nextSequence(),
+            status = "ready",
+            trackUri = t.trackUri,
+            title = t.title,
+            artist = t.artist,
+            album = t.album,
+            imageId = "",
+            line = active?.text().orEmpty(),
+            romanizedLine = active?.roma().orEmpty(),
+            translatedLine = active?.translation().orEmpty(),
+            lineIndex = active?.let { lines.indexOf(it) } ?: -1,
+            positionMs = displayPos,
+            durationMs = t.durationMs,
+            sampledAtElapsedMs = now,
+            speed = if (playing) lastSpeed else 0f,
+            playing = playing,
+            receivedAtElapsedMs = now,
+            words = words,
+            renderModes = defaultRenderModes(),
+            lyricKind = kind,
+            alignedRight = active?.opposite() ?: false,
+            lineStartMs = active?.start()?.let {
+                LyricTimeOffset.displayMs(it.toLong(), offsetMs)
+            } ?: 0L,
+            lineEndMs = active?.end()?.let {
+                LyricTimeOffset.displayMs(it.toLong(), offsetMs)
+            } ?: 0L,
+            ruby = emptyList(),
+            layoutGroups = emptyList(),
+            hasTimedLyrics = lines.any { it.end() > it.start() },
+            nextLineStartMs = next?.start()?.let {
+                LyricTimeOffset.displayMs(it.toLong(), offsetMs)
+            },
+            nextLine = next?.text().orEmpty(),
+            nextLineRomanized = next?.roma().orEmpty(),
+            nextLineTranslated = next?.translation().orEmpty(),
+            duetLine = null,
+        )
+    }
+
+    private fun activeLine(positionMs: Long): LyricLine? {
+        val rows = lines
+        if (rows.isEmpty()) return null
+        val index = rows.indexOfLast { it.start() <= positionMs }
+        if (index < 0) return null
+        val latestEnd = rows.maxOfOrNull { it.end() } ?: 0
+        if (positionMs > latestEnd && index == rows.lastIndex) return null
+        return rows[index]
+    }
+
+    /**
+     * The line's syllables as [LyricWord]s. The renderer's per-word path expects the text slice
+     * each syllable covers; [LyricLine] stores character ends, so the starts are the previous
+     * end.
+     */
+    private fun wordList(line: LyricLine, offset: Int): List<LyricWord>? {
+        val starts = line.sylStart() ?: return null
+        val ends = line.sylEnd() ?: return null
+        val chars = line.charEnd() ?: return null
+        if (starts.isEmpty() || starts.size != ends.size || starts.size != chars.size) return null
+        val text = line.text().orEmpty()
+        if (text.isEmpty()) return null
+        val out = ArrayList<LyricWord>(starts.size)
+        var from = 0
+        for (k in starts.indices) {
+            val to = chars[k].coerceIn(from, text.length)
+            if (to <= from) {
+                from = to
+                continue
+            }
+            out.add(
+                LyricWord(
+                    text = text.substring(from, to),
+                    romanized = "",
+                    startMs = LyricTimeOffset.displayMs(starts[k].toLong(), offset),
+                    endMs = LyricTimeOffset.displayMs(ends[k].toLong(), offset),
+                    boundaryAfter = k < starts.lastIndex,
+                    sourceStart = from,
+                    sourceEnd = to,
+                )
+            )
+            from = to
+        }
+        return out.takeIf { it.isNotEmpty() }
+    }
+
+    override fun fullSongSnapshot(): LyricSongSnapshot? {
+        val t = track ?: return null
+        val rows = lines
+        if (rows.isEmpty()) return null
+        return LyricSongSnapshot(
+            producerId = PRODUCER_ID,
+            generation = emitSequence.generation,
+            trackUri = t.trackUri,
+            durationMs = t.durationMs,
+            rows = rows.map { line ->
+                LyricSongRow(
+                    startMs = line.start().toLong(),
+                    endMs = line.end().toLong(),
+                    text = line.text().orEmpty(),
+                    translation = line.translation().orEmpty(),
+                    roma = line.roma().orEmpty(),
+                    words = wordList(line, 0),
+                    role = "LEAD",
+                    alignedRight = line.opposite(),
+                )
+            },
+        )
+    }
+
+    companion object {
+        private const val TAG = "HmcLyricProducer"
+        private const val PRODUCER_ID = "hmc"
+        private const val POSITION_POLL_MS = 250L
+        private const val STALE_POSITION_MS = 2_000L
+
+        private fun defaultRenderModes() = ProducerRenderModes(
+            weight = "Medium",
+            textSize = "normal",
+            textSizeCustom = 100,
+            secondary = "Main only",
+            animation = "Gradient",
+            glow = "Off",
+            lineSyncFill = "Top to bottom",
+            overflow = "Wrap",
+            transition = "Fade up",
+            font = "spotify",
+        )
+    }
+}

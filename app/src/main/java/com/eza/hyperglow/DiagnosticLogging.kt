@@ -1,6 +1,7 @@
 package com.eza.hyperglow
 
 import android.content.Context
+import com.eza.hyperglow.aod.AodRenderConfig
 import com.eza.hyperglow.aod.AodRenderPreferences
 import com.eza.hyperglow.aod.AodStateBridge
 import com.eza.hyperglow.customization.CompiledCustomization
@@ -104,21 +105,35 @@ internal fun syncDiagnosticLoggingRuntime(context: Context) {
 }
 
 internal object RuntimeCustomization {
+    // loadCompiled runs on the projection tick (10 Hz while a song plays). The repository
+    // already caches the compiled document; this second cache keeps the preference merge and
+    // the hash re-finalization (below) off that path as well.
+    private var cachedBase: CompiledCustomization? = null
+    private var cachedPreferences: AodRenderConfig? = null
+    private var cachedResult: CompiledCustomization? = null
+
+    @Synchronized
     fun loadCompiled(context: Context): CompiledCustomization {
         val preferences = AodRenderPreferences.read(context)
         val compiled = CustomizationRepository.loadCompiled(context)
+        cachedResult?.let { cached ->
+            if (compiled === cachedBase && preferences === cachedPreferences) return cached
+        }
         // 将"实时时钟跟随"开关(息屏行为设置里)合并进 AOD 渲染 profile,
         // 使 hook 端通过 CompiledSurfaceProfile.aodClockFollow 读取该开关并生效。
         val aodKey = com.eza.hyperglow.customization.SceneCompiler.SURFACE_AOD
         val aod = compiled.profiles[aodKey]
+        val withPrefs = compiled.copy(hideFingerprint = preferences.hideFingerprint)
         val merged = if (aod != null && preferences.aodClockFollow != aod.aodClockFollow) {
-            compiled.copy(
-                profiles = compiled.profiles + (aodKey to aod.copy(aodClockFollow = preferences.aodClockFollow))
+            withPrefs.copy(
+                profiles = withPrefs.profiles + (
+                    aodKey to aod.copy(aodClockFollow = preferences.aodClockFollow)
+                    )
             )
         } else {
-            compiled
+            withPrefs
         }
-        return withDiagnosticLogging(
+        val result = withDiagnosticLogging(
             merged,
             DiagnosticLoggingPreferences.read(context),
             pauseLingerMs = preferences.pauseLingerMs,
@@ -135,6 +150,20 @@ internal object RuntimeCustomization {
             aodRefreshRateCap = preferences.aodRefreshRateCap,
             aodPowerSaver = preferences.aodPowerSaver
         )
+        // Everything merged above is part of the hashed body (hideFingerprint, the pause and
+        // keep-awake flags, brightness...). A body whose revision/hash was computed before the
+        // merge is rejected by SystemUI's validate_rewrote_fields - the settings page looks
+        // right and nothing on the lock screen changes. Re-finalize only when the merge actually
+        // changed something; an unchanged body keeps its hash and skips the JSON+SHA-256 cost.
+        val finalized = if (result == compiled) {
+            result
+        } else {
+            com.eza.hyperglow.customization.SceneCompiler.finalizeCompiled(result) ?: result
+        }
+        cachedBase = compiled
+        cachedPreferences = preferences
+        cachedResult = finalized
+        return finalized
     }
 
     fun compile(

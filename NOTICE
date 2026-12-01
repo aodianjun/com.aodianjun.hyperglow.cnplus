@@ -20,6 +20,17 @@ See LICENSES/Apache-2.0.txt.
 The adapted files are app/src/main/java/com/eza/hyperglow/root/spectrum/
 LoopbackCaptureContract.kt, FullRateCaptureHooks.kt and PlaybackCapture.kt.
 
+HyperGlow contains code ported from HyperMusicCover:
+https://github.com/zyl6932/HyperMusicCover
+
+HyperMusicCover copyright (C) 2026 zyl6932 and contributors, licensed under
+the GNU Affero General Public License, version 3. See
+LICENSES/AGPL-3.0.txt. The combined work is distributed under GPL-3.0 with
+the ported files' AGPL-3.0 obligations preserved, under GPLv3 section 13 /
+AGPLv3 section 13. The ported files are under
+app/src/main/java/com/eza/hyperglow/hmc/lyrics/, and the per-file licence
+and change list is in PORTED.md in that directory.
+
 Bundled Noto Sans Regular, Medium, and Bold fonts:
 Copyright 2015-2021 Google LLC. All Rights Reserved.
 Licensed under the SIL Open Font License, Version 1.1.

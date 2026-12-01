@@ -474,9 +474,11 @@ internal class SystemUiLyricProjection(
         expiryScheduler.cancel()
         latestSnapshot = null
         latestVisibleSnapshot = null
-        latestConfiguration = null
+        // Keep latestConfiguration: the AOD surface detaches when the keyguard comes up, which
+        // emptied the subscriber list and dropped the config before the lockscreen surface
+        // attached - it then ran with defaults (fingerprint hiding/music island off) until the
+        // app happened to publish again (2026-11-27).
         latestSpectrum = null
-        lastRevision = -1L
         lastUpdatedAt = -1L
     }
 

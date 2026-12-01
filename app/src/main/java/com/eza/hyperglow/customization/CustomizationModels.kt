@@ -219,6 +219,19 @@ data class SurfaceProfile(
     val fontFamily: String = "spotify",
     val animation: String = "Gradient",
     /**
+     * 多行歌词栈(AMLL 风格):锁屏面用前后行堆叠绘制,而不是单行焦点。仅锁屏消费;
+     * 息屏仍走 canvas 单行。见 [com.eza.hyperglow.root.lockscreen.HmcLyricStackView]。
+     */
+    val multiLineLyrics: Boolean = false,
+    /** 时钟在歌词/岛可见时收缩让位;null = 跟随 [multiLineLyrics]。 */
+    val clockCollapse: Boolean? = null,
+    /** 锁屏胶囊总开关(媒体 + 通知);null = 跟随 [multiLineLyrics]。 */
+    val musicIsland: Boolean? = null,
+    /** 岛的上拉/下拉/点按手势;null = 跟随 [multiLineLyrics]。 */
+    val islandGestures: Boolean? = null,
+    /** 媒体卡标题点击播放/暂停;null = 跟随 [multiLineLyrics]。 */
+    val mediaCardTitleTap: Boolean? = null,
+    /**
      * 自定义单词效果(声明式动画 DSL,见 [WordEffectSpec])。非 null 时覆盖 [animation]
      * 的三档内置分支,由共享解释器逐词求值;null = 使用内置档,行为逐值不变。
      * 随配置文档/配置备份保存,并随 `CompiledCustomizationBundleCodec` 的 JSON 配置通道
@@ -321,6 +334,8 @@ data class CompiledCustomization(
     val lockscreenKeepAwake: Boolean = false,
     val raiseToAod: Boolean = false,
     val suppressLockscreenEditorLongPress: Boolean = false,
+    /** 隐藏锁屏指纹图案与呼吸动画;App 端开关,随配置下发到 SystemUI 的 FingerprintHider。 */
+    val hideFingerprint: Boolean = false,
     /**
      * 「歌词固定在音乐卡下方」:媒体卡可见时歌词卡钉在卡下,通知栈下移;
      * 默认关闭,关闭时走原有避让布局。
@@ -385,6 +400,16 @@ data class CompiledSurfaceProfile(
     val textSizeCustom: Int,
     val fontFamily: String,
     val animation: String,
+    /** 多行歌词栈开关,由 [SurfaceProfile.multiLineLyrics] 编译而来;仅锁屏消费。 */
+    val multiLineLyrics: Boolean = false,
+    /** 时钟收缩开关;仅在多行歌词启用时编译为开。 */
+    val clockCollapse: Boolean = false,
+    /** 胶囊总开关(媒体 + 通知),由 [SurfaceProfile.musicIsland] 编译。 */
+    val musicIsland: Boolean = false,
+    /** 岛手势开关,由 [SurfaceProfile.islandGestures] 编译。 */
+    val islandGestures: Boolean = false,
+    /** 媒体卡标题点击开关,由 [SurfaceProfile.mediaCardTitleTap] 编译。 */
+    val mediaCardTitleTap: Boolean = false,
     /** 自定义单词效果;由 [SurfaceProfile.wordEffect] 经 [normalizeWordEffectSpec] 编译而来。 */
     val wordEffect: WordEffectSpec? = null,
     val glow: String,

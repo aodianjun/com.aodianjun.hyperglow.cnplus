@@ -14,6 +14,11 @@ import java.util.Collections
  * 锁屏歌词占位状态。控制器只发布“媒体卡之后的子视图需要下移多少像素”;
  * 真正的位移由 [NotificationStackScrollLayout.onLayout] hook 在系统布局完成后做,
  * 不改子视图类型、不写 translationY,避免 MIUI 在下一帧把它重置掉。
+ *
+ * 这里只做“让位”偏移，不再钉媒体卡的绝对位置：锁屏与通知栏共用这一个栈，任何额外的
+ * 绝对位移都会在通知栏打开时把共享布局带歪，或者和 MIUI 自己的 translationY 叠加。
+ * 卡片落在哪里由 MIUI 的 keyguard 状态机（NUMBER/STACK/LIST）决定，模块只通过
+ * StackFold 去驱动状态，不改坐标。
  */
 internal object LyricReserveState {
     private const val TAG = "LyricReserve"
@@ -21,10 +26,15 @@ internal object LyricReserveState {
 
     @Volatile
     private var module: XposedModule? = null
+
+    /** 媒体卡相对原厂位置的上移量（下方歌词模式），0 表示不动。 */
     @Volatile
     private var headerOffsetPx = 0
+
+    /** 媒体卡之后的子视图需要下移的量（下方歌词模式）。 */
     @Volatile
     private var childOffsetPx = 0
+
     private var stackRef: WeakReference<ViewGroup>? = null
     private var headerRef: WeakReference<View>? = null
     private val hookedMethods = Collections.synchronizedSet(mutableSetOf<String>())
@@ -35,7 +45,7 @@ internal object LyricReserveState {
 
     /**
      * 媒体卡与歌词的占位位移。header 与 header 之后的子视图分开给量：
-     * - 上方模式：两者同量上移（媒体卡 + 通知整体让位）；
+     * - 上方模式：两者都 0（媒体卡保持原厂位置）；
      * - 下方模式：媒体卡上移让出空间，通知按歌词实际高度单独下移；
      * - 旧布局：两者都 0，直接 clear。
      */

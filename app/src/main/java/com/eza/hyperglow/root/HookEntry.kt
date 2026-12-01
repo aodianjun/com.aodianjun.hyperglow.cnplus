@@ -16,6 +16,12 @@ import com.eza.hyperglow.root.antifreeze.AntiFreezeHook
 import com.eza.hyperglow.root.capability.XiaomiCapabilityResolver
 import com.eza.hyperglow.root.capability.missingProbeNames
 import com.eza.hyperglow.root.lockscreen.LockscreenSurfaceHook
+import com.eza.hyperglow.root.lockscreen.FingerprintHider
+import com.eza.hyperglow.root.lockscreen.ClockCollapseHook
+import com.eza.hyperglow.root.lockscreen.LockscreenDndHook
+import com.eza.hyperglow.root.lockscreen.MediaCardHideHook
+import com.eza.hyperglow.root.lockscreen.IslandTouchRouter
+import com.eza.hyperglow.root.lockscreen.ShortcutRowHook
 import com.eza.hyperglow.root.lockscreen.LockscreenEditorGestureHook
 import com.eza.hyperglow.root.lockscreen.RaiseToAodHook
 import com.eza.hyperglow.root.projection.SystemUiLyricProjectionRuntime
@@ -38,6 +44,7 @@ class HookEntry : XposedModule() {
     override fun onModuleLoaded(param: ModuleLoadedParam) {
         super.onModuleLoaded(param)
         HookLogger.module = this
+        HookLogger.bootstrap(TAG, "hmc_features=hmc-switch-fix-3")
         HookLogger.bootstrap(
             TAG,
             "module_loaded version=${BuildConfig.VERSION_CODE} " +
@@ -220,6 +227,43 @@ class HookEntry : XposedModule() {
             LockscreenSurfaceHook.install(module, classLoader)
         } catch (error: Exception) {
             HookLogger.w(TAG, "Lockscreen hooks unavailable", error)
+        }
+        try {
+            com.eza.hyperglow.hmc.HmcIslandEntry.install(
+                module, classLoader, currentSystemUiApplication()
+            )
+        } catch (error: Exception) {
+            HookLogger.w(TAG, "HMC island runtime unavailable", error)
+        }
+        try {
+            FingerprintHider.install(module, classLoader)
+        } catch (error: Exception) {
+            HookLogger.w(TAG, "Fingerprint hiding hooks unavailable", error)
+        }
+        try {
+            ClockCollapseHook.install(module, classLoader)
+        } catch (error: Exception) {
+            HookLogger.w(TAG, "Clock collapse hooks unavailable", error)
+        }
+        try {
+            LockscreenDndHook.install(module, classLoader)
+        } catch (error: Exception) {
+            HookLogger.w(TAG, "Lockscreen DND hooks unavailable", error)
+        }
+        try {
+            MediaCardHideHook.install(module, classLoader)
+        } catch (error: Exception) {
+            HookLogger.w(TAG, "Media card hide hook unavailable", error)
+        }
+        try {
+            IslandTouchRouter.install(module, classLoader)
+        } catch (error: Exception) {
+            HookLogger.w(TAG, "Island touch router unavailable", error)
+        }
+        try {
+            ShortcutRowHook.install(module, classLoader)
+        } catch (error: Exception) {
+            HookLogger.w(TAG, "Shortcut row hook unavailable", error)
         }
         try {
             LinkageTransitionHook.install(module, classLoader)

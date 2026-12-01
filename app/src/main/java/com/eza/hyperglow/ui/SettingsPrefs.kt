@@ -137,6 +137,59 @@ internal fun updateLockscreenEditorLongPress(
     return true
 }
 
+internal fun updateHideFingerprint(
+    context: android.content.Context,
+    enabled: Boolean
+): Boolean {
+    val saved = context.getSharedPreferences(AodRenderPreferences.PREFS, 0).edit()
+        .putBoolean(AodRenderPreferences.HIDE_FINGERPRINT, enabled)
+        .commit()
+    if (!saved) return false
+    publishRuntimeConfiguration(context)
+    return true
+}
+
+/** Per-lockscreen HMC-style feature toggles, stored in the customization document. */
+internal enum class LockscreenFeature {
+    MULTI_LINE,
+    CLOCK_COLLAPSE,
+    MUSIC_ISLAND,
+    ISLAND_GESTURES,
+    MEDIA_CARD_TAP,
+}
+
+internal fun updateLockscreenFeature(
+    context: android.content.Context,
+    feature: LockscreenFeature,
+    enabled: Boolean
+): Boolean {
+    val document = CustomizationRepository.loadDocument(context)
+    val profile = document.profiles[SceneCompiler.SURFACE_LOCKSCREEN] ?: return false
+    val updated = when (feature) {
+        LockscreenFeature.MULTI_LINE -> profile.copy(multiLineLyrics = enabled)
+        LockscreenFeature.CLOCK_COLLAPSE -> profile.copy(clockCollapse = enabled)
+        LockscreenFeature.MUSIC_ISLAND -> profile.copy(musicIsland = enabled)
+        LockscreenFeature.ISLAND_GESTURES -> profile.copy(islandGestures = enabled)
+        LockscreenFeature.MEDIA_CARD_TAP -> profile.copy(mediaCardTitleTap = enabled)
+    }
+    val next = document.copy(
+        profiles = document.profiles + (SceneCompiler.SURFACE_LOCKSCREEN to updated)
+    )
+    if (!CustomizationRepository.saveDocument(context, next)) return false
+    val stored = CustomizationRepository.loadDocument(context)
+        .profiles[SceneCompiler.SURFACE_LOCKSCREEN]
+    android.util.Log.i(
+        "HmcFeatures",
+        "${feature.name}=$enabled stored multi=${stored?.multiLineLyrics} " +
+            "clock=${stored?.clockCollapse} island=${stored?.musicIsland} " +
+            "gestures=${stored?.islandGestures} mediaTap=${stored?.mediaCardTitleTap}"
+    )
+    // saveDocument only fires the repository callback; the SystemUI side reads the published
+    // bundle, so push it the same way the appearance editor/presets do.
+    syncCustomizationRuntime(context, CustomizationRepository.loadDocument(context))
+    return true
+}
+
 internal fun updateExperimentalMode(
     context: android.content.Context,
     enabled: Boolean
