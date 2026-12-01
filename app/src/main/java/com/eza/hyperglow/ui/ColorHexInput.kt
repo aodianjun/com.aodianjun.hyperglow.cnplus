@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,7 +36,6 @@ import com.eza.hyperglow.root.aod.parseColorOrNull
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val PRESET_COLORS_PER_ROW = 4
@@ -119,7 +117,7 @@ internal fun ColorSwatchHexInput(
                 .padding(top = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TextField(
+            AppTextField(
                 value = text,
                 onValueChange = {
                     text = it
@@ -135,7 +133,7 @@ internal fun ColorSwatchHexInput(
                 ),
                 cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { applyTypedColor() })
+                onDone = { applyTypedColor() }
             )
             Spacer(Modifier.width(12.dp))
             TextButton(

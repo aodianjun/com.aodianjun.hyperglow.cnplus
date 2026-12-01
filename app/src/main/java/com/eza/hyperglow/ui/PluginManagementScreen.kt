@@ -55,7 +55,6 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.SliderPreference
@@ -868,7 +867,7 @@ internal fun PluginSettingEditDialog(
                 onDismissRequest = onDismiss
             ) {
                 Column {
-                    TextField(
+                    AppTextField(
                         value = text,
                         onValueChange = { text = it },
                         modifier = Modifier
