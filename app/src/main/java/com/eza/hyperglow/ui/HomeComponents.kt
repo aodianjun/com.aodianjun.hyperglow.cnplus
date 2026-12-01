@@ -54,9 +54,6 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Copy
-import top.yukonga.miuix.kmp.icon.extended.Home
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
@@ -426,7 +423,7 @@ private fun HomeStatusCard(working: Boolean, supportLabel: String, modifier: Mod
                 contentAlignment = Alignment.BottomEnd
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Copy,
+                    imageVector = AppIcons.Copy,
                     contentDescription = null,
                     tint = statusColor.copy(alpha = 0.78f),
                     modifier = Modifier.size(120.dp).padding(end = 4.dp, bottom = 4.dp)

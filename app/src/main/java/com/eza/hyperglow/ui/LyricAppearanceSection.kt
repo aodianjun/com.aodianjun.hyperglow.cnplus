@@ -154,18 +154,6 @@ import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Album
-import top.yukonga.miuix.kmp.icon.extended.ExpandMore
-import top.yukonga.miuix.kmp.icon.extended.Layers
-import top.yukonga.miuix.kmp.icon.extended.Location
-import top.yukonga.miuix.kmp.icon.extended.Lock
-import top.yukonga.miuix.kmp.icon.extended.Music
-import top.yukonga.miuix.kmp.icon.extended.Notes
-import top.yukonga.miuix.kmp.icon.extended.Photos
-import top.yukonga.miuix.kmp.icon.extended.Sidebar
-import top.yukonga.miuix.kmp.icon.extended.Theme
-import top.yukonga.miuix.kmp.icon.extended.Tune
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.ColorPicker
@@ -3236,7 +3224,7 @@ private fun AppearanceSectionRail(
                 }
                 IconButton(onClick = onExpand, modifier = Modifier.size(24.dp)) {
                     Icon(
-                        imageVector = MiuixIcons.Regular.ExpandMore,
+                        imageVector = AppIcons.ExpandMore,
                         contentDescription = stringResource(R.string.appearance_nav_toggle),
                         modifier = Modifier.size(16.dp)
                     )
@@ -3286,7 +3274,7 @@ private fun AppearanceSectionRail(
                     )
                     IconButton(onClick = onCollapse) {
                         Icon(
-                            imageVector = MiuixIcons.Regular.Sidebar,
+                            imageVector = AppIcons.Sidebar,
                             contentDescription = stringResource(R.string.appearance_nav_toggle)
                         )
                     }
@@ -3343,14 +3331,14 @@ private fun AppearanceSectionRail(
 }
 
 private fun appearanceSectionIcon(anchor: String): ImageVector = when (anchor) {
-    GlobalSearchAnchor.APPEARANCE_PLACEMENT -> MiuixIcons.Regular.Location
-    GlobalSearchAnchor.APPEARANCE_TEXT_LANGUAGE -> MiuixIcons.Regular.Notes
-    GlobalSearchAnchor.APPEARANCE_SONG_INFO -> MiuixIcons.Regular.Album
-    GlobalSearchAnchor.APPEARANCE_TEXT_STYLE -> MiuixIcons.Regular.Theme
-    GlobalSearchAnchor.APPEARANCE_EFFECTS -> MiuixIcons.Regular.Tune
-    GlobalSearchAnchor.APPEARANCE_SPECTRUM -> MiuixIcons.Regular.Music
-    GlobalSearchAnchor.APPEARANCE_SPRITES -> MiuixIcons.Regular.Layers
-    GlobalSearchAnchor.APPEARANCE_COLORS -> MiuixIcons.Regular.Photos
-    GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_CARD -> MiuixIcons.Regular.Lock
-    else -> MiuixIcons.Regular.Sidebar
+    GlobalSearchAnchor.APPEARANCE_PLACEMENT -> AppIcons.Location
+    GlobalSearchAnchor.APPEARANCE_TEXT_LANGUAGE -> AppIcons.Notes
+    GlobalSearchAnchor.APPEARANCE_SONG_INFO -> AppIcons.Album
+    GlobalSearchAnchor.APPEARANCE_TEXT_STYLE -> AppIcons.Theme
+    GlobalSearchAnchor.APPEARANCE_EFFECTS -> AppIcons.Tune
+    GlobalSearchAnchor.APPEARANCE_SPECTRUM -> AppIcons.Music
+    GlobalSearchAnchor.APPEARANCE_SPRITES -> AppIcons.Layers
+    GlobalSearchAnchor.APPEARANCE_COLORS -> AppIcons.Photos
+    GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_CARD -> AppIcons.Lock
+    else -> AppIcons.Sidebar
 }

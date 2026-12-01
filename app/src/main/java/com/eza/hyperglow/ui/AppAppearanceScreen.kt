@@ -67,8 +67,6 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -266,7 +264,7 @@ internal fun AppAppearanceScreen(
                         },
                         endActions = {
                             Icon(
-                                imageVector = MiuixIcons.Basic.ArrowRight,
+                                imageVector = AppIcons.ArrowRight,
                                 contentDescription = null
                             )
                         },

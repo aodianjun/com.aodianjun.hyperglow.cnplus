@@ -28,8 +28,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.ProgressiveBlur
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -120,7 +118,7 @@ internal fun AppTopBar(
             if (onBack != null) {
                 IconButton(onClick = onBack) {
                     Icon(
-                        MiuixIcons.Back,
+                        AppIcons.Back,
                         contentDescription = stringResource(R.string.action_back),
                         tint = titleColor
                     )

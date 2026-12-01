@@ -87,13 +87,6 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Home
-import top.yukonga.miuix.kmp.icon.extended.Info
-import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.icon.extended.Search
-import top.yukonga.miuix.kmp.icon.extended.Settings
-import top.yukonga.miuix.kmp.icon.extended.Tune
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.SliderPreference
@@ -440,14 +433,14 @@ internal fun HomeScreen(
                     // 全局搜索:四个 Tab 都可用,索引覆盖设置项、外观逐项与关于页入口。
                     IconButton(onClick = { showGlobalSearch = true }) {
                         Icon(
-                            imageVector = MiuixIcons.Regular.Search,
+                            imageVector = AppIcons.Search,
                             contentDescription = stringResource(R.string.search_title),
                             tint = appTopBarTitleColor()
                         )
                     }
                     IconButton(onClick = { showRestartDialog = true }) {
                         Icon(
-                            imageVector = MiuixIcons.Regular.Refresh,
+                            imageVector = AppIcons.Refresh,
                             contentDescription =
                                 stringResource(R.string.action_restart_systemui),
                             tint = appTopBarTitleColor()
@@ -459,10 +452,10 @@ internal fun HomeScreen(
         bottomBar = {
             // 悬浮底栏开关(App 外观设置):开=miuix FloatingNavigationBar,关=贴底 NavigationBar。
             val tabs = listOf(
-                HomeTab(SettingsTab.STATUS, MiuixIcons.Regular.Home, R.string.nav_status),
-                HomeTab(SettingsTab.SETTINGS, MiuixIcons.Regular.Settings, R.string.nav_settings),
-                HomeTab(SettingsTab.APP, MiuixIcons.Tune, R.string.nav_app_settings),
-                HomeTab(SettingsTab.ABOUT, MiuixIcons.Info, R.string.nav_about)
+                HomeTab(SettingsTab.STATUS, AppIcons.Home, R.string.nav_status),
+                HomeTab(SettingsTab.SETTINGS, AppIcons.Settings, R.string.nav_settings),
+                HomeTab(SettingsTab.APP, AppIcons.Tune, R.string.nav_app_settings),
+                HomeTab(SettingsTab.ABOUT, AppIcons.Info, R.string.nav_about)
             )
             val itemColors = NavigationBarDefaults.navigationBarItemColors(
                 unselectedContentColor = appControlContentColor(MiuixTheme.colorScheme.onSurfaceContainer),
@@ -1634,7 +1627,7 @@ private fun ConfigPresetEntryCard(onClick: () -> Unit) {
             summary = stringResource(R.string.config_preset_entry_summary),
             startAction = {
                 Icon(
-                    imageVector = MiuixIcons.Tune,
+                    imageVector = AppIcons.Tune,
                     contentDescription = null,
                     tint = MiuixTheme.colorScheme.primary,
                     modifier = Modifier.size(22.dp)
