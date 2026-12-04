@@ -191,21 +191,21 @@ dependencies {
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-rc03")
+    implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-rc04")
     // 可变符号图标:AppIcons 从这里取图标并转成静态 ImageVector。
-    implementation("top.yukonga.miuix.kmp:miuix-icons-symbol-android:0.9.5-rc03")
-    implementation("top.yukonga.miuix.kmp:miuix-preference-android:0.9.5-rc03")
+    implementation("top.yukonga.miuix.kmp:miuix-icons-symbol-android:0.9.5-rc04")
+    implementation("top.yukonga.miuix.kmp:miuix-preference-android:0.9.5-rc04")
     // 背景生效时顶栏的渐变模糊(backdrop 渐进式纹理模糊,RuntimeShader 路径需 API 33+,与 minSdk 一致)。
-    implementation("top.yukonga.miuix.kmp:miuix-blur-android:0.9.5-rc03")
+    implementation("top.yukonga.miuix.kmp:miuix-blur-android:0.9.5-rc04")
     // 玻璃渲染原语:EdgeStroke / GlassShape / GlassStyle(0.9.5 起从 blur.highlight 迁移过来)。
-    implementation("top.yukonga.miuix.kmp:miuix-material-android:0.9.5-rc03")
+    implementation("top.yukonga.miuix.kmp:miuix-material-android:0.9.5-rc04")
     // 官方玻璃组件:GlassNavigationBar / GlassSegmentedTabRow 等,材质由本项目的调参映射后传入。
-    implementation("top.yukonga.miuix.kmp:miuix-glass-android:0.9.5-rc03")
+    implementation("top.yukonga.miuix.kmp:miuix-glass-android:0.9.5-rc04")
     // 连续圆角(超椭圆):玻璃胶囊/分段的轮廓与裁剪共用同一 Path,避免圆弧折角。
-    implementation("top.yukonga.miuix.kmp:miuix-squircle-android:0.9.5-rc03")
+    implementation("top.yukonga.miuix.kmp:miuix-squircle-android:0.9.5-rc04")
     // miuix-nav:连续栈深度导航运行时,承载 App 内界面返回栈;系统预测性返回手势按 1:1
     // 跟手驱动转场(NavDisplay 内置 PredictiveBackHandler,经 androidx.navigationevent 接入)。
-    implementation("top.yukonga.miuix.kmp:miuix-nav-android:0.9.5-rc03")
+    implementation("top.yukonga.miuix.kmp:miuix-nav-android:0.9.5-rc04")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.10.0")
     // DexKit — dynamic symbol resolution for Xiaomi symbols that get renamed across ROM
