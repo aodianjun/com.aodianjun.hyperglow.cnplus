@@ -18,7 +18,6 @@ import com.eza.hyperglow.root.capability.missingProbeNames
 import com.eza.hyperglow.root.lockscreen.LockscreenSurfaceHook
 import com.eza.hyperglow.root.lockscreen.FingerprintHider
 import com.eza.hyperglow.root.lockscreen.ClockCollapseHook
-import com.eza.hyperglow.root.lockscreen.LockscreenDndHook
 import com.eza.hyperglow.root.lockscreen.ShortcutRowHook
 import com.eza.hyperglow.root.lockscreen.LockscreenEditorGestureHook
 import com.eza.hyperglow.root.lockscreen.RaiseToAodHook
@@ -242,11 +241,6 @@ class HookEntry : XposedModule() {
             ClockCollapseHook.install(module, classLoader)
         } catch (error: Exception) {
             HookLogger.w(TAG, "Clock collapse hooks unavailable", error)
-        }
-        try {
-            LockscreenDndHook.install(module, classLoader)
-        } catch (error: Exception) {
-            HookLogger.w(TAG, "Lockscreen DND hooks unavailable", error)
         }
         try {
             ShortcutRowHook.install(module, classLoader)

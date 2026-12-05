@@ -538,7 +538,7 @@ object MiniPlayerRuntime {
                     val event = chain.args.firstOrNull() as? MotionEvent
                     val action = event?.actionMasked
                     val listOpen = stack != null &&
-                        com.eza.hyperglow.root.lockscreen.StackFold.stateOf(stack) == "LIST"
+                        com.eza.hyperglow.root.lockscreen.OemStackState.current(stack) == "LIST"
                     // 胶囊总开关关闭时,空区上滑必须交还给系统通知栈(否则锁屏通知列表
                     // 拉不出来,2026-12-02)。
                     if (MiniPlayerRuntime.isModuleWanted() &&
