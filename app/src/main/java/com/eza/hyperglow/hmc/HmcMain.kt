@@ -225,8 +225,17 @@ internal object HmcMain {
     fun miniPlayerLeaveCover() {}
     @JvmStatic
     fun miniPlayerTurnScene(enter: Boolean) {}
+    /**
+     * HMC's full-screen AOD: the doze that keeps the row (MiniPlayerScene.fullScreenAodActive).
+     * HMC first asks MIUI's full-AOD manager through an interface lookup and reads these two
+     * settings only as its fallback; the lookup is not made here, the settings are read.
+     */
     @JvmStatic
-    fun fullAodOn(): Boolean = false
+    fun fullAodOn(): Boolean = runCatching {
+        val resolver = sAppCtx?.contentResolver ?: return false
+        android.provider.Settings.Secure.getInt(resolver, "full_screen_aod_on", 0) == 1 &&
+            android.provider.Settings.Secure.getInt(resolver, "full_screen_aod_support", 0) == 1
+    }.getOrDefault(false)
 
     /** The media card's live top edge; the island does not read the OEM card here. */
     @JvmStatic
