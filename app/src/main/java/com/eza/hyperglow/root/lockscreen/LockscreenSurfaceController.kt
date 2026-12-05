@@ -1903,134 +1903,6 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         anim.start()
     }
 
-    /** The row's gestures: sideways pulls change the arrangement, a tap on the circle promotes it. */
-    private val islandRowHost = object : IslandRowHost {
-        override fun rowGesturesActive(): Boolean = rowActive
-
-        override fun isSmallIsland(view: View): Boolean =
-            if (view === islandView) islandView?.isCircleMode() == true
-            else view === noteCapsule && noteCapsule?.isSmallMode() == true
-
-        override fun onIslandTap(view: View) {
-            if (!rowActive) return
-            val slot = if (view === islandView) IslandSlot.MEDIA else IslandSlot.NOTES
-            val next = IslandRowModel.tap(rowState, slot, hasNotes = true)
-            if (next == rowState) return
-            rowState = next
-            rowFrameFor(next)?.let(::animateRowTo)
-        }
-
-        override fun onRowSwipeStart() {
-            rowAnim?.cancel()
-            rowAnim = null
-            rowAnimating = false
-            rowDragging = true
-            lastRowFrame = rowFrameFor(rowState)
-        }
-
-        override fun onRowSwipeMove(dx: Float) {
-            if (!rowActive) return
-            val from = rowFrameFor(rowState) ?: return
-            val next = IslandRowModel.swipe(rowState, dx, hasNotes = true)
-            val to = rowFrameFor(next) ?: return
-            val travel = (SWIPE_COMMIT_DP * rowDensity).coerceAtLeast(1f)
-            val progress = (kotlin.math.abs(dx) / travel).coerceIn(0f, 1f) * 0.85f
-            val frame = from.lerpTo(to, progress)
-            lastRowFrame = frame
-            applyRowFrame(frame)
-        }
-
-        override fun notesExpanded(): Boolean = notesExpanded
-
-        override fun notesAreaContains(rawX: Float, rawY: Float): Boolean {
-            if (!notesExpanded) return false
-            val stack = controllerRef.get()?.let {
-                readField(it, "notificationStackScrollLayout") as? ViewGroup
-            } ?: return false
-            if (!stack.isShown || stack.width <= 0 || stack.height <= 0) return false
-            val loc = IntArray(2)
-            stack.getLocationOnScreen(loc)
-            return rawX >= loc[0] && rawX < loc[0] + stack.width &&
-                rawY >= loc[1] && rawY < loc[1] + stack.height
-        }
-
-        override fun onNotesPullUp() {
-            if (!rowActive || notesExpanded) return
-            val stack = controllerRef.get()?.let {
-                readField(it, "notificationStackScrollLayout") as? ViewGroup
-            }
-            // HMC's NumState.goTo("LIST"): the folded state is a scroll position, so the stack
-            // has to scroll out of it or the restored rows stay clipped behind the count line.
-            // If that scroll is not available, HMC keeps the island ("nothing would be left to
-            // tap") - so do not claim the list is open (2026-11-27).
-            // One focus notification: the list and the number state rest at the same scroll,
-            // MIUI never leaves NUMBER, and opening left a blank screen with the island gone.
-            // Clicking the hidden OEM row to open the notification crashed SystemUI
-            // (FATAL EXCEPTION at 09:43:32 on the device), so the safe behaviour is to keep
-            // the island where it is - pull-up is a no-op in this case (2026-11-30).
-            if (!StackFold.canOpenList(stack)) {
-                HookLogger.w(TAG, "notes list not openable (list==number); island stays")
-                return
-            }
-            // The expanded card must not hang at the top of the list: fold it into the pill.
-            islandController?.collapse(animate = false)
-            rowCardOut = false
-            // The list is the stack's own state: stop folding first, or the hands-up hook
-            // would pull a settle back to NUMBER, and hold the default at LIST so it stays
-            // open across a wake (HMC's wakeAsList), 2026-11-29.
-            StackFold.setFolding(false, stack)
-            StackFold.setDefaultState("LIST", stack)
-            if (!StackFold.openList(stack)) {
-                StackFold.setFolding(true, stack)
-                StackFold.setDefaultState("NUMBER", stack)
-                HookLogger.w(TAG, "notes list open failed; island stays")
-                requestRefresh()
-                return
-            }
-            notesExpanded = true
-            notesExpandedAt = SystemClock.elapsedRealtime()
-            focusFolded = false
-            hideFocusRows(false)
-            requestRefresh()
-            HookLogger.w(TAG, "notes expanded (OEM list)")
-        }
-
-        override fun onNotesPullDown() {
-            if (!notesExpanded) return
-            notesExpanded = false
-            val stack = controllerRef.get()?.let {
-                readField(it, "notificationStackScrollLayout") as? ViewGroup
-            }
-            // Back to the island's own form: fold, and hold NUMBER as the default again.
-            StackFold.setFolding(true, stack)
-            StackFold.setDefaultState("NUMBER", stack)
-            StackFold.foldToNumber(stack)
-            requestRefresh()
-            HookLogger.w(TAG, "notes collapsed (island)")
-        }
-
-        override fun onRowSwipeEnd(dx: Float, vx: Float, cancelled: Boolean) {
-            // Clear the drag flag even when the row went unavailable mid-gesture (a doze, the
-            // card coming out): the resting pass skips geometry while the flag is set, and a
-            // stuck flag left the pill visible but 0x0 - laid out nowhere.
-            rowDragging = false
-            if (!rowActive) return
-            val commit = !cancelled &&
-                (kotlin.math.abs(dx) >= SWIPE_COMMIT_DP * rowDensity ||
-                    kotlin.math.abs(vx) > SWIPE_FLING_DP * rowDensity)
-            if (commit) {
-                rowState = IslandRowModel.swipe(rowState, dx, hasNotes = true)
-            }
-            HookLogger.w(
-                TAG,
-                "row swipe commit=$commit dx=${dx.toInt()} vx=${vx.toInt()} " +
-                    "-> ${if (rowState.split) "split" else "full"} big=${rowState.big} " +
-                    "smallRight=${rowState.smallOnRight}"
-            )
-            rowFrameFor(rowState)?.let(::animateRowTo)
-        }
-    }
-
     /** The media card's top in the keyguard host's coordinates; NaN when it is not drawn. */
     private fun cardTopInHost(host: View, card: View?): Float {
         if (card == null || card.visibility != View.VISIBLE || card.height <= 0) return Float.NaN
@@ -2248,29 +2120,9 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
             lastRowFrame = target
             applyRowFrame(target)
         }
-        // Whenever the capsule occupies the row (or the controller says the card is folded),
-        // MIUI's media header is the card it stands in for: re-press it hidden here, after this
-        // frame's geometry is known. MIUI re-shows the header on every stack layout, a single
-        // INVISIBLE is not enough, and GONE jumps the card to the top (2026-11-28).
-        // Judge the hide by this frame's target, not the last rendered frame: while the row
-        // animates out to the card the old frame still says mediaW>0, so the card stayed
-        // hidden until another refresh happened - and the animation's end schedules none
-        // (the expanded media card never appeared, 2026-11-30).
-        val capsuleUp = target.mediaW > 1
-        val cardFolded = islandController?.collapsed == true
-        // The header's own visibility setters are hooked: whatever MIUI asks for while this is
-        // true, the card stays INVISIBLE in place (2026-11-28).
-        val headerNow = controllerRef.get()?.let {
-            readField(it, "notificationStackScrollLayout") as? ViewGroup
-        }?.let { findMediaHeader(it, requireVisible = false) }
-        // HyperMusicCover's way, verbatim: the header is kept INVISIBLE (still laid out) while
-        // the pill stands in for it - not alpha, not GONE. The setVisibility/setSuperVisibility
-        // hooks answer MIUI's re-shows; here only the explicit state is pressed.
-        MediaCardHideHook.hidden = capsuleUp || cardFolded
-        headerNow?.let { card ->
-            val want = if (MediaCardHideHook.hidden) View.INVISIBLE else View.VISIBLE
-            if (card.visibility != want) card.visibility = want
-        }
+        // The media card's visibility is owned by MiniPlayerRuntime's single header gate
+        // (setVisibility + setSuperVisibility). The old controller-side hide hook and its
+        // direct visibility press were a second writer over the same view; they are gone.
         // The pill stays on the shortcut layer; the row's place is applyRowFrame's.
         if (island.parent !== anchor) {
             (island.parent as? ViewGroup)?.removeView(island)
@@ -3649,22 +3501,6 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
                     // not on the next unrelated refresh (2026-11-28).
                     it.onCollapsedChanged = { requestRefresh() }
                 }
-                IslandTouchRouter.bind(islandView)
-                IslandTouchRouter.bindNotes(noteCapsule)
-                IslandTouchRouter.bindRow(islandRowHost)
-                // The magazine lock screen can dispatch through a modal window the shade hook
-                // does not see; the islands take the same gestures directly as well.
-                IslandTouchRouter.attach(islandView)
-                IslandTouchRouter.attach(noteCapsule)
-                IslandTouchRouter.bindCard(
-                    { islandController?.cardForGesture() },
-                    {
-                        islandController?.collapse()
-                        // The row's frame still has mediaW=0 (card out); re-lay it now so the
-                        // media capsule comes back the moment the card folds (2026-11-28).
-                        requestRefresh()
-                    }
-                )
                 }
             }
         }
@@ -3855,10 +3691,6 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         stackView?.stop()
         islandView?.stop()
         islandController?.reset()
-        IslandTouchRouter.bind(null)
-        IslandTouchRouter.bindNotes(null)
-        IslandTouchRouter.bindRow(null)
-        IslandTouchRouter.bindCard(null, null)
         HmcMain.onIslandLayoutChanged = null
         rowAnim?.cancel()
         rowAnim = null

@@ -19,8 +19,6 @@ import com.eza.hyperglow.root.lockscreen.LockscreenSurfaceHook
 import com.eza.hyperglow.root.lockscreen.FingerprintHider
 import com.eza.hyperglow.root.lockscreen.ClockCollapseHook
 import com.eza.hyperglow.root.lockscreen.LockscreenDndHook
-import com.eza.hyperglow.root.lockscreen.MediaCardHideHook
-import com.eza.hyperglow.root.lockscreen.IslandTouchRouter
 import com.eza.hyperglow.root.lockscreen.ShortcutRowHook
 import com.eza.hyperglow.root.lockscreen.LockscreenEditorGestureHook
 import com.eza.hyperglow.root.lockscreen.RaiseToAodHook
@@ -249,16 +247,6 @@ class HookEntry : XposedModule() {
             LockscreenDndHook.install(module, classLoader)
         } catch (error: Exception) {
             HookLogger.w(TAG, "Lockscreen DND hooks unavailable", error)
-        }
-        try {
-            MediaCardHideHook.install(module, classLoader)
-        } catch (error: Exception) {
-            HookLogger.w(TAG, "Media card hide hook unavailable", error)
-        }
-        try {
-            IslandTouchRouter.install(module, classLoader)
-        } catch (error: Exception) {
-            HookLogger.w(TAG, "Island touch router unavailable", error)
         }
         try {
             ShortcutRowHook.install(module, classLoader)

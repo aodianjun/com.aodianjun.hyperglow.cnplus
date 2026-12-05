@@ -453,13 +453,11 @@ object MiniPlayerRuntime {
                 "com.android.systemui.statusbar.notification.mediacontrol.MiuiMediaHeaderView",
                 classLoader,
             )
-            HmcXp.hookAll("sysui.mini.header_visibility", cls, "setVisibility") { chain ->
-                val args = chain.args.toTypedArray()
-                if (args.size == 1 && args[0] == View.VISIBLE && keepNativeHeaderInvisible() && !HmcMain.panelExpanded()) {
-                    args[0] = View.INVISIBLE
-                }
-                chain.proceed(args)
-            }
+            // One gate for both setters: OS4 re-shows the header through setSuperVisibility,
+            // so hooking only setVisibility left a path that could bring the card back while
+            // the capsule stood in for it.
+            HmcXp.hookAll("sysui.mini.header_visibility", cls, "setVisibility", HeaderVisibilityHooker)
+            HmcXp.hookAll("sysui.mini.header_super_visibility", cls, "setSuperVisibility", HeaderVisibilityHooker)
         }.onFailure { HmcXp.w("MCMini: native header visibility hook unavailable: $it") }
         runCatching {
             val cls = HmcXp.findClass("com.android.keyguard.shortcut.MiuiShortcutController", classLoader)
@@ -2115,6 +2113,23 @@ object MiniPlayerRuntime {
     /** How far below where the stack has [card] now the card is held, or is going; 0 for neither. */
     @JvmStatic fun cardHeldDy(card: View): Float =
         live().firstNotNullOfOrNull { it.cardHeldDy(card) } ?: 0f
+
+    /**
+     * The single media-card visibility gate. INVISIBLE keeps the OEM card laid out, so the clock
+     * and the notification stack keep the room it had; both setVisibility and setSuperVisibility
+     * (OS4's re-show path) go through this one predicate.
+     */
+    private object HeaderVisibilityHooker : io.github.libxposed.api.XposedInterface.Hooker {
+        override fun intercept(chain: io.github.libxposed.api.XposedInterface.Chain): Any? {
+            val args = chain.args.toTypedArray()
+            if (args.size == 1 && args[0] == View.VISIBLE &&
+                keepNativeHeaderInvisible() && !HmcMain.panelExpanded()
+            ) {
+                args[0] = View.INVISIBLE
+            }
+            return chain.proceed(args)
+        }
+    }
 
     private fun keepNativeHeaderInvisible(): Boolean = synchronized(controllers) {
         controllers.values.any { it.controller.hardSuppressionActive() }
