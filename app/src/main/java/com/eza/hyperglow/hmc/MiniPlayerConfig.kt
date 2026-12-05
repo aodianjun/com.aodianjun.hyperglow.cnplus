@@ -71,6 +71,34 @@ object MiniPlayerConfig {
     @JvmStatic fun defaultJson(): String = normalizedJson(null)
 
     /**
+     * What HyperGlow holds the stored config to: HMC's own switches, with no settings screen
+     * here to set them. See [withModuleDefaults].
+     */
+    private val moduleDefaults = linkedMapOf<String, Any>(
+        ENABLED to true,
+        MEDIA_COLLAPSED_DEFAULT to true,
+        NORMALS_IN_STACK to false,
+    )
+
+    /**
+     * [current] with the module's defaults written over it, or null when it already holds them.
+     * Every other key is kept as stored.
+     *
+     * - [ENABLED] / [MEDIA_COLLAPSED_DEFAULT]: the capsule on, resting as the pill.
+     * - [NORMALS_IN_STACK] off: the ordinary notifications go into the island. HMC's row then
+     *   shows one island for them and deals with the keyguard stack itself - folds it while the
+     *   island stands for the rows (NumState, where its hooks go in), or else keeps the rows out
+     *   of the stack. At HMC's default (on) the rows stay in the stack, and the row is the media
+     *   pill and the focus islands.
+     */
+    @JvmStatic fun withModuleDefaults(current: JSONObject): JSONObject? {
+        if (moduleDefaults.all { (key, value) -> current.opt(key) == value }) return null
+        return JSONObject(current.toString()).also { out ->
+            moduleDefaults.forEach { (key, value) -> out.put(key, value) }
+        }
+    }
+
+    /**
      * The config as the module will use it: the switches ([ENABLED], [ADAPTIVE_WIDTH],
      * [NAV_KEEP_ON], [FOD_LIFT], [NORMALS_IN_STACK], [STATUS_AT_DATE]) and the height radius from
      * the input, and the width and the artwork radius always at the values above. The height radius

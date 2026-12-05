@@ -280,19 +280,19 @@ object MiniPlayerRuntime {
 
     @JvmStatic fun isModuleWanted(): Boolean = moduleWanted
 
+    /**
+     * Holds the stored config to the module's defaults (MiniPlayerConfig.withModuleDefaults): the
+     * capsule on, resting as the pill, and the ordinary notifications in the island.
+     */
     @JvmStatic fun enableForModule(context: Context?) {
         moduleMini = true
         if (context == null) return
         val current = runCatching {
             JSONObject(prefs(context).getString("config", null).orEmpty().ifBlank { "{}" })
         }.getOrDefault(JSONObject())
-        if (current.optBoolean(MiniPlayerConfig.ENABLED) &&
-            current.optBoolean(MiniPlayerConfig.MEDIA_COLLAPSED_DEFAULT)
-        ) return
-        current.put(MiniPlayerConfig.ENABLED, true)
-        current.put(MiniPlayerConfig.MEDIA_COLLAPSED_DEFAULT, true)
-        applyConfig(context, current.toString())
-        HmcXp.log("MCMini: module defaults enabled")
+        val next = MiniPlayerConfig.withModuleDefaults(current) ?: return
+        applyConfig(context, next.toString())
+        HmcXp.log("MCMini: module defaults applied: $next")
     }
 
     @JvmStatic fun applyConfig(context: Context, raw: String?) {
