@@ -87,11 +87,11 @@ private const val NOTIFICATION_TRACE_INTERVAL_MS = 1_000L
 internal const val LOCKSCREEN_INSERTION_INDEX = 0
 
 /**
- * The ported HyperMusicCover island runtime (hmc/LockIslands + MiniPlayerRuntime) owns the
- * lock-screen islands. The old simplified capsule/controller stays compiled but is not created,
- * so only one island row exists (2026-11-30).
+ * The lock-screen capsules - the media pill, the notification and focus islands - belong to the
+ * HyperMusicCover runtime in hmc/ (LockIslands, MiniPlayerRuntime). This controller draws the
+ * lyric block only: it reads the capsule row's state to place the block and never builds a
+ * capsule of its own.
  */
-internal const val HMC_ISLAND_BACKEND = true
 
 internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSurface {
     private const val TAG = "LockscreenSurface"
@@ -99,16 +99,8 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
     private const val FOCUS_SYNC_INTERVAL_MS = 100L
     private const val OEM_NUM_LOOKUP_INTERVAL_MS = 500L
     private const val SURFACE_TAG = "hyper_aod_lyrics_lockscreen_surface"
-    /** The notification row's icon picture, by the ids SystemUI gives it. */
-    private val ICON_VIEW_IDS = arrayOf("icon", "app_icon", "notification_icon")
-    /** Island arrangement changes, HMC's island swipe: 50dp or a 1200dp/s fling commits. */
-    private const val SWIPE_COMMIT_DP = 50f
-    private const val SWIPE_FLING_DP = 1200f
-    private const val ROW_MOTION_MS = 240L
     /** Don't re-fold the pile faster than this; the stack's own state animation needs room. */
     private const val PILE_FOLD_INTERVAL_MS = 700L
-    /** Let the stack settle after a list pull before judging whether LIST was reached. */
-    private const val LIST_OPEN_SETTLE_MS = 1200L
     /**
      * HMC 小胶囊高度上限(占宿主高度)。胶囊是锁屏常驻媒体形态,它一出现 OEM 媒体卡
      * 就会被 HMC 隐藏;超过这个高度的"胶囊"其实是展开的大卡,不能当小胶囊处理。
@@ -131,74 +123,29 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
     private var lyricCanvas: AodLyricCanvasView? = null
     /** AMLL 多行歌词栈;仅 profile.multiLineLyrics 时可见,canvas 同时隐藏(仍用于测量)。 */
     private var stackView: HmcLyricStackView? = null
-    /** 音乐岛胶囊;同一 profile 开关下显示,叠在 surface 顶部。 */
-    private var islandView: HmcMiniPlayerView? = null
-    private var noteCapsule: HmcNotificationCapsuleView? = null
-    private var focusCapsule: HmcNotificationCapsuleView? = null
-    private var focusFolded = false
-    private var lastFoldedCount = -1
 
     /** Ordinary (non-focus) rows in the stack; the count capsule's oracle when the theme
      *  has no OEM "N 个通知" line (magazine themes remove it). */
     private var lastOrdinaryCount = 0
-    /** The newest folded notification's app icon; HMC's small island shows the app's picture. */
-    private var lastIslandIcon: android.graphics.drawable.Drawable? = null
-    /** The newest ordinary notification's title, for the big notification island (HMC shows
-     *  the notification itself there, not "N 个通知"). */
-    private var lastOrdinaryTitle = ""
-    private var lastNoteLabel = ""
-    private val islandIconCache =
-        HashMap<String, android.graphics.drawable.Drawable?>()
-    private val entryFieldCache =
-        java.util.concurrent.ConcurrentHashMap<Class<*>, FocusFieldRef>()
-    private val entryAltFieldCache =
-        java.util.concurrent.ConcurrentHashMap<Class<*>, FocusFieldRef>()
-    private val sbnFieldCache =
-        java.util.concurrent.ConcurrentHashMap<Class<*>, FocusFieldRef>()
-    private var loggedIconMiss = false
-    /** Child count of the stack when it was last folded; a change means new rows to fold. */
-    private var lastFoldChildCount = -1
-    private val focusRowsLive = ArrayList<View>()
     private var oemNumStateRef: WeakReference<View>? = null
     private var oemNumStateHidden = false
-    private val hiddenFocusRows = ArrayList<WeakReference<View>>()
-    /** The rows' own transitionAlpha before the fold zeroed it (restored on unfold). */
-    private val hiddenRowTransitionAlpha = java.util.WeakHashMap<View, Float>()
     private var lastFocusFoldKey = ""
-    private var lastFocusCapsuleKey = ""
-    private var islandController: MediaIslandController? = null
-    private var lastIslandPlacement = ""
     private var lastNotificationBottomPx = 0
     private var progressView: MediaProgressView? = null
     private var latestSnapshot: LyricSnapshot? = null
-    /**
-     * The pill's own copy of the track: lyrics come and go with pause/tail release, but the
-     * media island stays as long as the player is there - HMC's mini player does not fold
-     * back into the stock card when the song pauses.
-     */
+    /** The latest track snapshot the capsule's side of the lock screen keeps: it outlives a
+     *  pause and a tail release - HMC's mini player does not fold back when the song pauses. */
     private var islandSnapshot: LyricSnapshot? = null
     private var lastIslandAvailableLog = false
     private var lastIslandInteractive = false
-    /** Last sane row edges, kept while a shortcut is missing (pulled to its app, animating). */
-    private var lastLeftLimit = -1f
-    private var lastRightLimit = -1f
-    private var lastPlaybackSyncAt = 0L
-    /** The session's last known play state for the island's track; null = unknown/other app. */
-    private var sessionPlaying: Boolean? = null
-    private var lastIslandTrackLog = ""
     private var lastMediaViewsLog = ""
     private var lastEligibilityLog = ""
-    /** The notification island was pulled up into the OEM list; independent of the media card. */
-    private var notesExpanded = false
-    private var notesExpandedAt = 0L
     /** The OEM keyguard default state we last held (NUMBER/LIST); null = setting's own. */
     private var lastFoldDefault: String? = null
     private var lastPileFoldAt = 0L
     private var lastFoldAllowed: Boolean? = null
     private var lastPanelOpen = false
     private var lastPanelProbe = ""
-    /** The media card is expanded: the row shows only the notification island. */
-    private var rowCardOut = false
     private var lastVisibleSnapshot: LyricSnapshot? = null
     private var retainedMediaSnapshot: LyricSnapshot? = null
     private var retentionAnchor: LyricRetentionAnchor? = null
@@ -457,7 +404,6 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         retainedMediaSnapshot = null
         retentionAnchor = null
         islandSnapshot = null
-        sessionPlaying = null
         cancelPauseLingerExpiry()
         customization = null
         runtimeProfile = null
@@ -483,7 +429,6 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
             return
         }
         islandSnapshot = null
-        sessionPlaying = null
         hideSurface()
     }
 
@@ -500,20 +445,6 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         }.getOrNull().orEmpty()
         if (title.isBlank()) return false
         return title == track || title.contains(track) || track.contains(title)
-    }
-
-    /** The session's play/pause for the island's track; null when another app owns the session. */
-    private fun sessionPlaybackFor(snapshot: LyricSnapshot): Boolean? {
-        val context = hostRef.get()?.context ?: return null
-        val controller = activeMediaController(context) ?: return null
-        val title = runCatching {
-            controller.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE)
-        }.getOrNull().orEmpty()
-        if (title.isBlank()) return null
-        val track = snapshot.title
-        if (track.isBlank()) return null
-        if (title != track && !title.contains(track) && !track.contains(title)) return null
-        return controller.playbackState?.state == PlaybackState.STATE_PLAYING
     }
 
     override fun onCustomization(configuration: CompiledCustomization) {
@@ -753,47 +684,12 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
             lastFoldAllowed = foldAllowed
             HookLogger.w(TAG, "fold allowed=$foldAllowed panelOpen=$panelOpen")
         }
-        syncFocusNotificationFold(host, allowFold = foldAllowed)
-        // The pill belongs to the player, not to the lyric block: a pause (or a lyric release
-        // at the tail) must not take the island - or anything it did to the lock screen - down.
-        // HMC's mini player stays while paused; only the projection going away ends it.
-        // The lyric producer may not publish a pause edge (no lyrics, video apps); keep the
-        // pill's play/pause icon on the session's own state, matched by title, at most twice a
-        // second - MediaSessionManager is a binder call. The stored snapshot is corrected, not
-        // the view: overwriting it only for drawing let the next pass put "playing" back.
-        val nowPlayback = SystemClock.elapsedRealtime()
-        if (nowPlayback - lastPlaybackSyncAt >= 500L) {
-            lastPlaybackSyncAt = nowPlayback
-            val probe = islandSnapshot?.takeIf(::isIslandTrack)
-                ?: latestSnapshot?.takeIf(::isIslandTrack)
-            sessionPlaying = probe?.let(::sessionPlaybackFor)
-        }
-        val islandTrack = latestSnapshot?.takeIf(::isIslandTrack)
-            ?: snapshot?.takeIf(::isIslandTrack)
-        if (islandTrack != null) {
-            val playing = sessionPlaying
-            var next = if (playing != null && islandTrack.playbackActive != playing) {
-                islandTrack.copy(playbackActive = playing)
-            } else {
-                islandTrack
-            }
-            // A paused edge can drop the artwork while keeping the title; the pill must not go
-            // blank. Same title = same track, so the previous cover still belongs to it.
-            val previous = islandSnapshot
-            if (next.artworkKey.isBlank() && previous != null &&
-                previous.artworkKey.isNotBlank() && previous.title == next.title
-            ) {
-                next = next.copy(artworkKey = previous.artworkKey, artworkJpeg = previous.artworkJpeg)
-            }
-            islandSnapshot = next
-            val sig = "title=${next.title.take(16)} artist=${next.artist.take(12)} " +
-                "art=${next.artworkKey.take(8)} bytes=${next.artworkJpeg.size} " +
-                "playing=${next.playbackActive}"
-            if (sig != lastIslandTrackLog) {
-                lastIslandTrackLog = sig
-                HookLogger.w(TAG, "island track $sig")
-            }
-        }
+        syncNotificationRowCount(host, allowed = foldAllowed)
+        // The capsule's side of the lock screen needs one answer only: is there a track. The
+        // latest island-track snapshot is kept across a pause and a tail release - HMC's mini
+        // player stays while paused; only the projection going away ends it.
+        (latestSnapshot?.takeIf(::isIslandTrack) ?: snapshot?.takeIf(::isIslandTrack))
+            ?.let { islandSnapshot = it }
         val islandProfile = layoutResult?.profile ?: currentLockscreenProfile()
         // HMC 运行时由 enableForModule 常开,用户关掉「胶囊」时必须把开关传过去,
         // 否则锁屏/状态栏的媒体胶囊与通知岛仍会出现,且 OEM 媒体卡被继续压着(2026-12-02)。
@@ -802,21 +698,12 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
             !visibilityInputs.bouncerShowing &&
             host.display?.state == Display.STATE_ON
         // One switch (胶囊) governs the whole capsule row: the media pill and the notification
-        // capsule. A lock screen with notifications but no music still gets its capsule
+        // island. A lock screen with notifications but no music still gets its capsule
         // (2026-11-27).
         val hasNotificationContent = lastFocusRowCount + lastOrdinaryCount > 0
         val islandAvailable = islandInteractive && islandProfile.musicIsland == true &&
             (islandSnapshot != null || hasNotificationContent)
-        // Every lock-screen wake starts from the default arrangement (media pill + the
-        // notification capsule on the right). A swap made in a previous session used to
-        // persist and left the lock screen without the notification capsule, which read as
-        // "where did it go" (2026-11-25).
         if (islandInteractive && !lastIslandInteractive) {
-            rowState = IslandRowState(big = IslandSlot.MEDIA, split = true, smallOnRight = true)
-            // A list left open when the screen went off must not keep the disc hidden on the
-            // next wake ("上滑显示通知卡片怎么没了", 2026-11-25).
-            notesExpanded = false
-            lastRowFrame = null
             // The gxzw overlay windows are only hidden while the screen is interactive; the
             // config often lands during the AOD, so re-apply on the wake edge (2026-11-27).
             FingerprintHider.refresh()
@@ -828,19 +715,14 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         // NumberStateStrategy puts the media card at the bottom (HMC measures 1700..2257 on
         // this screen). Alpha-hiding rows under a LIST-laid stack kept their full height, so
         // the stack pushed the card up and re-slotted it on every layout (2026-11-29).
-        val foldDefault = when {
-            notesExpanded -> "LIST"
-            islandAvailable -> "NUMBER"
-            else -> null
-        }
+        val foldDefault = if (islandAvailable) "NUMBER" else null
         if (foldDefault != lastFoldDefault &&
             StackFold.setDefaultState(foldDefault, stack)
         ) {
             lastFoldDefault = foldDefault
         }
-        val foldsToCount = islandAvailable && !notesExpanded
-        StackFold.setFolding(foldsToCount, stack)
-        if (foldsToCount && stack != null && StackFold.stateOf(stack) == "STACK" &&
+        StackFold.setFolding(islandAvailable, stack)
+        if (islandAvailable && stack != null && StackFold.stateOf(stack) == "STACK" &&
             !StackFold.busy(stack)
         ) {
             // A wake can land on the pile before the default takes effect; the number state is
@@ -865,36 +747,10 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
                     "playback=${latestSnapshot?.playbackActive}"
             )
         }
-        // Focus notifications fold whenever the stack is folded to its count - with or
-        // without the music capsule. The row counts above already belong to this frame.
-        val islandCollapsedBefore = islandController?.collapsed
-        islandController?.setCard(mediaCard)
-        islandController?.setGesturesEnabled(islandProfile.islandGestures == true)
-        islandController?.setAvailable(
-            islandAvailable,
-            startCollapsed = islandProfile.multiLineLyrics
-        )
-
-        // The reference layout keeps the big OEM clock while the lyric island is up; the clock
-        // only gives way when the stock media card is expanded, or when the island is off.
-        val islandCollapsed = islandController?.collapsed == true
-        // The card and the lyrics are both content: HMC's card does not take the lyrics away.
-        // layoutCanvas already places the block clear of the media header when the card is up
-        // (islandReplacesCard is false then), so the surface can stay visible (2026-11-25).
-        val cardExpanded = islandAvailable && islandProfile.musicIsland == true &&
-            !islandCollapsed
+        // The reference layout keeps the big OEM clock while the capsule is up; the clock
+        // only gives way when the island is off.
         val lyricsVisible = visible
-        // layoutCanvas ran before this state was applied: the fold/unfold changed whether the
-        // OEM card anchors the lyric block. One more pass recomputes the placement.
-        if (islandCollapsedBefore != null && islandCollapsedBefore != islandCollapsed) {
-            mainHandler.post { requestRefresh() }
-        }
-        islandController?.setLyricsMode(
-            islandAvailable && islandProfile.multiLineLyrics && lyricsVisible && !cardExpanded &&
-                eligibleSnapshot != null
-        )
-        val wantClockCollapse = lyricsVisible && layoutResult?.profile?.clockCollapse == true &&
-            !(layoutResult?.profile?.musicIsland == true && islandCollapsed)
+        val wantClockCollapse = lyricsVisible && layoutResult?.profile?.clockCollapse == true
         if (wantClockCollapse) {
             // ClockRoom: the clock gives way to the card's own top, not to a fixed fraction.
             // A constant 0 squeezed it to nothing even when the card sat half a screen down;
@@ -907,42 +763,16 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         } else {
             ClockCollapseHook.restore()
         }
-        val islandNow = islandSnapshot
-        if (islandAvailable) {
-            if (islandNow != null) {
-                islandView?.setSnapshot(islandNow, islandProfile)
-            } else {
-                // Notifications only: the media island has nothing to draw, the row is the
-                // notification pill (positionIsland lays it out that way).
-                islandView?.stop()
-            }
-            // The media card takes only the music island out of the row. The notification
-            // capsule is independent and stays (HMC's other islands keep the row); the row is
-            // laid out with the media hidden and the disc centred.
-            rowCardOut = cardExpanded
-            islandView?.let { positionIsland(host, host, it) }
-        } else {
-            rowCardOut = false
-            islandView?.stop()
-            rowDragging = false
-            notesExpanded = false
-            noteCapsule?.visibility = View.GONE
-            focusCapsule?.visibility = View.GONE
-            if (focusFolded) {
-                focusFolded = false
-                hideFocusRows(false)
-            }
+        if (!islandAvailable) {
             lastOrdinaryCount = 0
-            lastIslandIcon = null
             hideOemNumState(false)
-        }
-        // HMC's NumState.hideCount: the OEM "勿扰 | N 个通知" line is hidden while the island
-        // stands for it, by the children's transitionAlpha (the same property keyguard fades).
-        // When the OEM list is out the line belongs to it and must stay; the old unconditional
-        // hide here fought positionIsland's show every pass (hide=false/true pairs).
-        if (islandAvailable) {
+        } else {
+            // HMC's NumState.hideCount: the OEM "勿扰 | N 个通知" line is hidden while the island
+            // stands for it, by the children's transitionAlpha (the same property keyguard
+            // fades). Hidden only while the island is up: an unconditional hide fought the
+            // OEM's own show on every pass (hide=false/true pairs).
             findOemNumState(host)
-            hideOemNumState(!notesExpanded)
+            hideOemNumState(true)
         }
         if (visible && layoutResult?.profile?.mediaCardTitleTap == true) {
             MediaCardTapHook.arm(host) { toggleMediaPlayback(host.context) }
@@ -955,7 +785,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         // HMC 已压掉 OEM 卡时更不能给它加让位位移:卡片是隐藏的,位移只会在它瞬时
         // 可见或恢复时被看见,表现为卡片位置闪(2026-12-02)。
         val reserveAllowed = !panelOpen && lyricsVisible &&
-            !(HMC_ISLAND_BACKEND && MiniPlayerRuntime.nativeMediaSuppressed())
+            !MiniPlayerRuntime.nativeMediaSuppressed()
         LyricReserveState.update(
             stack,
             header,
@@ -1113,13 +943,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         val density = host.resources.displayMetrics.density
         val clockBottom = resolveClockBottom(controller, host)
         val top = (clockBottom + 16f * density).roundToInt().coerceIn(0, hostH)
-        val island = islandView
-        val islandTop = when {
-            island != null && island.parent === host && island.visibility == View.VISIBLE ->
-                if (island.height > 0) island.top
-                else (island.layoutParams as? FrameLayout.LayoutParams)?.topMargin ?: island.top
-            else -> (hostH - 96f * density).toInt()
-        }
+        val islandTop = (hostH - 96f * density).toInt()
         val bottom = (islandTop - 12f * density).roundToInt().coerceIn(top, hostH)
         val width = (hostW - 16f * density).roundToInt().coerceAtLeast(1)
         val height = (bottom - top).coerceAtLeast((80f * density).roundToInt())
@@ -1202,23 +1026,6 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         return null
     }
 
-    private fun readOemNumLabel(view: View): String {
-        val parts = ArrayList<String>()
-        val queue = ArrayDeque<View>()
-        queue.add(view)
-        while (queue.isNotEmpty() && parts.size < 3) {
-            val current = queue.removeFirst()
-            if (current is android.widget.TextView) {
-                current.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let(parts::add)
-            } else if (current is ViewGroup) {
-                for (index in 0 until current.childCount) queue.add(current.getChildAt(index))
-            }
-        }
-        return parts.joinToString(" ").ifBlank {
-            view.contentDescription?.toString()?.trim().orEmpty()
-        }.ifBlank { "通知" }
-    }
-
     private fun hideOemNumState(hide: Boolean) {
         // Re-apply while hiding: the OEM replaces the line's children when the count changes.
         if (!hide && !oemNumStateHidden) return
@@ -1250,7 +1057,6 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
     private val injectorFieldCache =
         java.util.concurrent.ConcurrentHashMap<Class<*>, List<java.lang.reflect.Field>>()
     private var lastFocusRowCount = 0
-    private var lastFocusLabel = ""
     private var lastFocusSignature = ""
     private var lastFocusSyncAt = 0L
 
@@ -1300,97 +1106,6 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         }
         cache[cls] = FocusFieldRef(found)
         return found
-    }
-
-    /**
-     * A notification row's package, for its app icon: the row's `mEntry` (NotificationEntry)
-     * carries the `mSbn`. Per-class field lookups are cached; the call itself only runs while
-     * the fold state is refreshed (throttled), never per animation frame.
-     */
-    private fun notificationPackageOf(row: View): String? {
-        val entry = declaredFieldOf(row.javaClass, "mEntry", entryFieldCache)
-            ?.let { runCatching { it.get(row) }.getOrNull() }
-            ?: declaredFieldOf(row.javaClass, "mNotificationEntry", entryAltFieldCache)
-                ?.let { runCatching { it.get(row) }.getOrNull() }
-            ?: return null
-        val sbn = declaredFieldOf(entry.javaClass, "mSbn", sbnFieldCache)
-            ?.let { runCatching { it.get(entry) }.getOrNull() }
-            ?: runCatching { entry.javaClass.getMethod("getSbn").invoke(entry) }.getOrNull()
-            ?: return null
-        return runCatching {
-            sbn.javaClass.getMethod("getPackageName").invoke(sbn) as? String
-        }.getOrNull()
-    }
-
-    /** The app icon HMC's small island would show: the first folded row's package picture. */
-    private fun islandIconFor(rows: List<View>, context: android.content.Context): android.graphics.drawable.Drawable? {
-        // The row's own icon view is the exact picture the notification shows - preferred over
-        // re-resolving a package.
-        for (row in rows) {
-            iconFromRow(row)?.let { return it }
-        }
-        for (row in rows) {
-            val pkg = notificationPackageOf(row) ?: continue
-            if (!islandIconCache.containsKey(pkg)) {
-                islandIconCache[pkg] = runCatching {
-                    context.packageManager.getApplicationIcon(pkg)
-                }.getOrNull()
-            }
-            islandIconCache[pkg]?.let { return it }
-        }
-        if (!loggedIconMiss && rows.isNotEmpty()) {
-            loggedIconMiss = true
-            val imageViews = ArrayList<String>()
-            val queue = ArrayDeque<View>()
-            queue.add(rows.first())
-            while (queue.isNotEmpty() && imageViews.size < 12) {
-                val view = queue.removeFirst()
-                if (view is android.widget.ImageView) {
-                    val name = runCatching { view.resources.getResourceEntryName(view.id) }
-                        .getOrNull().orEmpty()
-                    imageViews.add("$name=${view.drawable != null}")
-                } else if (view is ViewGroup) {
-                    for (index in 0 until view.childCount) queue.add(view.getChildAt(index))
-                }
-            }
-            HookLogger.w(
-                TAG,
-                "island icon miss row=${rows.first().javaClass.simpleName} views=$imageViews"
-            )
-        }
-        return null
-    }
-
-    /**
-     * A notification row's icon drawable: the standard `icon` id, else the first ImageView whose
-     * id names an icon and is not an action button. This keeps the island's picture the app's
-     * own even when the entry fields are renamed.
-     */
-    private fun iconFromRow(row: View): android.graphics.drawable.Drawable? {
-        for (name in ICON_VIEW_IDS) {
-            val id = runCatching {
-                row.resources.getIdentifier(name, "id", "com.android.systemui")
-            }.getOrDefault(0)
-            if (id == 0) continue
-            (row.findViewById<View>(id) as? android.widget.ImageView)?.drawable?.let { return it }
-        }
-        val queue = ArrayDeque<View>()
-        queue.add(row)
-        var visited = 0
-        while (queue.isNotEmpty() && visited < 80) {
-            val view = queue.removeFirst()
-            visited++
-            if (view is android.widget.ImageView && view.drawable != null) {
-                val name = runCatching { view.resources.getResourceEntryName(view.id) }
-                    .getOrNull().orEmpty()
-                if (name.contains("icon") && !name.contains("action") && !name.contains("button")) {
-                    return view.drawable
-                }
-            } else if (view is ViewGroup) {
-                for (index in 0 until view.childCount) queue.add(view.getChildAt(index))
-            }
-        }
-        return null
     }
 
     private fun injectorMethodOf(cls: Class<*>): java.lang.reflect.Method? {
@@ -1501,107 +1216,11 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         return count
     }
 
-    /**
-     * Ordinary rows the lock screen is folding. The OEM count line is the usual oracle, but
-     * magazine themes drop that view entirely; without this the rows get folded and nothing
-     * stands for them ("普通通知没有胶囊", 2026-11-24). Rows we folded ourselves are INVISIBLE,
-     * not GONE, so they still count.
-     */
-    /**
-     * The title walk needs the row's TextViews bound; at the first pass after a notification
-     * arrives they can still be empty, and [syncFocusNotificationFold] is throttled by a
-     * signature that does not change when the text appears. Retry on a timer so the big pill
-     * never settles on "N 个通知" (2026-11-25).
-     */
-    private var lastTitleTryAt = 0L
-    private var lastTitleMissLoggedAt = 0L
-
-    private fun refreshOrdinaryTitle() {
-        if (lastFocusLabel.isNotBlank() || lastOrdinaryCount <= 0) return
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastTitleTryAt < 600) return
-        lastTitleTryAt = now
-        val stack = controllerRef.get()?.let {
-            readField(it, "notificationStackScrollLayout") as? ViewGroup
-        } ?: return
-        val rows = focusRowsForCapsule(stack, includeVisible = false)
-        val title = ordinaryTitleOf(stack, rows)
-        if (title.isNotBlank()) {
-            if (title != lastOrdinaryTitle) {
-                lastOrdinaryTitle = title
-                HookLogger.w(TAG, "ordinary title=$title")
-            }
-        } else if (now - lastTitleMissLoggedAt > 5000) {
-            lastTitleMissLoggedAt = now
-            HookLogger.w(TAG, "ordinary title blank children=${stack.childCount} focus=${rows.size}")
-        }
-    }
-
-    /** The newest ordinary row's first line of text: the big island shows the notification. */
-    private fun ordinaryTitleOf(stack: ViewGroup?, focusRows: List<View>): String {
-        if (stack == null) return ""
-        for (index in 0 until stack.childCount) {
-            val child = stack.getChildAt(index)
-            if (!isNotificationRowForFold(child)) continue
-            if (focusRows.any { it === child }) continue
-            val text = firstTextOf(child)
-            if (text.isNotBlank()) return text
-        }
-        return ""
-    }
-
-    private var lastTitleDumpRow: java.lang.ref.WeakReference<View>? = null
 
     /**
-     * The row's texts, not its first TextView: the first non-blank one is a "•" separator.
-     * Skip separators, bare times/numbers and one-character marks, then take the longest
-     * remaining line (the title, or the body when it is longer) - HMC's stack note shows the
-     * notification's own line (2026-11-25).
+     * Ordinary (non-focus) rows in the stack; the count's oracle when the theme has no OEM
+     * "N 个通知" line (magazine themes remove it).
      */
-    private fun firstTextOf(view: View): String {
-        val queue = ArrayDeque<View>()
-        queue.add(view)
-        var visited = 0
-        var best = ""
-        var titleText = ""
-        val dump = ArrayList<String>()
-        var dumpWanted = lastTitleDumpRow?.get() !== view
-        while (queue.isNotEmpty() && visited < 200) {
-            val current = queue.removeFirst()
-            visited++
-            if (current is android.widget.TextView) {
-                val text = current.text?.toString()?.trim().orEmpty()
-                if (text.isNotEmpty()) {
-                    val idName = runCatching {
-                        if (current.id == View.NO_ID) "no-id"
-                        else view.resources.getResourceEntryName(current.id)
-                    }.getOrElse { current.id.toString() }
-                    if (dumpWanted && dump.size < 12) {
-                        dump.add("$idName='${text.take(20)}'")
-                    }
-                    val usable = text.length >= 2 && text.any { it.isLetterOrDigit() } &&
-                        !text.matches(Regex("""^[0-9:：%\s./-]+$""")) &&
-                        text != "刚刚" && !text.endsWith("前")
-                    if (usable && text.length > best.length) best = text.take(14)
-                    // The notification's own title view wins over the longer body
-                    // (big_text is "点按即可关闭无线调试功能", the title is what HMC shows).
-                    if (usable && titleText.isEmpty() &&
-                        idName == "title"
-                    ) titleText = text.take(14)
-                }
-            } else if (current is ViewGroup) {
-                for (index in 0 until current.childCount) queue.add(current.getChildAt(index))
-            }
-        }
-        if (dumpWanted) {
-            lastTitleDumpRow = java.lang.ref.WeakReference(view)
-            HookLogger.w(TAG, "title walk visited=$visited texts=${dump.joinToString(" | ")}")
-        }
-        val found = titleText.ifBlank { best }
-        if (found.isBlank()) HookLogger.w(TAG, "title walk empty visited=$visited")
-        return found
-    }
-
     private fun ordinaryNotificationCount(stack: ViewGroup?, focusRows: List<View>): Int {
         if (stack == null) return 0
         var count = 0
@@ -1617,27 +1236,22 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         return count
     }
 
-    private fun syncFocusNotificationFold(host: View, allowFold: Boolean) {
-        if (!allowFold) {
+    private fun syncNotificationRowCount(host: View, allowed: Boolean) {
+        if (!allowed) {
             // Back to the OEM rows the moment the lock screen is not the surface in use -
-            // the notification shade must never inherit our folded rows.
-            hideFocusRows(false)
+            // the notification shade must never be judged by our counts.
             lastFocusRowCount = 0
-            lastFocusLabel = ""
             lastOrdinaryCount = 0
-            lastIslandIcon = null
             return
         }
         val stack = controllerRef.get()?.let {
             readField(it, "notificationStackScrollLayout") as? ViewGroup
         }
         val count = findOemNumState(host)
-        val noteVisible = noteCapsule?.visibility == View.VISIBLE
         val countVisible = count != null && count.visibility == View.VISIBLE
-        // Cheap fingerprint first: child count, visible rows, the count line and the capsule.
-        // Between changes this runs at most every FOCUS_SYNC_INTERVAL_MS.
-        val signature = "${stack?.childCount}:${visibleNotificationCount(stack)}:" +
-            "$countVisible:$noteVisible"
+        // Cheap fingerprint first: child count, visible rows and the count line. Between
+        // changes this runs at most every FOCUS_SYNC_INTERVAL_MS.
+        val signature = "${stack?.childCount}:${visibleNotificationCount(stack)}:$countVisible"
         val now = SystemClock.elapsedRealtime()
         if (signature == lastFocusSignature &&
             now - lastFocusSyncAt < FOCUS_SYNC_INTERVAL_MS
@@ -1646,9 +1260,8 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         }
         lastFocusSignature = signature
         lastFocusSyncAt = now
-        val rows = focusRowsForCapsule(stack, includeVisible = countVisible)
+        val rows = focusNotificationRows(stack)
         lastFocusRowCount = rows.size
-        lastFocusLabel = focusCapsuleLabel(rows)
         // Folded rows are GONE and MIUI removes them from the stack, so counting children
         // reads 0 and the island's notification capsule vanished (2026-11-30). The OEM
         // "N 个通知" text outlives the rows; take it when no focus row is in the count.
@@ -1659,249 +1272,14 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
             rowCount > 0 -> rowCount
             else -> 0
         }
-        val ordinaryTitle = ordinaryTitleOf(stack, rows)
-        if (ordinaryTitle.isNotBlank() && ordinaryTitle != lastOrdinaryTitle) {
-            HookLogger.w(TAG, "ordinary title (sync)=$ordinaryTitle")
-        }
-        lastOrdinaryTitle = ordinaryTitle
-        lastIslandIcon = islandIconFor(rows, host.context)
         val key = "rows=${rows.size} ordinary=$lastOrdinaryCount countShowing=$countVisible " +
-            "noteVisible=$noteVisible classes=${rows.joinToString("|") { it.javaClass.simpleName }}"
+            "classes=${rows.joinToString("|") { it.javaClass.simpleName }}"
         if (key != lastFocusFoldKey) {
             lastFocusFoldKey = key
             HookLogger.w(TAG, "focus $key")
         }
     }
 
-    /** "外卖 3 分钟" for one focus row, "N 个焦点" for several. */
-    private fun focusCapsuleLabel(rows: List<View>): String {
-        if (rows.isEmpty()) return ""
-        if (rows.size > 1) return "${rows.size} 个焦点"
-        // The row's text walk joins title, separators and body ("A | | B"); the capsule only
-        // has room for the title. Take the first non-blank TextView, capped.
-        val queue = ArrayDeque<View>()
-        queue.add(rows.first())
-        while (queue.isNotEmpty()) {
-            val view = queue.removeFirst()
-            if (view is android.widget.TextView) {
-                val text = view.text?.toString()?.trim().orEmpty()
-                if (text.isNotEmpty()) return text.take(12)
-            } else if (view is ViewGroup) {
-                for (index in 0 until view.childCount) queue.add(view.getChildAt(index))
-            }
-        }
-        return "焦点通知"
-    }
-
-    /**
-     * Focus rows: the injector flag, nothing else. The old "while the count line is visible,
-     * every visible row is focus" fallback flipped with the number state's own visibility
-     * (ordinary 0 <-> 2 every pass), which resized the island and re-folded the rows each
-     * frame - the notification card flickered and the OEM row's icon came back on top of it
-     * (2026-11-25). HMC binds focus from the injector only, for the same reason.
-     */
-    private fun focusRowsForCapsule(
-        stack: ViewGroup?,
-        @Suppress("UNUSED_PARAMETER") includeVisible: Boolean
-    ): List<View> = focusNotificationRows(stack)
-
-    private fun hideFocusRows(hide: Boolean) {
-        if (!hide) {
-            for (ref in hiddenFocusRows) {
-                ref.get()?.let {
-                    if (it.alpha != 1f) it.alpha = 1f
-                    if (it.visibility != View.VISIBLE) it.visibility = View.VISIBLE
-                    // The fold zeroed transitionAlpha too; without this the row is "visible"
-                    // but drawn at 0 - the pulled-up list stayed blank (2026-11-27).
-                    val saved = hiddenRowTransitionAlpha.remove(it) ?: 1f
-                    // MIUI may have folded the row (transitionAlpha 0) before we saved it;
-                    // restoring that zero left the row without its glass (2026-11-28).
-                    it.transitionAlpha = if (saved < 0.05f) 1f else saved
-                }
-            }
-            hiddenFocusRows.clear()
-            hiddenRowTransitionAlpha.clear()
-            focusRowsLive.clear()
-            lastFoldChildCount = -1
-            lastFoldedCount = -1
-            return
-        }
-        val stack = controllerRef.get()?.let {
-            readField(it, "notificationStackScrollLayout") as? ViewGroup
-        }
-        val candidates = LinkedHashSet<View>(focusRowsForCapsule(stack, includeVisible = false))
-        // Every notification row while the focus capsule stands for them: the count capsule
-        // is not the one that hides ordinary rows, but a focus row must not stay visible
-        // beside its own capsule.
-        if (stack != null) {
-            for (index in 0 until stack.childCount) {
-                val child = stack.getChildAt(index)
-                if (isNotificationRowForFold(child)) candidates.add(child)
-            }
-        }
-        var folded = 0
-        // Re-collected from scratch: every call folds the whole stack, so restoring only the
-        // rows this pass saw is enough (rows that left the stack need no restore).
-        hiddenFocusRows.clear()
-        for (row in candidates) {
-            // transitionAlpha is what the keyguard's row animation drives (HMC hides rows on
-            // it); alpha + INVISIBLE alone let a newly arrived row animate back in. All three
-            // are re-applied every pass from positionIsland (2026-11-27).
-            if (!hiddenRowTransitionAlpha.containsKey(row)) {
-                hiddenRowTransitionAlpha[row] = row.transitionAlpha
-            }
-            if (row.transitionAlpha != 0f) row.transitionAlpha = 0f
-            if (row.alpha != 0f) row.alpha = 0f
-            if (row.visibility != View.GONE) row.visibility = View.GONE
-            hiddenFocusRows.add(WeakReference(row))
-            folded++
-        }
-        focusRowsLive.clear()
-        focusRowsLive.addAll(candidates)
-        if (folded > 0 && folded != lastFoldedCount) {
-            lastFoldedCount = folded
-            HookLogger.w(TAG, "folded notification rows=$folded focus=$lastFocusRowCount")
-        }
-    }
-
-    private fun applyNoteGeometry(
-        note: View,
-        left: Int,
-        width: Int,
-        height: Int,
-        centerY: Float,
-    ) {
-        val top = (centerY - height / 2f).roundToInt()
-        val lp = note.layoutParams as? FrameLayout.LayoutParams
-        if (lp == null || lp.width != width || lp.height != height ||
-            lp.leftMargin != left || lp.topMargin != top
-        ) {
-            note.layoutParams = FrameLayout.LayoutParams(width, height).apply {
-                leftMargin = left
-                topMargin = top
-            }
-        }
-    }
-
-    // ---- the island row: Dynamic Island arrangements (IslandRowModel)
-
-    /** The arrangement the user left the row in; a new notification comes up as a split. */
-    private var rowState = IslandRowState(big = IslandSlot.MEDIA, split = false)
-    /** Whether a notification island exists at all right now. */
-    private var rowActive = false
-    private var lastHasNotes = false
-    private var lastRowFrame: IslandRowFrame? = null
-    private var rowAnim: android.animation.ValueAnimator? = null
-    private var rowAnimating = false
-    /** A finger is steering the row: the resting pass must not snap the preview back. */
-    private var rowDragging = false
-    private var lastRowWidth = 0
-    private var lastRowLeftLimit = 0
-    private var lastRowRightLimit = 0
-    private var lastRowCx = 0f
-    private var lastDisc = 0
-    private var lastRowGap = 0
-    private var rowHeightPx = 0
-    private var rowCenterY = 0f
-    private var rowDensity = 3f
-
-    /** Both islands as the row's arrangement places them, in host pixels. */
-    private fun rowFrameFor(state: IslandRowState): IslandRowFrame? {
-        if (lastRowWidth <= 0 || rowHeightPx <= 0) return null
-        var frame = IslandRowModel.frame(
-            state, rowActive, lastRowWidth, 0, lastDisc, lastRowGap
-        )
-        val both = frame.mediaW > 0 && frame.noteW > 0
-        val total = frame.mediaW + frame.noteW + if (both) lastRowGap else 0
-        val start = (lastRowCx - total / 2f).roundToInt().coerceIn(
-            lastRowLeftLimit,
-            (lastRowRightLimit - total).coerceAtLeast(lastRowLeftLimit)
-        )
-        frame = frame.copy(mediaX = frame.mediaX + start, noteX = frame.noteX + start)
-        return frame
-    }
-
-    /** Applies one row frame to both islands; the animation and the resting pass both use it. */
-    private fun applyRowFrame(frame: IslandRowFrame) {
-        val h = rowHeightPx
-        if (h <= 0) return
-        // HMC's openStack: the island is out while the stack is the list. Without this the
-        // capsule floated over the pulled-up notifications (2026-11-27).
-        if (notesExpanded) {
-            // The list replaces the notification capsule only; the media pill takes the row.
-            noteCapsule?.visibility = View.GONE
-            islandView?.let { island ->
-                if (frame.mediaW > 1) {
-                    island.visibility = View.VISIBLE
-                    applyNoteGeometry(
-                        island, frame.mediaX, frame.mediaW.coerceAtLeast(1), h, rowCenterY
-                    )
-                } else {
-                    island.visibility = View.GONE
-                }
-            }
-            updateRowModes(frame)
-            return
-        }
-        islandView?.let { island ->
-            if (frame.mediaW > 1 || rowAnimating) {
-                island.visibility = View.VISIBLE
-                applyNoteGeometry(
-                    island, frame.mediaX, frame.mediaW.coerceAtLeast(1), h, rowCenterY
-                )
-            } else {
-                island.visibility = View.GONE
-            }
-        }
-        noteCapsule?.let { note ->
-            if (frame.noteW > 1 || rowAnimating) {
-                note.visibility = View.VISIBLE
-                applyNoteGeometry(note, frame.noteX, frame.noteW.coerceAtLeast(1), h, rowCenterY)
-            } else {
-                note.visibility = View.GONE
-            }
-        }
-        updateRowModes(frame)
-    }
-
-    /**
-     * A pill narrower than the circle plus a little is the circle: the media loses its words and
-     * button there, and the notification island gains its big-pill drawing.
-     */
-    private fun updateRowModes(frame: IslandRowFrame) {
-        val threshold = (lastDisc * 1.15f).roundToInt()
-        islandView?.setCircleMode(frame.mediaW in 1..threshold)
-        noteCapsule?.setBig(frame.noteW > threshold)
-    }
-
-    private fun animateRowTo(target: IslandRowFrame) {
-        val from = lastRowFrame ?: target
-        rowAnim?.cancel()
-        rowAnimating = true
-        val anim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = ROW_MOTION_MS
-            interpolator = android.view.animation.PathInterpolator(0.2f, 0.9f, 0.3f, 1f)
-            addUpdateListener { animation ->
-                val frame = from.lerpTo(target, animation.animatedFraction)
-                lastRowFrame = frame
-                applyRowFrame(frame)
-            }
-        }
-        anim.addListener(object : android.animation.AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: android.animation.Animator) {
-                if (rowAnim !== anim) return
-                rowAnimating = false
-                rowAnim = null
-                lastRowFrame = target
-                applyRowFrame(target)
-                // Settle the media-header hide and the capsule geometry against the frame the
-                // row actually landed on (the expand edge had no other refresh, 2026-11-30).
-                requestRefresh()
-            }
-        })
-        rowAnim = anim
-        anim.start()
-    }
 
     /** The media card's top in the keyguard host's coordinates; NaN when it is not drawn. */
     private fun cardTopInHost(host: View, card: View?): Float {
@@ -1917,353 +1295,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         return if (top.isFinite() && top > 0f) top else Float.NaN
     }
 
-    private var lastBandDumpAt = 0L
 
-    /** What actually sits under the media card while only the card is out: stack padding, the
-     *  children left in it, and the island row's band (diagnostic for the empty gap). */
-    private fun dumpBandOnce(host: View) {
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastBandDumpAt < 5000) return
-        lastBandDumpAt = now
-        val stack = controllerRef.get()?.let {
-            readField(it, "notificationStackScrollLayout") as? ViewGroup
-        } ?: return
-        val hostLoc = IntArray(2)
-        host.getLocationOnScreen(hostLoc)
-        val stackLoc = IntArray(2)
-        stack.getLocationOnScreen(stackLoc)
-        val clip = Rect()
-        val hasClip = runCatching { stack.getClipBounds(clip) }.getOrDefault(false)
-        val children = (0 until stack.childCount).joinToString("; ") { index ->
-            val child = stack.getChildAt(index)
-            val loc = IntArray(2)
-            child.getLocationOnScreen(loc)
-            val top = loc[1] - hostLoc[1]
-            "${child.javaClass.simpleName} vis=${child.visibility} " +
-                "y=$top..${top + child.height} h=${child.height} " +
-                "ty=${child.translationY.toInt()}"
-        }
-        HookLogger.w(
-            TAG,
-            "band stack=${stack.javaClass.simpleName} ${stack.width}x${stack.height} " +
-                "at=${stackLoc[1] - hostLoc[1]} pad=${stack.paddingTop}/${stack.paddingBottom} " +
-                "clip=${if (hasClip) clip else "none"} children=[$children] " +
-                "rowTop=${(rowCenterY - rowHeightPx / 2f).toInt()} " +
-                "rowBottom=${(rowCenterY + rowHeightPx / 2f).toInt()}"
-        )
-    }
-
-    /**
-     * Places the capsule between the torch and camera shortcuts, at their row's centre - the
-     * same place HyperMusicCover's mini player takes (shortcut_view_left_layout /
-     * shortcut_view_right_layout). Falls back to the bottom centre when the row is not built.
-     */
-    private fun positionIsland(host: FrameLayout, surface: FrameLayout, island: View) {
-        val shortcuts = findShortcutViews(host)
-        // Stay in the keyguard host. Re-parenting into NotificationShadeWindowView put a child
-        // into the shade root during its layout and produced a SystemUI ANR on screen-off; the
-        // captured shortcut views are only needed for their coordinates.
-        val anchor: FrameLayout = host
-        val anchorW = anchor.width
-        val anchorH = anchor.height
-        if (anchorW <= 0 || anchorH <= 0) return
-        val density = anchor.resources.displayMetrics.density
-        val anchorLoc = IntArray(2)
-        anchor.getLocationOnScreen(anchorLoc)
-
-        fun bounds(view: View): FloatArray? {
-            if (view.width <= 0 || view.height <= 0 || view.visibility != View.VISIBLE) return null
-            val loc = IntArray(2)
-            view.getLocationOnScreen(loc)
-            val l = loc[0] - anchorLoc[0]
-            val t = loc[1] - anchorLoc[1]
-            return floatArrayOf(
-                l.toFloat(), t.toFloat(),
-                (l + view.width).toFloat(), (t + view.height).toFloat()
-            )
-        }
-
-        // HMC measures between the shortcut *discs*, not their wide touch frames: the theme's
-        // torch/camera layouts are much wider than the icons, and using their edges left the
-        // island far too short. Use the icon inside each layout.
-        fun shortcutIcon(view: View): View {
-            if (view is android.widget.ImageView && view.width > 0) return view
-            val queue = ArrayDeque<View>()
-            if (view is ViewGroup) for (i in 0 until view.childCount) queue.add(view.getChildAt(i))
-            while (queue.isNotEmpty()) {
-                val v = queue.removeFirst()
-                if (v is android.widget.ImageView && v.width > 0 && v.height > 0) return v
-                if (v is ViewGroup) for (i in 0 until v.childCount) queue.add(v.getChildAt(i))
-            }
-            return view
-        }
-        val lb = shortcuts?.first?.let(::bounds)
-        val rb = shortcuts?.second?.let(::bounds)
-        // The layout's centre is the icon's centre (measured: torch 153, camera 926 on the
-        // 1080px lock screen), but its frame is ~300px wide. Clear only the icon itself.
-        val lIconB = shortcuts?.first
-            ?.let(::shortcutIcon)
-            ?.takeIf { it !== shortcuts.first }
-            ?.let(::bounds)
-        val rIconB = shortcuts?.second
-            ?.let(::shortcutIcon)
-            ?.takeIf { it !== shortcuts.second }
-            ?.let(::bounds)
-        val lHalf = lIconB?.let { (it[2] - it[0]) / 2f } ?: (24f * density)
-        val rHalf = rIconB?.let { (it[2] - it[0]) / 2f } ?: (24f * density)
-        var cx: Float
-        var cy: Float
-        var between: Float
-        if (lb != null && rb != null) {
-            // HMC's pillRest uses the two disc centres, not their full touch frames. The pill
-            // is inserted under that layer, so a few px of frame overlap cannot sit over the
-            // buttons.
-            val lc = (lb[0] + lb[2]) / 2f
-            val rc = (rb[0] + rb[2]) / 2f
-            cx = (lc + rc) / 2f
-            cy = ((lb[1] + lb[3]) / 2f + (rb[1] + rb[3]) / 2f) / 2f
-            // Clear the icon half-widths plus a gap, not just the centres: a 221dp pill
-            // centred between the icons otherwise reaches into the torch/camera touch frames.
-            between = (rc - lc) - lHalf - rHalf - 16f * density
-        } else if (lb != null) {
-            cx = (lb[0] + lb[2]) / 2f
-            cy = (lb[1] + lb[3]) / 2f
-            between = anchorW * 0.64f
-        } else if (rb != null) {
-            cx = (rb[0] + rb[2]) / 2f
-            cy = (rb[1] + rb[3]) / 2f
-            between = anchorW * 0.64f
-        } else {
-            cx = anchorW / 2f
-            cy = anchorH - 96f * density
-            between = anchorW * 0.64f
-        }
-        if (between < 120f * density) {
-            cx = anchorW / 2f
-            between = anchorW * 0.64f
-        }
-        val height = (MINI_PLAYER_HEIGHT_DP * density).toInt()
-        // HMC's row of islands: the media pill and the round notification island. Which one is
-        // big, whether the row is a single full-width island, and which side the circle takes
-        // are the Dynamic Island arrangements in IslandRowModel; this pass only measures.
-        val note = noteCapsule
-        val focusNote = focusCapsule
-        // Look for the count line regardless of the stack's visible bounds: once a row is
-        // folded the bounds can read empty while the ordinary rows still exist.
-        val oemNum = findOemNumState(host)
-        val gap = 12f * density
-        // The row may use the icons' own edges plus a small breathing gap; HMC's pillRest keeps
-        // 8dp from a disc, not the wide layout frame.
-        val edgeGap = 8f * density
-        // A shortcut can be temporarily pulled/gone (the camera animating into its app, the
-        // icon being captured); falling back to anchorW let the row run over the camera's
-        // place. Keep the last valid edge instead (2026-11-25).
-        val rawLeft = (lb?.let { (it[0] + it[2]) / 2f } ?: 0f) + lHalf + edgeGap
-        val rawRight = (rb?.let { (it[0] + it[2]) / 2f } ?: anchorW.toFloat()) - rHalf - edgeGap
-        val leftLimit = if (lb != null) rawLeft.also { lastLeftLimit = it }
-        else lastLeftLimit.takeIf { it > 0f } ?: rawLeft
-        val rightLimit = if (rb != null) rawRight.also { lastRightLimit = it }
-        else lastRightLimit.takeIf { it > 0f } ?: rawRight
-        val rowWidth = (rightLimit - leftLimit).toInt().coerceAtLeast(height)
-        refreshOrdinaryTitle()
-        val ordinaryCount = lastOrdinaryCount
-        val totalCount = lastFocusRowCount + ordinaryCount
-        val hasNotes = totalCount > 0
-        // A new notification comes up beside the music; with the last one gone the media pill
-        // takes the whole row back.
-        if (!hasNotes && notesExpanded) notesExpanded = false
-        if (hasNotes != lastHasNotes) {
-            rowState = if (!hasNotes) {
-                IslandRowState(big = IslandSlot.MEDIA, split = false)
-            } else {
-                IslandRowState(big = IslandSlot.MEDIA, split = true, smallOnRight = true)
-            }
-            lastHasNotes = hasNotes
-        }
-        rowActive = hasNotes && !notesExpanded
-        rowHeightPx = height
-        rowCenterY = cy
-        rowDensity = density
-        lastRowWidth = rowWidth
-        lastRowLeftLimit = leftLimit.toInt()
-        lastRowRightLimit = rightLimit.toInt()
-        lastRowCx = cx
-        lastDisc = height
-        lastRowGap = gap.toInt()
-        val label = when {
-            lastFocusRowCount > 0 && lastFocusLabel.isNotBlank() ->
-                if (ordinaryCount > 0) "${lastFocusLabel.take(10)} $ordinaryCount"
-                else lastFocusLabel
-            // HMC's stack island shows the newest notification (icon + title), not a count.
-            lastOrdinaryTitle.isNotBlank() -> lastOrdinaryTitle
-            totalCount > 0 -> "$totalCount 个通知"
-            else -> ""
-        }
-        if (label != lastNoteLabel) {
-            lastNoteLabel = label
-            HookLogger.w(TAG, "note label='$label'")
-        }
-        note?.setContent(if (hasNotes) lastIslandIcon else null, totalCount, label)
-        focusNote?.visibility = View.GONE
-        val target = if (notesExpanded && !rowCardOut) {
-            // The list replaced the notification capsule: the media pill is the row's only
-            // island now, so it fills it (2026-11-28).
-            IslandRowFrame(rowWidth, leftLimit.toInt(), 0, 0)
-        } else if ((rowCardOut || islandSnapshot == null) && hasNotes) {
-            // Music out as its card, or no music at all: the notification island is the only
-            // one left, so it takes the row as the big pill, not a small circle (2026-11-27).
-            IslandRowFrame(0, 0, rowWidth, leftLimit.toInt())
-        } else {
-            rowFrameFor(rowState) ?: IslandRowFrame(0, 0, 0, 0)
-        }
-        if (!rowAnimating && !rowDragging) {
-            lastRowFrame = target
-            applyRowFrame(target)
-        }
-        // The media card's visibility is owned by MiniPlayerRuntime's single header gate
-        // (setVisibility + setSuperVisibility). The old controller-side hide hook and its
-        // direct visibility press were a second writer over the same view; they are gone.
-        // The pill stays on the shortcut layer; the row's place is applyRowFrame's.
-        if (island.parent !== anchor) {
-            (island.parent as? ViewGroup)?.removeView(island)
-            val slot = shortcuts?.first?.let { layerSlot(anchor, it) } ?: anchor.childCount
-            anchor.addView(island, slot, FrameLayout.LayoutParams(1, height))
-        }
-        val mediaFrame = lastRowFrame ?: target
-        val width = mediaFrame.mediaW
-        val leftMargin = mediaFrame.mediaX
-        // Only fold ordinary rows ourselves when the OEM has no count line to stand for them,
-        // or when a folded focus row has to disappear behind the island. On stock themes
-        // without focus the stack already hides them behind its own "N 个通知".
-        // The island stands for the notifications: fold them all. Hinging this on the focus
-        // flag made the fold itself flip and re-inflate the OEM card every other pass.
-        // A pull-up on the notification disc with a single focus notification cannot become
-        // LIST: the number state is already its resting form and the stack stays NUMBER. The
-        // open state is then our un-folded focus row (the media card is collapsed first), so
-        // keeping notesExpanded is the visible notification; pull-down folds it away.
-        if (notesExpanded && hasNotes &&
-            SystemClock.elapsedRealtime() - notesExpandedAt > LIST_OPEN_SETTLE_MS
-        ) {
-            val stackNow = controllerRef.get()?.let {
-                readField(it, "notificationStackScrollLayout") as? ViewGroup
-            }
-            val state = StackFold.stateOf(stackNow)
-            if (state != null && state != "LIST" && lastFocusRowCount == 0 && lastOrdinaryCount == 0) {
-                notesExpanded = false
-                StackFold.setFolding(true, stackNow)
-                StackFold.setDefaultState("NUMBER", stackNow)
-                HookLogger.w(TAG, "notes list empty (state=$state); island back")
-            }
-        }
-        val foldRows = hasNotes && !notesExpanded
-        // The island stands for the notifications unless they are out as the OEM list; then
-        // the OEM count line comes back with them.
-        hideOemNumState(!notesExpanded)
-        if (hasNotes || focusFolded) {
-            val key = "mode=${if (rowState.split) "split" else "full"} big=${rowState.big} " +
-                "smallRight=${rowState.smallOnRight} mediaW=${target.mediaW} " +
-                "noteW=${target.noteW} rowW=$rowWidth total=$totalCount ordinary=$ordinaryCount " +
-                "folded=$focusFolded icon=${lastIslandIcon != null}"
-            if (key != lastFocusCapsuleKey) {
-                lastFocusCapsuleKey = key
-                HookLogger.w(TAG, "island row $key")
-            }
-        }
-        if (foldRows) {
-            // HMC's way: the rows stay in the stack (their glass stays applied), drawn at
-            // transitionAlpha 0. GONE is not an option: MIUI removes GONE children from the
-            // shared stack, and the notification centre then lost those notifications entirely
-            // (2026-11-30). The empty band under an expanded media card is the lesser evil.
-            hideFocusRows(true)
-            for (row in focusRowsLive) {
-                if (row.alpha != 0f) row.alpha = 0f
-                if (row.transitionAlpha != 0f) row.transitionAlpha = 0f
-            }
-        } else {
-            lastFoldChildCount = -1
-        }
-        if (foldRows != focusFolded) {
-            focusFolded = foldRows
-            hideFocusRows(foldRows)
-        }
-        val placement = "mode=${if (rowState.split) "split" else "full"} big=${rowState.big} " +
-            "smallRight=${rowState.smallOnRight} left=$leftMargin w=$width h=$height " +
-            "lim=${leftLimit.toInt()}..${rightLimit.toInt()} " +
-            "noteX=${mediaFrame.noteX} noteW=${mediaFrame.noteW} " +
-            "shortcuts=${shortcuts != null} anchor=${anchor.javaClass.simpleName} " +
-            "cy=${cy.toInt()}"
-        if (placement != lastIslandPlacement) {
-            lastIslandPlacement = placement
-            // Some themes draw their lock screen as a full-size overlay in the same host;
-            // the row was under it and invisible. Raise the row's views on change only, so
-            // this never becomes per-frame layout work.
-            islandView?.takeIf { it.visibility == View.VISIBLE }?.bringToFront()
-            noteCapsule?.takeIf { it.visibility == View.VISIBLE }?.bringToFront()
-            HookLogger.w(TAG, "island placed $placement")
-            HookLogger.w(
-                TAG,
-                "capsule geometry island=${viewGeometry(islandView)} " +
-                    "focus=${viewGeometry(focusNote)} note=${viewGeometry(note)} " +
-                    "host=${viewGeometry(anchor)}"
-            )
-            val traceGeneration = attachmentGeneration
-            mainHandler.postDelayed({
-                if (traceGeneration == attachmentGeneration) {
-                    HookLogger.w(
-                        TAG,
-                        "capsule settled island=${viewGeometry(islandView)} " +
-                            "focus=${viewGeometry(focusCapsule)} note=${viewGeometry(noteCapsule)}"
-                    )
-                }
-            }, 350L)
-        }
-    }
-
-    /** Where a capsule actually lands on screen, for theme-overlay diagnosis. */
-    private fun viewGeometry(view: View?): String {
-        if (view == null) return "null"
-        if (!view.isAttachedToWindow) return "${view.javaClass.simpleName}:detached"
-        val loc = IntArray(2)
-        runCatching { view.getLocationOnScreen(loc) }
-        val parent = view.parent as? ViewGroup
-        return "${view.javaClass.simpleName}@${loc[0]},${loc[1]} ${view.width}x${view.height} " +
-            "vis=${view.visibility} alpha=${view.alpha} shown=${view.isShown} " +
-            "idx=${parent?.indexOfChild(view) ?: -1}/${parent?.childCount ?: 0} " +
-            "scale=${view.scaleX}x${view.scaleY} tz=${view.translationZ}"
-    }
-
-    /** The direct child of [host] that holds [view], so the pill can be inserted under it. */
-    private fun layerSlot(host: ViewGroup, view: View): Int {
-        var v: View = view
-        while (true) {
-            val parent = v.parent as? View ?: return host.childCount
-            if (parent === host) {
-                val at = host.indexOfChild(v)
-                return if (at < 0) host.childCount else at
-            }
-            v = parent
-        }
-    }
-
-    private fun findShortcutViews(root: View): Pair<View, View>? {
-        var left: View? = null
-        var right: View? = null
-        fun visit(view: View) {
-            val name = runCatching {
-                view.resources.getResourceEntryName(view.id)
-            }.getOrNull()
-            if (name == "shortcut_view_left_layout") left = view
-            if (name == "shortcut_view_right_layout") right = view
-            if (view is ViewGroup) {
-                for (i in 0 until view.childCount) visit(view.getChildAt(i))
-            }
-        }
-        visit(root)
-        val l = left
-        val r = right
-        if (l != null && r != null) return l to r
-        return ShortcutRowHook.views()
-    }
 
     /**
      * The island capsule's play/pause button, through the active session's own transport
@@ -2286,29 +1318,6 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         HookLogger.w(
             TAG,
             "island play toggle session=${controller?.packageName} playing=$playing " +
-                "actions=$actions handled=$handled"
-        )
-    }
-
-    /** A sideways flick on the capsule: previous/next, as HMC's pill does. */
-    private fun skipMediaPlayback(context: Context, next: Boolean) {
-        val controller = activeMediaController(context)
-        val wanted = if (next) PlaybackState.ACTION_SKIP_TO_NEXT
-        else PlaybackState.ACTION_SKIP_TO_PREVIOUS
-        val actions = controller?.playbackState?.actions ?: 0L
-        val handled = controller != null && (actions and wanted) != 0L && runCatching {
-            if (next) controller.transportControls.skipToNext()
-            else controller.transportControls.skipToPrevious()
-        }.isSuccess
-        if (!handled) {
-            dispatchMediaKey(
-                context,
-                if (next) KeyEvent.KEYCODE_MEDIA_NEXT else KeyEvent.KEYCODE_MEDIA_PREVIOUS
-            )
-        }
-        HookLogger.w(
-            TAG,
-            "island skip next=$next session=${controller?.packageName} " +
                 "actions=$actions handled=$handled"
         )
     }
@@ -2349,15 +1358,9 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         val measuredClockBottom = resolveClockBottom(controller, host)
         val profile = currentLockscreenProfile()
         val resolvedNotificationBounds = resolveNotificationBounds(controller, host)
-        // The island stands for the notifications: their rows are folded and drawn at alpha 0,
-        // but the stack keeps its laid-out rect. Avoiding that empty rect parked the lyric
-        // block hundreds of px too high ("歌词还在避让通知卡片位置", 2026-11-27).
-        // What matters is whether the capsule is actually standing for the rows: checking the
-        // visible note capsule (not the fold/count bookkeeping) also covers the expanded media
-        // card, where the fold flags flip between passes (2026-11-27).
-        val notificationsInIsland = profile.musicIsland && !notesExpanded &&
-            noteCapsule?.visibility == View.VISIBLE
-        val notificationBounds = if (notificationsInIsland) null else resolvedNotificationBounds
+        // Whether the HyperMusicCover row stands for the notifications is not read here yet:
+        // until it is, the stack's laid-out bounds stay an obstacle exactly as the OEM rows were.
+        val notificationBounds = resolvedNotificationBounds
         lastNotificationBottomPx = notificationBounds?.bottom ?: 0
         if (profile.collisionPolicy == "hide_scene" && notificationBounds != null) {
             layoutDiagnostic = "notification-hide-scene bounds=$notificationBounds"
@@ -2391,7 +1394,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         // HMC's pill is the lock screen's resting media form; the lyric block ends above it.
         // With the OEM card suppressed there is no header in the visible-only lookup, so the
         // old island's row cannot anchor the band either - the pill's own bounds do.
-        val hmcPill = if (HMC_ISLAND_BACKEND) MiniPlayerRuntime.activePillBounds() else null
+        val hmcPill = MiniPlayerRuntime.activePillBounds()
         val hmcPillTop = hmcPill?.let { pill ->
             val hostLocation = IntArray(2)
             host.getLocationInWindow(hostLocation)
@@ -2411,21 +1414,17 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         // HMC 的小胶囊一出现,OEM 媒体卡迟早会被 HMC 隐藏。此时还按「卡可见」去上移
         // 让位,卡片会在被隐藏前先跳到让位位置再消失,看起来就是位置闪烁(2026-12-02)。
         // 小胶囊(而非展开的大卡)在场时直接按「卡已被替换」处理。
-        val hmcCapsuleUp = HMC_ISLAND_BACKEND && hmcPill != null &&
+        val hmcCapsuleUp = hmcPill != null &&
             hmcPill.height() <= (host.height * HMC_SMALL_PILL_HEIGHT_FRACTION).toInt()
         // HMC 已请求压掉 OEM 卡时,它偶尔会因 keyguard 淡入瞬时 VISIBLE;那也不是
         // 真的媒体卡,不参与让位。
-        val hmcNativeOwned = HMC_ISLAND_BACKEND && MiniPlayerRuntime.nativeMediaSuppressed()
+        val hmcNativeOwned = MiniPlayerRuntime.nativeMediaSuppressed()
         // 小胶囊只在「OEM 卡确实不可见」时才算接管媒体面。卡已经展开(native 模式、
         // 点开胶囊)时它是真实卡片,必须继续参与避让;否则歌词会沉到底、盖在展开的
         // 媒体卡上(2026-12-02)。
         val hmcOwnsMedia = hmcNativeOwned || (hmcCapsuleUp && visibleCardTop == null)
         val islandReplacesCard = profile.musicIsland == true && latestSnapshot != null &&
-            if (HMC_ISLAND_BACKEND) {
-                (hmcPillTop != null || hmcNativeOwned) && (hmcOwnsMedia || visibleCardTop == null)
-            } else {
-                islandController?.collapsed != false
-            }
+            (hmcPillTop != null || hmcNativeOwned) && (hmcOwnsMedia || visibleCardTop == null)
         val mediaHeaderTop = if (!islandReplacesCard && (aboveMedia || reserveEnabled)) {
             mediaCardTopRaw
         } else {
@@ -2462,24 +1461,20 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         // full card; the ordinary focus capsule (wireless debugging) does not push the lyrics.
         // MIUI draws the card in its own overlay, outside the stack's bounds, so its own top
         // is read when present ("焦点卡还是盖住歌词").
-        val focusCardTop = if (HMC_ISLAND_BACKEND) {
-            resolveFocusCardTop(host, clockBottom + margin)
-        } else {
-            null
-        }
-        val focusCardPresent = HMC_ISLAND_BACKEND &&
-            (lastFocusRowCount > 0 || focusCardTop != null || LockIslands.hasFocusCard())
+        val focusCardTop = resolveFocusCardTop(host, clockBottom + margin)
+        val focusCardPresent = lastFocusRowCount > 0 || focusCardTop != null ||
+            LockIslands.hasFocusCard()
         // 展开的大卡是真实障碍,不能让歌词沉到它下面。
-        val hmcBigCardUp = HMC_ISLAND_BACKEND && hmcPill != null && !hmcCapsuleUp
+        val hmcBigCardUp = hmcPill != null && !hmcCapsuleUp
         // 沉底是「胶囊取代媒体卡」时的行为;胶囊总开关关闭时必须完全交给上游的
         // above_media 几何,否则 visibleCardTop 被 margin 过滤成 null 会误判为
         // 「没有媒体卡」,把 belowFallbackRegion 短路掉(2026-12-02)。
-        val hmcReachBottom = HMC_ISLAND_BACKEND && profile.musicIsland == true && !hmcBigCardUp &&
+        val hmcReachBottom = profile.musicIsland == true && !hmcBigCardUp &&
             (hmcOwnsMedia || visibleCardTop == null) &&
             // 原版歌词 + 胶囊:媒体卡被胶囊替换时歌词要像旧版一样沉底;
             // 多行歌词继续避让通知列表/焦点卡。
             (profile.multiLineLyrics != true || (!notesListOpen && !focusCardPresent))
-        val notificationObstacle = if (notificationsInIsland) null else resolvedNotificationBounds?.top
+        val notificationObstacle = resolvedNotificationBounds?.top
         val obstacleTop = if (hmcReachBottom) {
             null
         } else {
@@ -3472,36 +2467,6 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
                 }
                 cardBackgroundView?.bind(checkNotNull(lyricCanvas), checkNotNull(progressView))
                 addView(card, FrameLayout.LayoutParams(0, 0))
-                if (!HMC_ISLAND_BACKEND) {
-                islandView = HmcMiniPlayerView(context).also { island ->
-                    island.setOnTogglePlayback { toggleMediaPlayback(context) }
-                    island.setOnSkipRequest { next -> skipMediaPlayback(context, next) }
-                    // Above the shortcut row: the lyric surface itself sits at index 0 and the
-                    // shortcut buttons are above it, so the pill has to live on the host.
-                    val slot = findShortcutViews(host)?.first?.let { layerSlot(host, it) }
-                        ?: host.childCount
-                    host.addView(island, slot, FrameLayout.LayoutParams(0, 0))
-                }
-                noteCapsule = HmcNotificationCapsuleView(context).also { note ->
-                    note.visibility = View.GONE
-                    val slot = findShortcutViews(host)?.first?.let { layerSlot(host, it) }
-                        ?: host.childCount
-                    host.addView(note, slot, FrameLayout.LayoutParams(0, 0))
-                }
-                focusCapsule = HmcNotificationCapsuleView(context).also { focus ->
-                    focus.visibility = View.GONE
-                    val slot = findShortcutViews(host)?.first?.let { layerSlot(host, it) }
-                        ?: host.childCount
-                    host.addView(focus, slot, FrameLayout.LayoutParams(0, 0))
-                }
-                islandController = MediaIslandController(checkNotNull(islandView)).also {
-                    it.bindGestures()
-                    // A capsule tap/swipe that expands or folds the card changes which view
-                    // represents the media: re-lay the row (and release the hide hook) now,
-                    // not on the next unrelated refresh (2026-11-28).
-                    it.onCollapsedChanged = { requestRefresh() }
-                }
-                }
             }
         }
     }
@@ -3648,25 +2613,11 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
     }
 
     private fun hideSurface() {
-        hideFocusRows(false)
         surface?.keepScreenOn = false
         surface?.visibility = View.GONE
         sceneCard?.visibility = View.GONE
-        islandController?.setAvailable(false)
-        rowAnim?.cancel()
-        rowAnim = null
-        rowAnimating = false
-        rowDragging = false
-        islandView?.stop()
-        islandView?.visibility = View.GONE
-        noteCapsule?.visibility = View.GONE
-        focusCapsule?.visibility = View.GONE
-        focusFolded = false
         lastFocusRowCount = 0
-        lastFocusLabel = ""
         lastOrdinaryCount = 0
-        lastIslandIcon = null
-        sessionPlaying = null
         hideOemNumState(false)
         lyricCanvas?.stop()
         progressView?.stop()
@@ -3676,7 +2627,6 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
     }
 
     private fun detachCurrent() {
-        hideFocusRows(false)
         attachmentGeneration++
         cancelPendingRefresh()
         setNotificationMotionView(null)
@@ -3689,33 +2639,11 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         lyricCanvas?.setContentBoundsChangedListener(null)
         lyricCanvas?.stop()
         stackView?.stop()
-        islandView?.stop()
-        islandController?.reset()
         HmcMain.onIslandLayoutChanged = null
-        rowAnim?.cancel()
-        rowAnim = null
-        rowAnimating = false
-        rowDragging = false
-        rowActive = false
-        rowState = IslandRowState(big = IslandSlot.MEDIA, split = false)
-        lastLeftLimit = -1f
-        lastRightLimit = -1f
         stickyFocusRows.clear()
-        notesExpanded = false
-        lastHasNotes = false
-        lastRowFrame = null
-        noteCapsule?.visibility = View.GONE
-        focusCapsule?.visibility = View.GONE
-        focusFolded = false
         lastFocusRowCount = 0
-        lastFocusLabel = ""
         lastOrdinaryCount = 0
-        lastIslandIcon = null
-        sessionPlaying = null
         hideOemNumState(false)
-        islandView?.let { island -> (island.parent as? ViewGroup)?.removeView(island) }
-        noteCapsule?.let { note -> (note.parent as? ViewGroup)?.removeView(note) }
-        focusCapsule?.let { focus -> (focus.parent as? ViewGroup)?.removeView(focus) }
         ClockCollapseHook.restore()
         progressView?.stop()
         surface?.keepScreenOn = false
@@ -3727,10 +2655,6 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         cardBackgroundView = null
         lyricCanvas = null
         stackView = null
-        islandView = null
-        islandController = null
-        noteCapsule = null
-        focusCapsule = null
         progressView = null
         latestSnapshot = null
         lastVisibleSnapshot = null
