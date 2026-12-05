@@ -7,14 +7,20 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.app.KeyguardManager
 import android.os.PowerManager
 import android.view.View
+import android.view.ViewGroup
+import java.lang.ref.WeakReference
 
 /**
  * The slice of HyperMusicCover's Main the island sources reach. HMC keeps these on its app-wide
- * Main (card views, screen state, density); here each is answered from the arguments or the
- * system resources, so the island code stays untouched.
+ * Main (card views, screen state, density); here each is answered from the arguments or the system
+ * resources, so the island code stays untouched.
+ *
+ * The scene gates (can the row be shown, touched, morphed) are HMC's own rules and live in
+ * [IslandScenePolicy]; this object only reads the scene for them.
  */
 internal object HmcMain {
     const val TAG = "HmcIsland"
@@ -100,32 +106,104 @@ internal object HmcMain {
         sAppCtx?.getSystemService(PowerManager::class.java)?.isInteractive ?: true
     }.getOrDefault(true)
 
+    /** Whether the lock screen is what is on the screen now (HMC: its clock container shown). */
     @JvmStatic
     fun onKeyguardNow(): Boolean = keyguardLocked()
 
+    private const val BOUNCER_VIEW_ID = "keyguard_bouncer_container"
+    private const val BOUNCER_RELOOK_MS = 1000L
+
+    private var bouncerView: WeakReference<View>? = null
+    private var bouncerLookedAt = 0L
+
+    /**
+     * The PIN pad is up. MIUI keeps its container INVISIBLE - not GONE - until the pad is
+     * summoned, so isShown() is exactly "the pad is up". The view is kept rather than looked up
+     * through the whole window each time, and looked up again only once the keyguard is rebuilt
+     * - and on a build without it, at most once a second. Not found answers false: a build that
+     * renamed it loses the gate, not the island.
+     */
     @JvmStatic
-    fun bouncerShown(): Boolean = false
+    fun bouncerShown(): Boolean {
+        var bouncer = bouncerView?.get()
+        if (bouncer == null || !bouncer.isAttachedToWindow) {
+            val now = SystemClock.uptimeMillis()
+            if (now - bouncerLookedAt < BOUNCER_RELOOK_MS) return false
+            bouncerLookedAt = now
+            bouncer = findInIslandWindow(BOUNCER_VIEW_ID)
+            bouncerView = bouncer?.let(::WeakReference)
+        }
+        return bouncer != null && bouncer.isShown
+    }
+
+    /** HMC's findSysuiView, for the island's own window only: by resource id, else by name. */
+    private fun findInIslandWindow(id: String): View? {
+        val root = MiniPlayerRuntime.currentRootView()?.rootView ?: return null
+        return runCatching {
+            val resId = root.resources.getIdentifier(id, "id", "com.android.systemui")
+            (if (resId == 0) null else root.findViewById<View>(resId)) ?: findByName(root, id)
+        }.getOrNull()
+    }
+
+    private fun findByName(view: View, name: String): View? {
+        if (view.id != View.NO_ID) {
+            val entry = runCatching { view.resources.getResourceEntryName(view.id) }.getOrNull()
+            if (entry == name) return view
+        }
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                findByName(view.getChildAt(index), name)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    /** The scene the gates ask about, read at the moment of the question. */
+    private fun scene(): IslandScene {
+        val locked = keyguardLocked()
+        return IslandScene(
+            screenOn = screenOnCached(),
+            keyguardShowing = locked,
+            keyguardOnScreen = locked,
+            bouncerUp = bouncerShown(),
+            shadeOpen = panelExpanded(),
+        )
+    }
+
+    // The gates are HyperMusicCover's Main with its cover scene left out (this module has no
+    // cover). The rules are IslandScenePolicy's; only the readings are taken here.
+
+    /**
+     * HMC's miniPlayerCanShow. Its media-card term is not asked: the pill is what this lock
+     * screen has instead of the OEM card, and the runtime never asks for a pill without a
+     * session behind it.
+     */
+    @JvmStatic
+    fun miniPlayerCanShow(): Boolean = IslandScenePolicy.canShow(scene())
 
     @JvmStatic
-    fun miniPlayerCanShow(): Boolean = true
+    fun miniPlayerIslandsCanShow(): Boolean = miniPlayerCanShow()
 
     @JvmStatic
-    fun miniPlayerIslandsCanShow(): Boolean = true
+    fun miniPlayerPresentable(): Boolean = IslandScenePolicy.presentable(scene())
 
     @JvmStatic
-    fun miniPlayerPresentable(): Boolean = true
+    fun miniPlayerIslandsPresentable(): Boolean = miniPlayerPresentable()
+
+    /**
+     * HMC reads the control centre off its own container view; here the shade state the module
+     * already tracks stands in for it (HmcPanelState, MiniPlayerScene, the lyric surface).
+     */
+    @JvmStatic
+    fun miniPlayerControlCenterUp(): Boolean = panelExpanded()
 
     @JvmStatic
-    fun miniPlayerIslandsPresentable(): Boolean = true
+    fun miniPlayerMorphAllowed(): Boolean =
+        IslandScenePolicy.morphAllowed(scene(), Looper.myLooper() == Looper.getMainLooper())
 
     @JvmStatic
-    fun miniPlayerControlCenterUp(): Boolean = false
-
-    @JvmStatic
-    fun miniPlayerMorphAllowed(): Boolean = true
-
-    @JvmStatic
-    fun miniPlayerMorphWhy(): String = "hmc-island: always allowed here"
+    fun miniPlayerMorphWhy(): String =
+        "hmc-island: scene=${scene()} main=${Looper.myLooper() == Looper.getMainLooper()}"
 
     @JvmStatic
     fun keyguardLocked(): Boolean = runCatching {
@@ -164,7 +242,9 @@ internal object HmcMain {
         } ?: sessions.firstOrNull()
     }.getOrNull()
 
-    /** HMC's global SystemUI view lookup; none here, callers fall back. */
+    /** HMC's global SystemUI view lookup. None here on purpose - callers fall back - because
+     *  `mi_media_controls` is declared by three SystemUI layouts and whichever comes first in
+     *  the tree need not be the lock screen's card (HMC's findLockScreenView note). */
     @JvmStatic
     fun findSysuiView(id: String): View? = null
 
@@ -193,15 +273,21 @@ internal object HmcMain {
     @JvmStatic
     fun notificationRowRadius(view: View): Float = 24f * density()
 
-    /** HMC's per-frame morph guard: the view is still attached, shown and on the lock screen. */
+    /** HMC's per-frame morph guard: the view is still attached and shown, and the lock screen
+     *  is still what is on the screen. */
     @JvmStatic
     fun islandMorphStillEligible(v: View?): Boolean {
-        if (v == null || !v.isAttachedToWindow) return false
-        val p = v.parent
-        return p is View && p.isShown
+        val parent = v?.parent
+        val current = scene()
+        return IslandScenePolicy.morphStillEligible(
+            scene = current,
+            viewAttached = v?.isAttachedToWindow == true,
+            parentShown = parent is View && parent.isShown,
+        )
     }
 
     @JvmStatic
-    fun morphGateWhy(v: View?): String = "attached=${v?.isAttachedToWindow} shown=${v?.isShown}"
+    fun morphGateWhy(v: View?): String =
+        "attached=${v?.isAttachedToWindow} shown=${v?.isShown} scene=${scene()}"
 
 }
