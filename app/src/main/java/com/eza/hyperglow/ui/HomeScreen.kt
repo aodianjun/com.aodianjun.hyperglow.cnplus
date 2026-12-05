@@ -657,6 +657,8 @@ internal fun HomeScreen(
                 if (appearanceSurface != null) {
                     LyricAppearanceSection(
                         surface = appearanceSurface,
+                        multiLineStyle = appearanceSurface == SceneCompiler.SURFACE_LOCKSCREEN &&
+                            hmcMultiLineChecked,
                         contentPadding = PaddingValues(
                             top = 8.dp,
                             bottom = innerPadding.calculateBottomPadding() + 20.dp
@@ -727,6 +729,81 @@ internal fun HomeScreen(
                                             stringResource(R.string.summary_unavailable_systemui_version)
                                         },
                                         enabled = lockscreenSupported
+                                    )
+                                }
+                                // 两套页面的风格切换放在「在锁屏显示」下面:原版歌词 / 多行歌词。
+                                val styleTabs = listOf(
+                                    stringResource(R.string.option_lyric_style_original),
+                                    stringResource(R.string.option_lyric_style_multi_line)
+                                )
+                                val styleIndex = if (hmcMultiLineChecked) 1 else 0
+                                val styleGlassStyle = rememberAppGlassComponentStyle()
+                                val styleBackdrop = LocalAppLayerBackdrop.current
+                                val selectStyle: (Int) -> Unit = { index ->
+                                    val wantMultiLine = index == 1
+                                    if (hmcMultiLineChecked != wantMultiLine &&
+                                        updateLockscreenFeature(
+                                            context,
+                                            LockscreenFeature.MULTI_LINE,
+                                            wantMultiLine
+                                        )
+                                    ) {
+                                        hmcMultiLineChecked = wantMultiLine
+                                        customizationDocument =
+                                            CustomizationRepository.loadDocument(context)
+                                    }
+                                }
+                                if (styleGlassStyle != null && styleBackdrop != null) {
+                                    GlassSegmentedTabRow(
+                                        tabs = styleTabs,
+                                        selectedIndex = styleIndex,
+                                        onSelect = selectStyle,
+                                        backdrop = styleBackdrop,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(
+                                                top = 8.dp,
+                                                start = 12.dp,
+                                                end = 12.dp,
+                                                bottom = 4.dp
+                                            ),
+                                        material = styleGlassStyle.material,
+                                        stroke = styleGlassStyle.stroke,
+                                        trackColor = Color.Transparent,
+                                        indicatorColor = MiuixTheme.colorScheme.surfaceContainer
+                                            .copy(alpha = 0.55f),
+                                        selectedContentColor = appControlContentColor(
+                                            MiuixTheme.colorScheme.onBackground
+                                        ),
+                                        contentColor = appControlContentColor(
+                                            MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                        )
+                                    )
+                                } else {
+                                    TabRow(
+                                        tabs = styleTabs,
+                                        selectedTabIndex = styleIndex,
+                                        onTabSelected = selectStyle,
+                                        colors = TabRowDefaults.tabRowColors(
+                                            backgroundColor = Color.Transparent,
+                                            contentColor = appControlContentColor(
+                                                MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                            ),
+                                            selectedBackgroundColor = appGlassSurface(
+                                                LocalAppControlColor.current
+                                                    ?: MiuixTheme.colorScheme.surfaceContainer,
+                                                APP_GLASS_NAV_ALPHA
+                                            ),
+                                            selectedContentColor = appControlContentColor(
+                                                MiuixTheme.colorScheme.onBackground
+                                            )
+                                        ),
+                                        modifier = Modifier.padding(
+                                            top = 8.dp,
+                                            start = 12.dp,
+                                            end = 12.dp,
+                                            bottom = 4.dp
+                                        )
                                     )
                                 }
                             }
@@ -812,34 +889,6 @@ internal fun HomeScreen(
                                     }
                                     SmallTitle(text = stringResource(R.string.section_hmc_features))
                                     SettingsCard {
-                                        RadioButtonPreference(
-                                            stringResource(R.string.option_lyric_style_original),
-                                            !hmcMultiLineChecked,
-                                            {
-                                                if (updateLockscreenFeature(
-                                                        context,
-                                                        LockscreenFeature.MULTI_LINE,
-                                                        false
-                                                    )
-                                                ) {
-                                                    hmcMultiLineChecked = false
-                                                }
-                                            }
-                                        )
-                                        RadioButtonPreference(
-                                            stringResource(R.string.option_lyric_style_multi_line),
-                                            hmcMultiLineChecked,
-                                            {
-                                                if (updateLockscreenFeature(
-                                                        context,
-                                                        LockscreenFeature.MULTI_LINE,
-                                                        true
-                                                    )
-                                                ) {
-                                                    hmcMultiLineChecked = true
-                                                }
-                                            }
-                                        )
                                         SwitchPreference(
                                             hmcClockCollapseChecked,
                                             { enabled ->

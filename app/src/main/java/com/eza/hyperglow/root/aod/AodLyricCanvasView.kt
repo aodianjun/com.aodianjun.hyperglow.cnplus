@@ -857,6 +857,21 @@ internal class AodLyricCanvasView(
         listener?.invoke()
     }
 
+    /**
+     * 当前内容块的纵向范围(view 坐标)。多行栈复用画布逐行渲染时用它决定行高/基线:
+     * 画布按 view 尺寸垂直摆放内容,行高必须先知道内容实际占多高,才能把下一行放到
+     * 正确位置。没有内容时高度为 0。
+     */
+    fun contentBoundsTopPx(): Float = verticalBounds(layout)?.top ?: 0f
+
+    fun contentBoundsHeightPx(): Float {
+        val bounds = verticalBounds(layout) ?: return 0f
+        return (bounds.bottom - bounds.top).coerceAtLeast(0f)
+    }
+
+    /** 内容块最宽行的宽度(view 坐标);无内容时为 0。 */
+    fun contentWidthPx(): Float = widestContentLineWidth(layout)
+
     /** 只更新“音乐是否在播”门控；keepalive 不重建画布内容，但暂停必须立刻停律动。 */
     fun setPlaybackActive(active: Boolean) {
         if (playbackActive == active) return

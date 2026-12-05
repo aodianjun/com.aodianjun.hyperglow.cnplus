@@ -13,9 +13,14 @@ import android.view.View
 import com.eza.hyperglow.customization.CompiledSurfaceProfile
 import com.eza.hyperglow.customization.auxShowsReading
 import com.eza.hyperglow.customization.auxShowsTranslation
+import com.eza.hyperglow.root.aod.AodCanvasSpectrum
+import com.eza.hyperglow.root.aod.AodCanvasVerticalAlignment
+import com.eza.hyperglow.root.aod.AodLyricCanvasView
 import com.eza.hyperglow.root.aod.AodResolvedPalette
 import com.eza.hyperglow.root.aod.resolveAodPalette
+import com.eza.hyperglow.root.aod.toAodCanvasContent
 import com.eza.hyperglow.root.projection.LyricSnapshot
+import com.eza.hyperglow.root.projection.LyricSurfaceKind
 import com.eza.hyperglow.root.projection.LyricWord
 import kotlin.math.abs
 import kotlin.math.max
@@ -68,6 +73,36 @@ internal class HmcLyricStackView(context: Context) : View(context) {
 
     private var scrollOffset = 0f
     private var framePosted = false
+
+    /**
+     * The active line is rendered by the real canvas instead of the stack's simplified text
+     * painter: font/size/weight, brightness, alignment, overflow, per-word progress, word
+     * effects, auxiliary text (size/auto/bright/karaoke), duet lines and the interlude
+     * countdown all come from the same code path as the single-line card. The stack keeps
+     * ownership of line layout, history and scrolling.
+     *
+     * Lazy: a lockscreen in original-lyrics mode never draws the stack, so it must not pay
+     * for a second canvas (paints + caches) or its layout work while the screen dozes.
+     */
+    private var activeCanvasView: AodLyricCanvasView? = null
+    private val activeCanvas: AodLyricCanvasView
+        get() = activeCanvasView ?: AodLyricCanvasView(
+            context,
+            surfaceKind = LyricSurfaceKind.LOCKSCREEN
+        ).apply {
+            setVerticalAlignment(AodCanvasVerticalAlignment.TOP)
+        }.also { activeCanvasView = it }
+    private var activeLineKey = ""
+    private var activeCanvasHeight = 0f
+    private var activeCanvasTop = 0f
+    private var activeCanvasWidth = 0
+    /**
+     * 多行栈只在真正绘制时把快照喂给当前行画布。原先在 setSnapshot 里直接重建画布
+     * 布局:息屏时锁屏宿主已经不可见,这批 StaticLayout/单词效果工作仍然每帧执行,
+     * 和 AOD 画布抢主线程,表现为息屏歌词断断续续。
+     */
+    private var pendingActiveSnapshot: LyricSnapshot? = null
+    private var pendingActiveProfile: CompiledSurfaceProfile? = null
 
     private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -133,6 +168,8 @@ internal class HmcLyricStackView(context: Context) : View(context) {
         if (snapshot.original.isBlank()) {
             active = null
             next = null
+            pendingActiveSnapshot = null
+            pendingActiveProfile = null
             invalidate()
             return
         }
@@ -180,6 +217,8 @@ internal class HmcLyricStackView(context: Context) : View(context) {
                 words = emptyList(),
             )
         }
+        pendingActiveSnapshot = snapshot
+        pendingActiveProfile = profile
         invalidate()
         scheduleFrame()
     }
@@ -187,10 +226,73 @@ internal class HmcLyricStackView(context: Context) : View(context) {
     /** Stops the frame loop; the next setSnapshot() starts it again. */
     fun stop() {
         playing = false
+        pendingActiveSnapshot = null
+        pendingActiveProfile = null
+        activeCanvasView?.stop()
         if (framePosted) {
             Choreographer.getInstance().removeFrameCallback(frameCallback)
             framePosted = false
         }
+    }
+
+    /**
+     * Feed the active line to the shared canvas renderer. The stack changes lines by
+     * scrolling its own slot list, so the canvas's own cross-line transition is suppressed
+     * on a line change (otherwise the same change animates twice).
+     */
+    private fun updateActiveCanvas(snapshot: LyricSnapshot, profile: CompiledSurfaceProfile) {
+        val lineKey = "${snapshot.lineStartMs}:${snapshot.original}"
+        if (lineKey != activeLineKey) {
+            activeLineKey = lineKey
+            activeCanvas.stop()
+        }
+        val content = snapshot.toAodCanvasContent(profile, duet = true).copy(
+            metadataVisible = false,
+            artworkVisible = false,
+            spectrum = AodCanvasSpectrum(),
+            nextLine = "",
+            nextLineRomanized = "",
+            nextLineTranslated = "",
+            secondaryNextLine = false,
+            nextLineAux = false,
+            showNextLine = false
+        )
+        activeCanvas.setContent(content)
+        activeCanvas.setPlaybackActive(snapshot.playbackActive)
+        activeCanvasHeight = 0f
+    }
+
+    /**
+     * Lay the canvas out for [width] and read back the content block it will draw. The first
+     * run gives it a generous height so the canvas can build its rows; the second run sizes
+     * the view to the measured content height, which is what the stack uses as the active
+     * slot height.
+     */
+    private fun layoutActiveCanvas(width: Int) {
+        if (width <= 0 || height <= 0) return
+        val widthSpec = View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY)
+        val probeHeight = height.coerceAtLeast(1)
+        activeCanvas.measure(
+            widthSpec,
+            View.MeasureSpec.makeMeasureSpec(probeHeight, View.MeasureSpec.AT_MOST)
+        )
+        activeCanvas.layout(0, 0, width, probeHeight)
+        val measured = activeCanvas.contentBoundsHeightPx()
+        if (measured <= 0f) {
+            activeCanvasHeight = 0f
+            activeCanvasWidth = width
+            return
+        }
+        val slot = measured.toInt().coerceAtLeast(1)
+        activeCanvas.measure(
+            widthSpec,
+            View.MeasureSpec.makeMeasureSpec(slot, View.MeasureSpec.EXACTLY)
+        )
+        activeCanvas.layout(0, 0, width, slot)
+        activeCanvasHeight = activeCanvas.contentBoundsHeightPx()
+            .takeIf { it > 0f } ?: measured
+        activeCanvasTop = activeCanvas.contentBoundsTopPx()
+        activeCanvasWidth = width
     }
 
     override fun onDetachedFromWindow() {
@@ -205,6 +307,9 @@ internal class HmcLyricStackView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
+        // 息屏由 AOD 画布接管:锁屏宿主即使还挂着也不能在这里重建当前行画布,否则
+        // StaticLayout/单词效果会和 AOD 绘制抢主线程,息屏歌词表现为断断续续。
+        if (com.eza.hyperglow.hmc.MiniPlayerScene.aodActive) return
         val current = active ?: return
         val rows = ArrayList<StackLine>(history.size + 2)
         rows.addAll(history)
@@ -213,7 +318,18 @@ internal class HmcLyricStackView(context: Context) : View(context) {
         next?.let { rows.add(it) }
         if (rows.isEmpty()) return
 
-        val slot = slotHeight()
+        val contentWidth = (width - paddingLeft - paddingRight).coerceAtLeast(1)
+        val pendingSnapshot = pendingActiveSnapshot
+        val pendingProfile = pendingActiveProfile
+        if (pendingSnapshot != null && pendingProfile != null) {
+            pendingActiveSnapshot = null
+            pendingActiveProfile = null
+            updateActiveCanvas(pendingSnapshot, pendingProfile)
+        }
+        if (contentWidth != activeCanvasWidth || activeCanvasHeight <= 0f) {
+            layoutActiveCanvas(contentWidth)
+        }
+        val slot = max(slotHeight(), activeCanvasHeight).coerceAtLeast(1f)
         val anchor = height * ANCHOR
         val now = SystemClock.elapsedRealtime()
         val position = currentPosition(now)
@@ -226,8 +342,25 @@ internal class HmcLyricStackView(context: Context) : View(context) {
             if (centerY < -slot || centerY > height + slot) continue
             val scale = 1f - min(distance, 3) * INACTIVE_SCALE_STEP
             val alpha = (1f - distance * INACTIVE_ALPHA_STEP).coerceIn(0f, 1f)
-            drawLine(canvas, line, centerY, scale, alpha, index == activeIndex, position)
+            if (index == activeIndex && activeCanvasHeight > 0f) {
+                drawActiveCanvas(canvas, centerY)
+            } else {
+                drawLine(canvas, line, centerY, scale, alpha, index == activeIndex, position)
+            }
         }
+    }
+
+    /** Draw the active line through the shared canvas renderer (all effects included). */
+    private fun drawActiveCanvas(canvas: Canvas, centerY: Float) {
+        val contentHeight = activeCanvasHeight
+        if (contentHeight <= 0f) return
+        canvas.save()
+        canvas.translate(
+            paddingLeft.toFloat(),
+            centerY - contentHeight / 2f - activeCanvasTop
+        )
+        activeCanvas.draw(canvas)
+        canvas.restore()
     }
 
     private fun drawLine(

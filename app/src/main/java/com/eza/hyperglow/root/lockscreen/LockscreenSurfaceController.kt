@@ -109,6 +109,11 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
     private const val PILE_FOLD_INTERVAL_MS = 700L
     /** Let the stack settle after a list pull before judging whether LIST was reached. */
     private const val LIST_OPEN_SETTLE_MS = 1200L
+    /**
+     * HMC 小胶囊高度上限(占宿主高度)。胶囊是锁屏常驻媒体形态,它一出现 OEM 媒体卡
+     * 就会被 HMC 隐藏;超过这个高度的"胶囊"其实是展开的大卡,不能当小胶囊处理。
+     */
+    private const val HMC_SMALL_PILL_HEIGHT_FRACTION = 0.12f
     private val mainHandler = Handler(Looper.getMainLooper())
     /** Re-run the surface while the shade is open so its close edge is not missed. */
     private val panelRefreshTick = object : Runnable {
@@ -790,6 +795,9 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
             }
         }
         val islandProfile = layoutResult?.profile ?: currentLockscreenProfile()
+        // HMC 运行时由 enableForModule 常开,用户关掉「胶囊」时必须把开关传过去,
+        // 否则锁屏/状态栏的媒体胶囊与通知岛仍会出现,且 OEM 媒体卡被继续压着(2026-12-02)。
+        MiniPlayerRuntime.setModuleWanted(islandProfile.musicIsland == true)
         val islandInteractive = visibilityInputs.keyguardShowing &&
             !visibilityInputs.bouncerShowing &&
             host.display?.state == Display.STATE_ON
@@ -944,11 +952,15 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         // produced the jump/coexistence cycle (2026-11-30).
         // While the shade is open the module must not move the media header or the lyrics'
         // reservation either, not just stop folding the rows.
+        // HMC 已压掉 OEM 卡时更不能给它加让位位移:卡片是隐藏的,位移只会在它瞬时
+        // 可见或恢复时被看见,表现为卡片位置闪(2026-12-02)。
+        val reserveAllowed = !panelOpen && lyricsVisible &&
+            !(HMC_ISLAND_BACKEND && MiniPlayerRuntime.nativeMediaSuppressed())
         LyricReserveState.update(
             stack,
             header,
-            if (!panelOpen && lyricsVisible) layoutResult?.mediaHeaderOffsetPx ?: 0 else 0,
-            if (!panelOpen && lyricsVisible) layoutResult?.notificationOffsetPx ?: 0 else 0
+            if (reserveAllowed) layoutResult?.mediaHeaderOffsetPx ?: 0 else 0,
+            if (reserveAllowed) layoutResult?.notificationOffsetPx ?: 0 else 0
         )
         directSurface.keepScreenOn = shouldKeepLockscreenAwake(
             enabled = customization?.lockscreenKeepAwake == true,
@@ -2536,14 +2548,34 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         // A visible media card is an obstacle even while the pill's view is still up behind
         // it: the card's own top has to anchor the lyrics (the card and the pill are both
         // drawn during the morph, and ignoring the card put the block under it).
-        val visibleCardTop = resolveVisibleMediaHeaderTop(controller, host)?.takeIf { top ->
+        // 原始顶边留给上方/下方几何:上游的自定义时钟修复靠它触发「时钟不可信时
+        // clockBottom=0」和「上方放不下就退到卡下方」。margin 过滤只用来判断 HMC 胶囊
+        // 是否已经取代卡片——把原始值也过滤掉,自定义时钟下媒体卡顶边只比时钟底边低
+        // 十几 px 时,abovePlan/belowFallback 会整段跳过,歌词又画回卡片后面(2026-12-02)。
+        val mediaCardTopRaw = resolveVisibleMediaHeaderTop(controller, host)
+        val visibleCardTop = mediaCardTopRaw?.takeIf { top ->
             top >= measuredClockBottom + margin
         }
+        // HMC 的小胶囊一出现,OEM 媒体卡迟早会被 HMC 隐藏。此时还按「卡可见」去上移
+        // 让位,卡片会在被隐藏前先跳到让位位置再消失,看起来就是位置闪烁(2026-12-02)。
+        // 小胶囊(而非展开的大卡)在场时直接按「卡已被替换」处理。
+        val hmcCapsuleUp = HMC_ISLAND_BACKEND && hmcPill != null &&
+            hmcPill.height() <= (host.height * HMC_SMALL_PILL_HEIGHT_FRACTION).toInt()
+        // HMC 已请求压掉 OEM 卡时,它偶尔会因 keyguard 淡入瞬时 VISIBLE;那也不是
+        // 真的媒体卡,不参与让位。
+        val hmcNativeOwned = HMC_ISLAND_BACKEND && MiniPlayerRuntime.nativeMediaSuppressed()
+        // 小胶囊只在「OEM 卡确实不可见」时才算接管媒体面。卡已经展开(native 模式、
+        // 点开胶囊)时它是真实卡片,必须继续参与避让;否则歌词会沉到底、盖在展开的
+        // 媒体卡上(2026-12-02)。
+        val hmcOwnsMedia = hmcNativeOwned || (hmcCapsuleUp && visibleCardTop == null)
         val islandReplacesCard = profile.musicIsland == true && latestSnapshot != null &&
-            if (HMC_ISLAND_BACKEND) hmcPillTop != null && visibleCardTop == null
-            else islandController?.collapsed != false
+            if (HMC_ISLAND_BACKEND) {
+                (hmcPillTop != null || hmcNativeOwned) && (hmcOwnsMedia || visibleCardTop == null)
+            } else {
+                islandController?.collapsed != false
+            }
         val mediaHeaderTop = if (!islandReplacesCard && (aboveMedia || reserveEnabled)) {
-            visibleCardTop
+            mediaCardTopRaw
         } else {
             null
         }
@@ -2585,8 +2617,16 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         }
         val focusCardPresent = HMC_ISLAND_BACKEND &&
             (lastFocusRowCount > 0 || focusCardTop != null || LockIslands.hasFocusCard())
-        val hmcReachBottom = HMC_ISLAND_BACKEND && visibleCardTop == null &&
-            !notesListOpen && !focusCardPresent
+        // 展开的大卡是真实障碍,不能让歌词沉到它下面。
+        val hmcBigCardUp = HMC_ISLAND_BACKEND && hmcPill != null && !hmcCapsuleUp
+        // 沉底是「胶囊取代媒体卡」时的行为;胶囊总开关关闭时必须完全交给上游的
+        // above_media 几何,否则 visibleCardTop 被 margin 过滤成 null 会误判为
+        // 「没有媒体卡」,把 belowFallbackRegion 短路掉(2026-12-02)。
+        val hmcReachBottom = HMC_ISLAND_BACKEND && profile.musicIsland == true && !hmcBigCardUp &&
+            (hmcOwnsMedia || visibleCardTop == null) &&
+            // 原版歌词 + 胶囊:媒体卡被胶囊替换时歌词要像旧版一样沉底;
+            // 多行歌词继续避让通知列表/焦点卡。
+            (profile.multiLineLyrics != true || (!notesListOpen && !focusCardPresent))
         val notificationObstacle = if (notificationsInIsland) null else resolvedNotificationBounds?.top
         val obstacleTop = if (hmcReachBottom) {
             null
@@ -2595,176 +2635,24 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
                 .filter { it >= clockBottom + margin }
                 .minOrNull()
         }
+        // 胶囊收起只代表「媒体卡不再是障碍」,不是「其他卡片也不用避让」。
+        // 通知卡/焦点卡真正显示在屏幕上时仍然是障碍;底部的小胶囊/胶囊行不算,
+        // 这样歌词才能沉到胶囊行上方,但不会盖住通知卡/焦点卡(2026-12-02)。
+        // 通知卡按全局可见矩形取顶边:折叠/移进胶囊行的布局坐标会骗人。
+        val hmcCardObstacleTop = if (hmcReachBottom) {
+            listOfNotNull(
+                resolveVisibleNotificationCardTop(host, notesStack),
+                focusCardTop
+            ).filter { it >= clockBottom + margin }.minOrNull()
+        } else {
+            null
+        }
         // lyricLineLimit=0 时估算值是 +∞:先按屏高收敛,避免 Int 溢出成负数。
         val estimatedSceneHeightPx = estimatedLockscreenSceneHeight(profile, density, fontScale)
             .coerceAtMost(host.height.toFloat())
             .roundToInt()
-        // 上方模式:通知已经堆进「时钟下方 ~ 媒体卡上方」的区域时,先按通知块把可用区
-        // 切段,让歌词贴在通知块外侧(仍以媒体卡上方为第一优先)。通知行会盖住歌词卡
-        // (surface 在原生子视图之前),所以必须绕开。通知几何是 fail-closed 全屏占位
-        // (没有实测左右边界)时按未知处理,不参与切段。
-        val abovePlan = if (aboveMedia && mediaHeaderTop != null) {
-            planAboveMediaRegions(
-                rootWidth = host.width,
-                clockBottom = clockBottom,
-                topMargin = margin,
-                mediaCardTop = mediaHeaderTop,
-                mediaCardGap = mediaCardGap,
-                notificationGap = notificationGap,
-                notificationBounds = notificationBounds.takeIf { avoidsNotifications }
-            )
-        } else {
-            null
-        }
-        val minimumSceneHeightPx = MIN_HEIGHT_DP * density
-        val notificationAdjusted = abovePlan?.notificationAdjusted == true
-        val notificationAdjustedRegion = if (notificationAdjusted) {
-            // 取能放下最小歌词高度的最大空带:两条空带(通知块上/下)高度差很大时,
-            // 窄的那条会把卡片压到只够最小高度,优先保证内容完整。
-            abovePlan.regions
-                .filter { it.height >= minimumSceneHeightPx }
-                .maxByOrNull { it.height }
-        } else {
-            null
-        }
-        // 上方模式:用设置估算高度给媒体卡一次性让位(稳定值,不随当前行数抖动),
-        // 实际空间不足时按剩余空间收紧;卡片在该区域底部向上生长。
-        // 通知已经侵入时不再上移媒体卡/通知栈:媒体卡会顶进上方的通知行。
-        // 自定义锁屏时钟量到整屏/0 时,时钟锚点不可信;这时不要用估算高度上移媒体卡,
-        // 否则会把媒体卡和通知栈整体顶飞。可用区仍以媒体卡顶边为底,卡片贴底生长。
-        val clockAnchorValid = mediaHeaderTop == null || clockBottom in 1 until mediaHeaderTop
-        val aboveShiftPx = if (clockAnchorValid && !notificationAdjusted && aboveMedia &&
-            mediaHeaderTop != null
-        ) {
-            val requested = estimatedSceneHeightPx + mediaCardGap
-            val available = (mediaHeaderTop - (clockBottom + margin) -
-                mediaCardGap - estimatedSceneHeightPx).coerceAtLeast(0)
-            minOf(requested, available)
-        } else {
-            0
-        }
-        // 下方模式:媒体卡也要上移,把「卡片高度 + 间距」从卡下腾出来;上移量用估算值,
-        // 歌词行数变化只改通知位移,不再推动媒体卡。
-        val belowShiftPx = if (pinnedBelowMediaHeader && mediaHeaderTop != null) {
-            val requested = estimatedSceneHeightPx + mediaCardGap
-            val available = (mediaHeaderTop - (clockBottom + margin)).coerceAtLeast(0)
-            minOf(requested, available)
-        } else {
-            0
-        }
-        val shiftedMediaTop = if (!notificationAdjusted && aboveMedia &&
-            mediaHeaderTop != null
-        ) {
-            (mediaHeaderTop - aboveShiftPx).coerceAtLeast(clockBottom + margin)
-        } else {
-            null
-        }
-        val aboveRegion = notificationAdjustedRegion ?: shiftedMediaTop?.let { mediaTop ->
-            PlacementRect(
-                0f,
-                (clockBottom + margin).toFloat(),
-                host.width.toFloat(),
-                (mediaTop - mediaCardGap)
-                    .coerceAtLeast(clockBottom + margin)
-                    .toFloat()
-            )
-        }?.takeIf { it.height >= minimumSceneHeightPx }
-        // 通知把「媒体卡上方」挤到放不下最小歌词高度时,退到媒体卡/通知块下方的空带;
-        // 媒体卡本身被顶到时钟下面时,上方已经没有任何可读空间。
-        val belowFallbackRegion = if (aboveMedia && aboveRegion == null &&
-            mediaHeaderTop != null
-        ) {
-            belowMediaFallbackRegion(
-                rootWidth = host.width,
-                rootHeight = host.height,
-                mediaCardTop = mediaHeaderTop,
-                mediaCardBottom = mediaHeaderBottom,
-                notificationGap = notificationGap,
-                bottomReserve = bottomReserve,
-                notificationBounds = notificationBounds.takeIf { avoidsNotifications }
-            )?.takeIf { it.height >= minimumSceneHeightPx }
-        } else {
-            null
-        }
-        if (aboveMedia && mediaHeaderTop != null &&
-            aboveRegion == null && belowFallbackRegion == null
-        ) {
-            layoutDiagnostic =
-                "above-media-squeezed host=${host.width}x${host.height} clock=$clockBottom " +
-                "media=$mediaHeaderTop notification=${notificationBounds ?: "none"} " +
-                "regions=${abovePlan?.regions.orEmpty()}"
-            return null
-        }
-        val freeRegion = when {
-            hmcReachBottom -> PlacementRect(
-                0f,
-                (clockBottom + margin).toFloat(),
-                host.width.toFloat(),
-                (host.height - bottomReserve).toFloat()
-            )
-            obstacleTop != null -> PlacementRect(
-                0f,
-                (clockBottom + margin).toFloat(),
-                host.width.toFloat(),
-                (obstacleTop - mediaCardGap)
-                    .coerceAtLeast(clockBottom + margin)
-                    .toFloat()
-            )
-            islandReplacesCard && hmcPillTop != null -> PlacementRect(
-                0f,
-                (clockBottom + margin).toFloat(),
-                host.width.toFloat(),
-                (hmcPillTop - mediaCardGap)
-                    .coerceAtLeast(clockBottom + margin)
-                    .toFloat()
-            )
-            aboveRegion != null -> aboveRegion
-            belowFallbackRegion != null -> belowFallbackRegion
-            pinnedBelowMediaHeader -> {
-                val top = (mediaHeaderBottom - belowShiftPx + mediaCardGap)
-                    .coerceIn(0, host.height)
-                PlacementRect(
-                    0f,
-                    top.toFloat(),
-                    host.width.toFloat(),
-                    (host.height - bottomReserve).toFloat()
-                )
-            }
-            avoidsNotifications -> {
-                val afterNotifications = lockscreenCardRegionAfterNotifications(
-                    host.width,
-                    host.height,
-                    clockBottom,
-                    margin,
-                    notificationGap,
-                    bottomReserve,
-                    notificationBounds
-                )
-                // "After the notifications" only works while there is room below them. A row
-                // pinned to the bottom left a zero-height strip there and the lyric block was
-                // dropped (no-placement). Take the largest free region - above the rows - then.
-                if (afterNotifications.height >= MIN_HEIGHT_DP * density) {
-                    afterNotifications
-                } else {
-                    largestLockscreenFreeRegion(
-                        host.width,
-                        host.height,
-                        clockBottom,
-                        margin,
-                        bottomReserve,
-                        notificationBounds
-                    )
-                }
-            }
-            else -> largestLockscreenFreeRegion(
-                host.width,
-                host.height,
-                clockBottom,
-                margin,
-                bottomReserve,
-                notificationBounds
-            )
-        }
+        // 自适应卡片高度必须在媒体卡让位之前算出来:让位量要跟随本帧真实卡片高度
+        // (行数/换行变化会变)。宽度与高度无关,放置宽取宿主宽,不依赖 freeRegion。
         val cardStyle = profile.backgroundStyle == "card"
         val horizontalInset = if (cardStyle) (CARD_HORIZONTAL_PADDING_DP * density).roundToInt() else 0
         val verticalInset = if (cardStyle) (CARD_VERTICAL_PADDING_DP * density).roundToInt() else 0
@@ -2786,10 +2674,8 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         } else {
             0f
         }
-        // 自适应卡片高度:宽度与高度无关,先按放置宽(卡片样式取通知宽)定内容宽,再实测内容
-        // 自然堆叠高;「高度」设置仍是上限,设置估算只兜底无内容/未测量时。
-        val placementWidth = freeRegion.width * placementWidthFraction
-        val placedLeft = freeRegion.left + (freeRegion.width - placementWidth) / 2f
+        val placementWidth = host.width * placementWidthFraction
+        val placedLeft = (host.width - placementWidth) / 2f
         val notificationLeft = notificationBounds?.left ?: 0
         val notificationRight = notificationBounds?.right ?: 0
         val matchesNotificationWidth = cardStyle &&
@@ -2845,6 +2731,8 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
             cardVerticalPaddingPx = verticalInset * 2f,
             maximumPx = host.height * profile.maxHeightFraction
         )
+        // 本帧真实卡片高度:媒体卡让位按它计算,最低一行/收缩时也不会沿用旧高度。
+        val sceneHeightPx = desiredHeight.roundToInt().coerceAtLeast(1)
         val measurements = profile.widgets.mapNotNull { widget ->
             when (widget.type) {
                 "lyrics" -> WidgetMeasurement(
@@ -2858,13 +2746,194 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
                 else -> null
             }
         }
+        // 上方模式:通知已经堆进「时钟下方 ~ 媒体卡上方」的区域时,先按通知块把可用区
+        // 切段,让歌词贴在通知块外侧(仍以媒体卡上方为第一优先)。通知行会盖住歌词卡
+        // (surface 在原生子视图之前),所以必须绕开。通知几何是 fail-closed 全屏占位
+        // (没有实测左右边界)时按未知处理,不参与切段。
+        val abovePlan = if (aboveMedia && mediaHeaderTop != null) {
+            planAboveMediaRegions(
+                rootWidth = host.width,
+                clockBottom = clockBottom,
+                topMargin = margin,
+                mediaCardTop = mediaHeaderTop,
+                mediaCardGap = mediaCardGap,
+                notificationGap = notificationGap,
+                notificationBounds = notificationBounds.takeIf { avoidsNotifications }
+            )
+        } else {
+            null
+        }
+        val minimumSceneHeightPx = MIN_HEIGHT_DP * density
+        val notificationAdjusted = abovePlan?.notificationAdjusted == true
+        val notificationAdjustedRegion = if (notificationAdjusted) {
+            // 取能放下最小歌词高度的最大空带:两条空带(通知块上/下)高度差很大时,
+            // 窄的那条会把卡片压到只够最小高度,优先保证内容完整。
+            abovePlan.regions
+                .filter { it.height >= minimumSceneHeightPx }
+                .maxByOrNull { it.height }
+        } else {
+            null
+        }
+        // 上方模式:用设置估算高度给媒体卡一次性让位(稳定值,不随当前行数抖动),
+        // 实际空间不足时按剩余空间收紧;卡片在该区域底部向上生长。
+        // 通知已经侵入时不再上移媒体卡/通知栈:媒体卡会顶进上方的通知行。
+        // 自定义锁屏时钟量到整屏/0 时,时钟锚点不可信;这时不要用估算高度上移媒体卡,
+        // 否则会把媒体卡和通知栈整体顶飞。可用区仍以媒体卡顶边为底,卡片贴底生长。
+        val clockAnchorValid = mediaHeaderTop == null || clockBottom in 1 until mediaHeaderTop
+        val aboveShiftPx = if (clockAnchorValid && !notificationAdjusted && aboveMedia &&
+            mediaHeaderTop != null
+        ) {
+            val requested = sceneHeightPx + mediaCardGap
+            val available = (mediaHeaderTop - (clockBottom + margin) -
+                mediaCardGap - sceneHeightPx).coerceAtLeast(0)
+            minOf(requested, available)
+        } else {
+            0
+        }
+        // 下方模式:媒体卡上移量跟随本帧真实歌词卡高度,行数变化时卡片让出对应空间。
+        val belowShiftPx = if (pinnedBelowMediaHeader && mediaHeaderTop != null) {
+            val requested = sceneHeightPx + mediaCardGap
+            val available = (mediaHeaderTop - (clockBottom + margin)).coerceAtLeast(0)
+            minOf(requested, available)
+        } else {
+            0
+        }
+        val shiftedMediaTop = if (!notificationAdjusted && aboveMedia &&
+            mediaHeaderTop != null
+        ) {
+            (mediaHeaderTop - aboveShiftPx).coerceAtLeast(clockBottom + margin)
+        } else {
+            null
+        }
+        val aboveRegion = notificationAdjustedRegion ?: shiftedMediaTop?.let { mediaTop ->
+            PlacementRect(
+                0f,
+                (clockBottom + margin).toFloat(),
+                host.width.toFloat(),
+                (mediaTop - mediaCardGap)
+                    .coerceAtLeast(clockBottom + margin)
+                    .toFloat()
+            )
+        }?.takeIf { it.height >= minimumSceneHeightPx }
+        // 通知把「媒体卡上方」挤到放不下最小歌词高度时,退到媒体卡/通知块下方的空带;
+        // 媒体卡本身被顶到时钟下面时,上方已经没有任何可读空间。
+        val belowFallbackRegion = if (aboveMedia && aboveRegion == null &&
+            mediaHeaderTop != null
+        ) {
+            belowMediaFallbackRegion(
+                rootWidth = host.width,
+                rootHeight = host.height,
+                mediaCardTop = mediaHeaderTop,
+                mediaCardBottom = mediaHeaderBottom,
+                notificationGap = notificationGap,
+                bottomReserve = bottomReserve,
+                notificationBounds = notificationBounds.takeIf { avoidsNotifications }
+            )?.takeIf { it.height >= minimumSceneHeightPx }
+        } else {
+            null
+        }
+        if (aboveMedia && mediaHeaderTop != null &&
+            aboveRegion == null && belowFallbackRegion == null
+        ) {
+            layoutDiagnostic =
+                "above-media-squeezed host=${host.width}x${host.height} clock=$clockBottom " +
+                "media=$mediaHeaderTop notification=${notificationBounds ?: "none"} " +
+                "regions=${abovePlan?.regions.orEmpty()}"
+            return null
+        }
+        val freeRegion = when {
+            hmcReachBottom -> {
+                // 沉底区域:时钟下方到胶囊行上方;通知列表/焦点卡真在显示时以它们的
+                // 顶边为底,避免歌词盖住其他卡片(2026-12-02)。
+                val bottom = (hmcCardObstacleTop?.minus(mediaCardGap)
+                    ?: (host.height - bottomReserve))
+                    .coerceAtLeast(clockBottom + margin)
+                PlacementRect(
+                    0f,
+                    (clockBottom + margin).toFloat(),
+                    host.width.toFloat(),
+                    bottom.toFloat()
+                )
+            }
+            // 上方/下方回退是上游「媒体卡上方被挤没」修复的产物,必须排在通用
+            // obstacleTop 之前:自定义时钟把卡片顶到钟下时,通知/焦点卡顶边会落在
+            // 媒体卡内部,通用避让会把歌词塞回卡后面(2026-12-02)。
+            aboveRegion != null -> aboveRegion
+            belowFallbackRegion != null -> belowFallbackRegion
+            obstacleTop != null -> PlacementRect(
+                0f,
+                (clockBottom + margin).toFloat(),
+                host.width.toFloat(),
+                (obstacleTop - mediaCardGap)
+                    .coerceAtLeast(clockBottom + margin)
+                    .toFloat()
+            )
+            islandReplacesCard && hmcPillTop != null -> PlacementRect(
+                0f,
+                (clockBottom + margin).toFloat(),
+                host.width.toFloat(),
+                (hmcPillTop - mediaCardGap)
+                    .coerceAtLeast(clockBottom + margin)
+                    .toFloat()
+            )
+            pinnedBelowMediaHeader -> {
+                val top = (mediaHeaderBottom - belowShiftPx + mediaCardGap)
+                    .coerceIn(0, host.height)
+                PlacementRect(
+                    0f,
+                    top.toFloat(),
+                    host.width.toFloat(),
+                    (host.height - bottomReserve).toFloat()
+                )
+            }
+            avoidsNotifications -> {
+                val afterNotifications = lockscreenCardRegionAfterNotifications(
+                    host.width,
+                    host.height,
+                    clockBottom,
+                    margin,
+                    notificationGap,
+                    bottomReserve,
+                    notificationBounds
+                )
+                // "After the notifications" only works while there is room below them. A row
+                // pinned to the bottom left a zero-height strip there and the lyric block was
+                // dropped (no-placement). Take the largest free region - above the rows - then.
+                if (afterNotifications.height >= MIN_HEIGHT_DP * density) {
+                    afterNotifications
+                } else {
+                    largestLockscreenFreeRegion(
+                        host.width,
+                        host.height,
+                        clockBottom,
+                        margin,
+                        bottomReserve,
+                        notificationBounds
+                    )
+                }
+            }
+            else -> largestLockscreenFreeRegion(
+                host.width,
+                host.height,
+                clockBottom,
+                margin,
+                bottomReserve,
+                notificationBounds
+            )
+        }
         // 上方可用区成立时用「贴媒体卡底部」的锚点(通知切段时换成通知块外侧的窄带)。
         // 上方被通知挤没、退到媒体卡下方时回到常规 below_stock_clock 锚点。
+        // 媒体卡被胶囊取代/收起时,可用区已经是「时钟下方到胶囊上方」的整条带,
+        // 不管设置是上方还是下方模式都要贴底生长,否则卡片仍钉在时钟下面(2026-12-02)。
         val usesAboveMediaAnchor = aboveMedia && aboveRegion != null
         val usesBelowMediaFallback = aboveRegion == null && belowFallbackRegion != null
+        val hmcReachBottomAnchor = hmcReachBottom ||
+            (islandReplacesCard && hmcPillTop != null)
         val placementProfile = when {
             // 上方模式:卡片贴住预留区底部(媒体卡上方),高度变化向上生长。
-            usesAboveMediaAnchor -> profile.copy(
+            // 卡片收起、可用区是整屏空带时同样贴底,这就是「沉底」。
+            usesAboveMediaAnchor || hmcReachBottomAnchor ||
+                (aboveMedia && belowFallbackRegion == null) -> profile.copy(
                 anchor = "screen_bottom_safe",
                 maxHeightFraction = 1f,
                 widthFraction = placementWidthFraction
@@ -2910,14 +2979,27 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
             layoutDiagnostic = "invalid-rect=$rect"
             return null
         }
+        // 只有歌词真的放在媒体卡下方(pinned 分支)时,才用「卡上移腾空间」的让位。
+        // 歌词被放到媒体卡上方(通知/焦点障碍把可用区切到上方)时,按「卡片原厂顶边 -
+        // 歌词底边 - 间距」收拢距离:让位量跟随歌词实际高度,最低一行也不会离得太远。
+        val usedPinnedBelowRegion = pinnedBelowMediaHeader && !hmcReachBottom &&
+            aboveRegion == null && belowFallbackRegion == null && obstacleTop == null &&
+            !(islandReplacesCard && hmcPillTop != null)
+        val gapCloseShiftPx = if (pinnedBelowMediaHeader && !usedPinnedBelowRegion) {
+            val stockTop = mediaCardTopRaw ?: mediaHeaderTop
+            stockTop?.let { (it - (rect.bottom + mediaCardGap)).coerceAtLeast(0) } ?: 0
+        } else {
+            0
+        }
         val mediaHeaderOffsetPx = when {
             usesAboveMediaAnchor -> -aboveShiftPx
-            pinnedBelowMediaHeader -> -belowShiftPx
+            usedPinnedBelowRegion -> -belowShiftPx
+            pinnedBelowMediaHeader -> -gapCloseShiftPx
             else -> 0
         }
         val notificationOffsetPx = when {
             usesAboveMediaAnchor -> -aboveShiftPx
-            pinnedBelowMediaHeader ->
+            usedPinnedBelowRegion ->
                 -belowShiftPx + mediaCardGap + rect.height + notificationGap
             else -> 0
         }
@@ -3085,6 +3167,37 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         return top.takeIf { it >= minTop && overlay.height < host.height / 2 }
     }
 
+    /**
+     * 真正显示在屏幕上的通知卡顶边(host 坐标)。
+     *
+     * 栈内通知行的布局坐标并不可靠:HMC 把行用 translation 移进底部胶囊行之后,
+     * `child.y` 仍停在原来的槽位(实测 1522..1725),按布局坐标判断会在没有卡片的
+     * 位置"避让",而真正展开的通知卡又测不到。全局可见矩形包含 translation 和
+     * 裁剪,才是用户看到的卡片。
+     */
+    private fun resolveVisibleNotificationCardTop(host: ViewGroup, stack: ViewGroup?): Int? {
+        if (stack == null || !stack.isShown) return null
+        val hostLocation = IntArray(2).also(host::getLocationOnScreen)
+        val minHeight = (32f * host.resources.displayMetrics.density).toInt()
+        var top: Int? = null
+        for (index in 0 until stack.childCount) {
+            val child = stack.getChildAt(index)
+            if (isMediaHeader(child)) continue
+            val className = notificationContentClassName(child) ?: continue
+            if (!className.endsWith("ExpandableNotificationRow") &&
+                !className.contains("NotificationRow") &&
+                !className.contains("MiuiNotification")
+            ) continue
+            if (!child.isShown || child.visibility != View.VISIBLE || child.alpha <= 0.2f) continue
+            val visible = Rect()
+            if (!child.getGlobalVisibleRect(visible)) continue
+            if (visible.width() <= 0 || visible.height() < minHeight) continue
+            val childTop = visible.top - hostLocation[1]
+            top = top?.let { minOf(it, childTop) } ?: childTop
+        }
+        return top
+    }
+
     private fun resolveNotificationBounds(
         controller: Any,
         host: ViewGroup
@@ -3112,6 +3225,19 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
             val stackPosition = stableLayoutPositionInHost(host, notification)
             val linkageActive = sceneRole == LinkageSceneRole.TRANSITION_SOURCE ||
                 sceneRole == LinkageSceneRole.TRANSITION_TARGET
+            // LyricReserveState 用 offsetTopAndBottom 移动媒体卡(以及它之后的子视图),
+            // 这是模块自己的位移,不属于原厂几何。测量时不扣掉会把「留出的空带」当成
+            // 通知占位,歌词退回无放置、位移清零、下一帧又放下——每 10ms 循环一次,
+            // 媒体卡就在原位和上移位之间闪(2026-12-02)。
+            var mediaHeaderIndex = -1
+            for (index in 0 until notification.childCount) {
+                if (isMediaHeader(notification.getChildAt(index))) {
+                    mediaHeaderIndex = index
+                    break
+                }
+            }
+            val reserveHeaderShift = LyricReserveState.currentHeaderOffsetPx()
+            val reserveChildShift = LyricReserveState.currentChildOffsetPx()
             val candidates = if (stackPosition == null) emptyList() else buildList {
                 for (index in 0 until notification.childCount) {
                     val child = notification.getChildAt(index)
@@ -3128,12 +3254,18 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
                     val clip = child.clipBounds?.let {
                         LockscreenNotificationClipBounds(it.left, it.top, it.right, it.bottom)
                     }
+                    val reserveShift = when {
+                        mediaHeaderIndex < 0 -> 0
+                        index == mediaHeaderIndex -> reserveHeaderShift
+                        index > mediaHeaderIndex -> reserveChildShift
+                        else -> 0
+                    }
                     lockscreenNotificationCandidateFromLayout(
                         className = className,
                         stackLeft = stackPosition.first - notification.scrollX,
                         stackTop = stackPosition.second - notification.scrollY,
                         childX = child.x,
-                        childY = child.y,
+                        childY = child.y - reserveShift,
                         layoutWidth = child.width,
                         layoutHeight = child.height,
                         actualHeight = invokePublicNoArgInt(child, "getActualHeight"),

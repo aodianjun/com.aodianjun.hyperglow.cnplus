@@ -178,6 +178,11 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal fun LyricAppearanceSection(
     surface: String,
     contentPadding: PaddingValues,
+    /**
+     * 锁屏设置的第二套页面:多行歌词栈。只展示栈实际使用的设置(文字/效果/颜色 +
+     * 多行专属项),单行卡片的材质/进度/歌曲信息组在这一页隐藏。
+     */
+    multiLineStyle: Boolean = false,
     modifier: Modifier = Modifier,
     header: (@Composable () -> Unit)? = null,
     footer: (@Composable () -> Unit)? = null,
@@ -200,7 +205,7 @@ internal fun LyricAppearanceSection(
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(observer) }
     }
     // 状态按曲面重建:两个分段复用同一实现,切分段即换编辑面(文档同源,各自只改本面)。
-    var editorState by remember(surface) {
+    var editorState by remember(surface, multiLineStyle) {
         mutableStateOf(
             CustomizationEditorState(
                 CustomizationRepository.loadDocument(context),
@@ -545,6 +550,8 @@ internal fun LyricAppearanceSection(
             searchItemIndex++
         }
         header?.let { slot -> trackedItem(GlobalSearchAnchor.APPEARANCE_HEADER) { slot() } }
+        // 多行栈的位置由栈自己的锚点决定,锁屏「位置」组对它无效,从多行页整组移除。
+        if (!multiLineStyle) {
         trackedItem(GlobalSearchAnchor.APPEARANCE_PLACEMENT) { SmallTitle(text = stringResource(R.string.section_placement)) }
         trackedItem {
             SettingsCard {
@@ -649,6 +656,7 @@ internal fun LyricAppearanceSection(
                     ) { value -> updateSelected { it.copy(collisionPolicy = value) } }
                 }
             }
+        }
         }
         trackedItem(GlobalSearchAnchor.APPEARANCE_TEXT_LANGUAGE) { SmallTitle(text = stringResource(R.string.section_lyrics_content)) }
         trackedItem {
@@ -949,6 +957,8 @@ internal fun LyricAppearanceSection(
                 }
             }
         }
+        // 歌曲信息/歌曲图片是单行画布的内容;多行栈页不展示,避免出现改了不生效的设置。
+        if (!multiLineStyle) {
         trackedItem(GlobalSearchAnchor.APPEARANCE_SONG_INFO) {
             SmallTitle(text = stringResource(R.string.section_song_info_artwork))
         }
@@ -1155,6 +1165,7 @@ internal fun LyricAppearanceSection(
                     }
                 }
             }
+        }
         }
         trackedItem(GlobalSearchAnchor.APPEARANCE_TEXT_STYLE) {
             SmallTitle(text = stringResource(R.string.section_text_style))
@@ -1595,7 +1606,8 @@ internal fun LyricAppearanceSection(
                 )
             }
         }
-        if (editorState.selectedSurface == SceneCompiler.SURFACE_LOCKSCREEN) {
+        // 单行歌词卡片的材质/进度组只在原版页面出现;多行栈是整块文字层,没有这张卡片。
+        if (editorState.selectedSurface == SceneCompiler.SURFACE_LOCKSCREEN && !multiLineStyle) {
             trackedItem(GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_CARD) { SmallTitle(text = stringResource(R.string.section_lockscreen_card)) }
             trackedItem {
                 SettingsCard {

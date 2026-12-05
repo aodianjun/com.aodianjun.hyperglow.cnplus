@@ -2502,6 +2502,21 @@ internal class MiniPlayerController(
         }
         val config = this.config
         val enabled = config.getBoolean(MiniPlayerConfig.ENABLED)
+        // 模块的「胶囊」总开关关掉时,HMC 运行时必须整体退场:enableForModule 打开的是 HMC
+        // 自己的配置,不代表用户开关。否则设置里关了胶囊,锁屏和状态栏仍会画媒体胶囊/通知岛,
+        // 而且 OEM 媒体卡还被压着不让出来(2026-12-02)。
+        if (!MiniPlayerRuntime.isModuleWanted()) {
+            morph?.cancel()
+            player?.visibility = View.GONE
+            hideSmallIsland()
+            shortcutDiscs.discsWanted = false
+            shortcutDiscs.rowWanted = false
+            runCatching { shortcutDiscs.updateDiscs() }
+            updateNativeSuppression(false)
+            LockIslands.setActive(false)
+            NumState.setFolding(false)
+            return
+        }
         // A card opened or folded changes the room the lyrics have; the lyric frames may be
         // stopped (paused), so the block's layout is told directly ("收起后歌词还在上面").
         val nativeCardShown = HmcMain.miniPlayerMediaHeader()?.let {

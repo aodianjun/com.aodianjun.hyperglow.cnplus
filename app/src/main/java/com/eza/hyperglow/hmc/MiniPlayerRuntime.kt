@@ -99,6 +99,13 @@ object MiniPlayerRuntime {
      */
     private fun routePillTouch(chain: io.github.libxposed.api.XposedInterface.Chain): Any? {
         val event = chain.args.firstOrNull() as? MotionEvent ?: return chain.proceed()
+        // 胶囊总开关关闭:不接管任何触摸,连进行中的手势也立即放掉。
+        if (!isModuleWanted()) {
+            routedCard = false
+            cardWatching = false
+            routedGesture = false
+            return chain.proceed()
+        }
         val action = event.actionMasked
         val source = chain.thisObject as? View
         if (action == MotionEvent.ACTION_DOWN) {
@@ -256,6 +263,22 @@ object MiniPlayerRuntime {
      * carries the host context ([attach]).
      */
     @Volatile private var moduleMini = false
+
+    /**
+     * 锁屏「胶囊」总开关(模块 profile.musicIsland)。[enableForModule] 打开的是 HMC 自己的
+     * 配置,不能代表用户开关;这里才是用户在设置里关掉胶囊后的总闸:
+     * false 时媒体胶囊、通知岛、OEM 媒体卡压制全部退场。
+     */
+    @Volatile private var moduleWanted = true
+
+    @JvmStatic fun setModuleWanted(wanted: Boolean) {
+        if (moduleWanted == wanted) return
+        moduleWanted = wanted
+        HmcXp.log("MCMini: module capsule switch=$wanted")
+        refresh()
+    }
+
+    @JvmStatic fun isModuleWanted(): Boolean = moduleWanted
 
     @JvmStatic fun enableForModule(context: Context?) {
         moduleMini = true
@@ -518,7 +541,10 @@ object MiniPlayerRuntime {
                     val action = event?.actionMasked
                     val listOpen = stack != null &&
                         com.eza.hyperglow.root.lockscreen.StackFold.stateOf(stack) == "LIST"
-                    if (!listOpen && HmcMain.keyguardLocked() && !HmcMain.panelExpanded() &&
+                    // 胶囊总开关关闭时,空区上滑必须交还给系统通知栈(否则锁屏通知列表
+                    // 拉不出来,2026-12-02)。
+                    if (MiniPlayerRuntime.isModuleWanted() &&
+                        !listOpen && HmcMain.keyguardLocked() && !HmcMain.panelExpanded() &&
                         !MiniPlayerScene.keyguardGoingAway
                     ) {
                         // A touch starting on a visible notification/focus card is the card's
@@ -649,6 +675,18 @@ object MiniPlayerRuntime {
         return android.graphics.Rect(
             location[0], location[1], location[0] + view.width, location[1] + view.height
         )
+    }
+
+    /**
+     * HMC 正在用胶囊/大卡接管媒体面,OEM 媒体卡已被压成 INVISIBLE。它偶尔会因
+     * keyguard 的淡入动画瞬间变回可见,歌词让位若把这种一帧可见当成真卡,就会把
+     * 卡片/通知行推上去再复位(闪烁,2026-12-02)。此状态为 true 时媒体卡不参与布局。
+     */
+    @JvmStatic fun nativeMediaSuppressed(): Boolean {
+        val controller = synchronized(controllers) {
+            controllers.values.firstOrNull()?.controller
+        } ?: return false
+        return controller.nativeSuppressionRequested
     }
 
     /** `op fod`: a sensor rect to lay the row out against instead of the phone's; empty = none. */

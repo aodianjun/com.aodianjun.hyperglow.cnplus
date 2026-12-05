@@ -63,6 +63,11 @@ internal object LyricReserveState {
             this.childOffsetPx != childOffsetPx ||
             this.stackRef?.get() !== stack ||
             this.headerRef?.get() !== header
+        // 新栈还没有被 apply 过,旧栈的 applied 位移不能带过去测量。
+        if (this.stackRef?.get() !== stack) {
+            appliedHeaderOffsetPx = 0
+            appliedChildOffsetPx = 0
+        }
         this.headerOffsetPx = headerOffsetPx
         this.childOffsetPx = childOffsetPx
         this.stackRef = WeakReference(stack)
@@ -76,10 +81,21 @@ internal object LyricReserveState {
         val changed = headerOffsetPx != 0 || childOffsetPx != 0
         headerOffsetPx = 0
         childOffsetPx = 0
-        appliedHeaderOffsetPx = 0
-        stackRef = null
-        headerRef = null
+        // applied* 不在这里清零:requestLayout 之后、下一轮 onLayout 之前,视图上仍带着
+        // 上次的位移。提前清零会让几何测量把「移位后的位置」当原厂位置,媒体卡被误判为
+        // 已让出空间,布局在两种状态间每帧来回,卡就闪。onLayout 会真实复位并由
+        // LayoutHooker 把 applied* 写成 0;只有栈已脱离时才直接清。
         if (changed && stack != null) stack.requestLayout()
+        else if (stack == null) {
+            appliedHeaderOffsetPx = 0
+            appliedChildOffsetPx = 0
+        }
+        // 栈还在时保留弱引用:clear() 可能在下一轮 onLayout 前被反复调用,提前丢掉引用
+        // 会让后续 clear() 误判为「栈已脱离」而清零 applied,振荡就又回来了。
+        if (stack == null) {
+            stackRef = null
+            headerRef = null
+        }
     }
 
     private fun install(stackClass: Class<*>) {
@@ -126,16 +142,24 @@ internal object LyricReserveState {
     @Volatile
     private var appliedHeaderOffsetPx = 0
 
+    /** 已落在媒体卡之后子视图上的位移;通知几何测量同样要扣掉。 */
+    @Volatile
+    private var appliedChildOffsetPx = 0
+
     fun currentHeaderOffsetPx(): Int = appliedHeaderOffsetPx
+
+    fun currentChildOffsetPx(): Int = appliedChildOffsetPx
 
     private object LayoutHooker : Hooker {
         override fun intercept(chain: Chain): Any? {
             appliedHeaderOffsetPx = 0
+            appliedChildOffsetPx = 0
             val result = chain.proceed()
             val stack = chain.thisObject as? ViewGroup
             if (stack != null) {
                 val applied = apply(stack)
                 appliedHeaderOffsetPx = if (applied) headerOffsetPx else 0
+                appliedChildOffsetPx = if (applied) childOffsetPx else 0
             }
             return result
         }
