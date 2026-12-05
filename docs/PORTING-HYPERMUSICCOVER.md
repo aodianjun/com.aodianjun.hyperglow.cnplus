@@ -397,8 +397,9 @@ State (2026-12-05): the runtime itself is ported (`app/src/main/java/com/eza/hyp
 `MiniPlayer*`, `LockIslands`, `NumState`, the motions, `IslandMaterial`, `ShortcutDiscs`) and
 the first-cut capsule that preceded it is removed; see §4. Still not ported: the cover scene
 (`cover/`, `card/` - `HmcMain.coverSceneActive()` is false) and HMC's settings screen. The
-runtime runs on HMC's default config plus `ENABLED` and `MEDIA_COLLAPSED_DEFAULT`
-(`MiniPlayerRuntime.enableForModule`).
+runtime runs on HMC's default config with the module's defaults written over it
+(`MiniPlayerConfig.withModuleDefaults`): `ENABLED`, `MEDIA_COLLAPSED_DEFAULT`, and
+`NORMALS_IN_STACK=false` (ordinary notifications in the island, §4.4).
 
 Upstream: `island/` 21,308 lines + `card/` 2,196 lines.
 
@@ -578,16 +579,27 @@ run on a device.
 | `1c9e8085` | real scene gates; `IslandScenePolicy` and its tests |
 | `805fab53` | `fullAodOn()` reads `full_screen_aod_on` / `full_screen_aod_support` |
 | `5cce1425` | the lyric surface stops writing the stack; `StackFold` -> `OemStackState` |
+| `03b69459` | the lyric block stops avoiding the stack while the island stands for its rows |
+| `a443aa2b` | ordinary notifications go into the island (`NORMALS_IN_STACK=false`) |
 
 Each is a separate commit so a device regression can be bisected with `git revert`.
 
-### 4.4 Open decision: ordinary notifications
+### 4.4 Ordinary notifications: into the island (decided 2026-12-05)
 
-`NORMALS_IN_STACK` is left at HMC's default (`true`): ordinary notifications stay in the OEM
-stack as the system shows them, and the capsule row is the media pill plus the focus islands.
-Setting it to `false` in `MiniPlayerRuntime.enableForModule` moves them into the runtime's own
-island, which is also when the runtime itself folds the stack. That mode has not run on a device
-in this port; verify it on its own before making it the default.
+`NORMALS_IN_STACK` is held at `false` by the module's defaults (`a443aa2b`). The capsule row
+shows one island for the ordinary notifications, and the runtime deals with the keyguard stack
+itself, one of two ways:
+
+- `NotificationContainerViewModel.enterNumState` / `exitNumState` resolve on the build: `NumState`
+  folds the stack natively while the island stands for the rows, and hides the count line.
+- they do not: `NumState.available` stays false and the runtime's notification filter keeps the
+  rows out of the keyguard stack instead (HMC's older way).
+
+Either way the lyric block must not take the stack's rect for the rows, so `03b69459` makes it
+ask `LockIslands.standsForStack()`; the list out keeps the stack an obstacle.
+
+This mode has not run on a device in this port. To compare against "rows stay in the stack" on a
+device, revert `a443aa2b` alone.
 
 ### 4.5 Not done / known
 
@@ -604,8 +616,9 @@ in this port; verify it on its own before making it the default.
 1. Capsule switch on, music playing: the pill replaces the OEM card, and the card does not
    flash back on wake.
 2. Capsule switch off: the OEM card and the row are back, and nothing of the island remains.
-3. Ordinary notifications on the lock screen are shown by the system as before (rows or the
-   count line, as the lock-screen setting says), not folded away with their count hidden.
+3. Ordinary notifications: one island for them in the row, no rows and no count line left in the
+   stack; tapping or pulling it brings the list out, and putting it away folds the stack again.
+   The lyric block does not move while the rows fold and unfold.
 4. A focus notification (timer, navigation): its island is in the row, and the lyric block does
    not cover its card.
 5. PIN pad up: the pill and the islands take no taps; they are back after the pad is dismissed.
@@ -615,5 +628,7 @@ in this port; verify it on its own before making it the default.
 8. Doze / AOD wake: no capsule flash. With the full-screen AOD on, the row is now kept through
    the doze (`805fab53`); revert that commit if that is not wanted.
 9. Unlock: the pill leaves with the lock screen, and the OEM card is restored for the next lock.
-10. `adb logcat | grep -E "LockscreenSurface|OemStackState|HmcIsland"`: the `default ->` and
-    `num state hide` lines are gone, because the code that wrote them is.
+10. `adb logcat | grep -E "LockscreenSurface|OemStackState|HmcIsland|MCNum"`: the `default ->`
+    and `num state hide` lines are gone, because the code that wrote them is. Which of the two
+    ways of §4.4 the build took: no `MCNum: no container model` / `MCNum: num state unhookable`
+    line means the native fold; either line means the notification filter keeps the rows out.

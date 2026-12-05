@@ -32,7 +32,9 @@ internal object HmcIslandEntry {
             HookLogger.w(TAG, "MiniPlayerRuntime installed")
         }.onFailure { HookLogger.w(TAG, "MiniPlayerRuntime install failed", it) }
         // HMC's switch is off until its settings app turns it on; this port has no settings
-        // screen, so the island backend turns its own mini player on (capsule resting, card up).
+        // screen, so the island backend holds the config to the module's defaults itself:
+        // the capsule on and resting as the pill, the ordinary notifications in the island
+        // (MiniPlayerConfig.withModuleDefaults).
         // The package callback runs before SystemUI's Application exists, so a null context is
         // expected here: the switch then lands on the first shortcut row (MiniPlayerRuntime).
         runCatching { MiniPlayerRuntime.enableForModule(appContext) }
