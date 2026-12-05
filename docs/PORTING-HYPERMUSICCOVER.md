@@ -102,7 +102,11 @@ the producer stays `DISCONNECTED`, and the arbiter falls back to the other sourc
 
 ### 1.6 Mini player capsule and media card title tap (first cut)
 
-- `app/src/main/java/com/eza/hyperglow/root/lockscreen/HmcMiniPlayerView.kt`
+> §1.6–1.7 and §1.11–1.12 describe the first-cut capsule. It was removed on 2026-12-05
+> (`65468286`): the HyperMusicCover runtime in `hmc/` owns the capsules. Kept as history; the
+> current state is §4. `MediaCardTapHook` is still in use.
+
+- `app/src/main/java/com/eza/hyperglow/root/lockscreen/HmcMiniPlayerView.kt` (removed)
   - a 221x54dp capsule between the torch and camera shortcuts (the row HyperMusicCover's
     mini player uses), drawn with the current artwork (`LyricSnapshot.artworkJpeg`), title,
     artist and a play/pause icon;
@@ -389,9 +393,12 @@ Estimated remaining: 1–2 weeks for room math + glass with a device.
 
 ### 2.2 Media card / mini player / music island
 
-Implemented first cut (this branch): title tap on `mi_media_controls/header_title` and a
-280x56dp capsule with artwork/title/artist/playing indicator. No notification grouping,
-swipe gestures, stack/squeeze or AOD island states yet.
+State (2026-12-05): the runtime itself is ported (`app/src/main/java/com/eza/hyperglow/hmc/`:
+`MiniPlayer*`, `LockIslands`, `NumState`, the motions, `IslandMaterial`, `ShortcutDiscs`) and
+the first-cut capsule that preceded it is removed; see §4. Still not ported: the cover scene
+(`cover/`, `card/` - `HmcMain.coverSceneActive()` is false) and HMC's settings screen. The
+runtime runs on HMC's default config plus `ENABLED` and `MEDIA_COLLAPSED_DEFAULT`
+(`MiniPlayerRuntime.enableForModule`).
 
 Upstream: `island/` 21,308 lines + `card/` 2,196 lines.
 
@@ -524,3 +531,89 @@ For 1.8:
 
 
 
+
+---
+
+## 4. Capsule reorganisation (2026-12-05)
+
+Branch `feat/port-hmc`. Everything below is verified by compile and unit tests only
+(`:app:compileDebugKotlin`, `:app:testDebugUnitTest`: 1966 tests). Nothing in this section has
+run on a device.
+
+### 4.1 What was wrong
+
+1. **Two capsule backends.** The first cut (§1.6, §1.7, §1.11, §1.12: `HmcMiniPlayerView`,
+   `HmcNotificationCapsuleView`, `MediaIslandController`, `IslandRowModel`) stayed in the tree
+   after the HyperMusicCover runtime took over. With `HMC_ISLAND_BACKEND = true` none of it was
+   created, so its placement pass never ran - but the lyric layout still read flags that only
+   that pass wrote ("notifications in island", notes expanded, island collapsed), all constant.
+   The `if (!HMC_ISLAND_BACKEND) {` wrapper also did not close what its indentation said: it
+   swallowed the notification capsules and the controller, which is why nothing crashed.
+2. **Two writers on one stack.** The lyric surface (its own `StackFold`, count-line hiding and a
+   copy of `DateStatus.dropZen`) and the HMC runtime (`LockIslands` + `NumState`) both folded the
+   keyguard's notification stack and hooked `switchStackStatus`, by different ideas of
+   "available". The runtime only folds in its island mode (`NORMALS_IN_STACK=false`); the port
+   runs the default mode, so the lyric side folded the rows and hid their count with nothing
+   standing for them.
+3. **Hardcoded scene gates.** `HmcMain.bouncerShown()=false`, `miniPlayerCanShow()=true`,
+   `miniPlayerMorphAllowed()=true`, `miniPlayerControlCenterUp()=false`, `fullAodOn()=false`.
+
+### 4.2 Invariants now
+
+- One capsule owner: `hmc/` (`MiniPlayerRuntime`, `LockIslands`). The lyric controller builds no
+  capsule and never writes the notification stack, its count line or the DND mark.
+- The lyric surface reads the capsule row only through `MiniPlayerRuntime.activePillBounds()`,
+  `nativeMediaSuppressed()`, `LockIslands.hasFocusCard()` and the read-only `OemStackState`.
+- One visibility gate for the OEM media card: `MiuiMediaHeaderView.setVisibility` and
+  `setSuperVisibility` both go through `HeaderVisibilityHooker` in `MiniPlayerRuntime`.
+- The row's scene gates are HMC's rules as a pure function (`IslandScenePolicy`, truth-table
+  tested); `HmcMain` only reads the scene.
+
+### 4.3 Commits
+
+| commit | what |
+| --- | --- |
+| `65325fc0` | one media-card visibility gate; `MediaCardHideHook` and `IslandTouchRouter` removed |
+| `65468286` | first-cut backend removed (controller 4113 -> 3036 lines, about 3000 lines gone) |
+| `1c9e8085` | real scene gates; `IslandScenePolicy` and its tests |
+| `805fab53` | `fullAodOn()` reads `full_screen_aod_on` / `full_screen_aod_support` |
+| `5cce1425` | the lyric surface stops writing the stack; `StackFold` -> `OemStackState` |
+
+Each is a separate commit so a device regression can be bisected with `git revert`.
+
+### 4.4 Open decision: ordinary notifications
+
+`NORMALS_IN_STACK` is left at HMC's default (`true`): ordinary notifications stay in the OEM
+stack as the system shows them, and the capsule row is the media pill plus the focus islands.
+Setting it to `false` in `MiniPlayerRuntime.enableForModule` moves them into the runtime's own
+island, which is also when the runtime itself folds the stack. That mode has not run on a device
+in this port; verify it on its own before making it the default.
+
+### 4.5 Not done / known
+
+- `layoutCanvas` still decides the lyric placement from inline booleans (`hmcCapsuleUp`,
+  `hmcOwnsMedia`, `hmcReachBottom`, ...). They read the runtime, but the decisions are not
+  unit-tested. Extract a `CapsuleSnapshot` only with a device to compare against.
+- `HmcMain.keyguardLocked()` is a binder call, and `islandMorphStillEligible` now asks it (and
+  `isInteractive`) once per frame while a morph runs. HMC caches both for 150 ms.
+- Posted work is not crash-contained. Hooks run `PROTECTIVE`, but an exception thrown from a
+  posted runnable or a view listener of the module still reaches SystemUI's main thread.
+
+### 4.6 Device checklist for this change
+
+1. Capsule switch on, music playing: the pill replaces the OEM card, and the card does not
+   flash back on wake.
+2. Capsule switch off: the OEM card and the row are back, and nothing of the island remains.
+3. Ordinary notifications on the lock screen are shown by the system as before (rows or the
+   count line, as the lock-screen setting says), not folded away with their count hidden.
+4. A focus notification (timer, navigation): its island is in the row, and the lyric block does
+   not cover its card.
+5. PIN pad up: the pill and the islands take no taps; they are back after the pad is dismissed.
+6. Notification centre pulled down over the lock screen: no capsule over it, back on close.
+7. Start a pill <-> card drag, then turn the screen off: the morph ends and nothing is left
+   pinned.
+8. Doze / AOD wake: no capsule flash. With the full-screen AOD on, the row is now kept through
+   the doze (`805fab53`); revert that commit if that is not wanted.
+9. Unlock: the pill leaves with the lock screen, and the OEM card is restored for the next lock.
+10. `adb logcat | grep -E "LockscreenSurface|OemStackState|HmcIsland"`: the `default ->` and
+    `num state hide` lines are gone, because the code that wrote them is.
