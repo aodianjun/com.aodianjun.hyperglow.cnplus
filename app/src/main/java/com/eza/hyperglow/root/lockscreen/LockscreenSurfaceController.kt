@@ -1175,9 +1175,14 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         val measuredClockBottom = resolveClockBottom(controller, host)
         val profile = currentLockscreenProfile()
         val resolvedNotificationBounds = resolveNotificationBounds(controller, host)
-        // Whether the HyperMusicCover row stands for the notifications is not read here yet:
-        // until it is, the stack's laid-out bounds stay an obstacle exactly as the OEM rows were.
-        val notificationBounds = resolvedNotificationBounds
+        val notesStack = readField(controller, "notificationStackScrollLayout") as? ViewGroup
+        val notesListOpen = OemStackState.current(notesStack) == "LIST"
+        // The stack is not an obstacle while the HyperMusicCover row stands for its rows (the
+        // island mode for ordinary notifications): folded natively or kept out of the stack,
+        // they are not on the lock screen, and the rect the stack keeps would fail closed onto
+        // the whole screen ("歌词还在避让通知卡片位置", 2026-11-27). The list out is the rows again.
+        val notificationsInIsland = LockIslands.standsForStack() && !notesListOpen
+        val notificationBounds = if (notificationsInIsland) null else resolvedNotificationBounds
         lastNotificationBottomPx = notificationBounds?.bottom ?: 0
         if (profile.collisionPolicy == "hide_scene" && notificationBounds != null) {
             layoutDiagnostic = "notification-hide-scene bounds=$notificationBounds"
@@ -1272,8 +1277,6 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         // The notification card/list is a real block when it is out (LIST), not just the small
         // capsule: the lyrics must clear it then. Closed, the capsule/pill are small overlays
         // and the lyrics reach the bottom.
-        val notesStack = readField(controller, "notificationStackScrollLayout") as? ViewGroup
-        val notesListOpen = OemStackState.current(notesStack) == "LIST"
         // A focus notification card (class schedule with timer/buttons, delivery) lands as a
         // full card; the ordinary focus capsule (wireless debugging) does not push the lyrics.
         // MIUI draws the card in its own overlay, outside the stack's bounds, so its own top
@@ -1291,7 +1294,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
             // 原版歌词 + 胶囊:媒体卡被胶囊替换时歌词要像旧版一样沉底;
             // 多行歌词继续避让通知列表/焦点卡。
             (profile.multiLineLyrics != true || (!notesListOpen && !focusCardPresent))
-        val notificationObstacle = resolvedNotificationBounds?.top
+        val notificationObstacle = if (notificationsInIsland) null else resolvedNotificationBounds?.top
         val obstacleTop = if (hmcReachBottom) {
             null
         } else {

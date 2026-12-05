@@ -372,6 +372,16 @@ internal object LockIslands {
     fun foldsToCount(): Boolean = nativeStack && (active || spreading) && stackMembers.isNotEmpty()
 
     /**
+     * The row is showing, as its island, the stack's ordinary rows, and they are not on the lock
+     * screen as rows: folded natively under the count (NumState), or kept out of the stack. What
+     * measures the lock screen - the lyric block - must not take the stack's laid-out rect for
+     * them. False with the rows out again (the list, the tapped-open stack) and in the mode that
+     * leaves ordinary rows in the stack.
+     */
+    fun standsForStack(): Boolean =
+        !normalsInStack && active && !stackOut && stackMembers.isNotEmpty()
+
+    /**
      * The whole row is out as the lock screen's own cards while the stack is its list (the
      * controller's Spread, ColorOS's list state): every focus notification's row in the stack
      * with the ordinary ones, the islands' views morphing into them and back. The row still
