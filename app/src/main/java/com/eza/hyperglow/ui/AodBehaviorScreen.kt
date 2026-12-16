@@ -1,5 +1,11 @@
 package com.eza.hyperglow.ui
 
+import android.content.ContentResolver
+import android.content.Context
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -46,6 +52,50 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 自定义保活时长输入的分钟上限（与 [MAX_KEEP_AWAKE_DURATION_MS] 对齐）。 */
 private const val CUSTOM_DURATION_MAX_MINUTES = 1440
 
+/**
+ * 小米「全屏息屏」开关（Settings.Secure）。开启后系统走全屏息屏路径，完全跳过标准 AOD 的
+ * `setDozeScreenBrightness`，本应用的亮度增强/自定义覆写不会被调用（上游 0.4.6 同口径）。
+ */
+private const val FULL_SCREEN_AOD_SETTING = "full_screen_aod_on"
+
+internal fun readFullScreenAodActive(resolver: ContentResolver): Boolean = runCatching {
+    Settings.Secure.getInt(resolver, FULL_SCREEN_AOD_SETTING, 0) == 1
+}.getOrDefault(false)
+
+/** 亮度控件是否因全屏息屏接管而失效：此时必须禁用控件并说明原因，避免"改了没反应"。 */
+internal fun isAodBrightnessBlockedByFullAod(
+    aodSupported: Boolean,
+    fullScreenAodActive: Boolean
+): Boolean = aodSupported && fullScreenAodActive
+
+@Composable
+private fun rememberFullScreenAodActive(context: Context): Boolean {
+    var active by remember(context) { mutableStateOf(readFullScreenAodActive(context.contentResolver)) }
+    DisposableEffect(context) {
+        val resolver = context.contentResolver
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                active = readFullScreenAodActive(resolver)
+            }
+        }
+        val registered = runCatching {
+            resolver.registerContentObserver(
+                Settings.Secure.getUriFor(FULL_SCREEN_AOD_SETTING),
+                false,
+                observer
+            )
+            true
+        }.getOrDefault(false)
+        active = readFullScreenAodActive(resolver)
+        onDispose {
+            if (registered) {
+                runCatching { resolver.unregisterContentObserver(observer) }
+            }
+        }
+    }
+    return active
+}
+
 @Composable
 internal fun AodBehaviorScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -67,6 +117,10 @@ internal fun AodBehaviorScreen(onBack: () -> Unit) {
     )
     val aodSupported = effectiveReport.has(XiaomiCapability.AOD_SURFACE)
     val positionFollowingSupported = effectiveReport.has(XiaomiCapability.AOD_POSITION_UPDATES)
+    // 全屏息屏接管亮度时，标准 AOD 的 setDozeScreenBrightness 不会被调用：亮度控件禁用并说明原因。
+    val fullScreenAodActive = rememberFullScreenAodActive(context)
+    val aodBrightnessBlockedByFullAod =
+        isAodBrightnessBlockedByFullAod(aodSupported, fullScreenAodActive)
 
     var keepAwake by remember { mutableStateOf(initialConfig.keepAwake) }
     var keepAwakeUnsynced by remember { mutableStateOf(initialConfig.keepAwakeUnsynced) }
@@ -264,10 +318,16 @@ internal fun AodBehaviorScreen(onBack: () -> Unit) {
                             }
                         },
                         stringResource(R.string.setting_aod_brightness_boost),
-                        summary = stringResource(R.string.summary_aod_brightness_boost),
-                        enabled = aodSupported
+                        summary = stringResource(
+                            if (aodBrightnessBlockedByFullAod) {
+                                R.string.summary_aod_brightness_blocked_full_aod
+                            } else {
+                                R.string.summary_aod_brightness_boost
+                            }
+                        ),
+                        enabled = aodSupported && !aodBrightnessBlockedByFullAod
                     )
-                    if (aodBrightnessBoost) {
+                    if (aodBrightnessBoost && !aodBrightnessBlockedByFullAod) {
                         SwitchPreference(
                             aodBrightnessOverride,
                             { enabled ->
