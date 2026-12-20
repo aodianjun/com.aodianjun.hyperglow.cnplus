@@ -281,6 +281,7 @@
     <string name="setting_movement_interval">移動間隔</string>
     <string name="setting_aod_brightness_boost">息屏亮度增強</string>
     <string name="summary_aod_brightness_boost">歌詞顯示時把過低的息屏亮度提升至可讀級別。關閉後保持系統原本的超低息屏亮度（歌詞可能難以看清）。</string>
+    <string name="summary_aod_brightness_blocked_full_aod">全螢幕息屏由系統自行控制亮度，開啟期間此設定不生效。</string>
     <string name="setting_aod_refresh_rate_cap">渲染刷新率上限</string>
     <string name="refresh_rate_cap_follow">跟隨預設 (60 fps)</string>
     <string name="refresh_rate_cap_hz">%1$d Hz</string>
