@@ -76,10 +76,8 @@ android {
         applicationId = "com.aodianjun.hyperglow.cnplus"
         minSdk = 33
         targetSdk = 37
-        // Local CN+ test line: upstream's 0.4.1 (301) is older than the 0.4.4 builds
-        // handed out here, so keep the line and move the code on.
-        versionCode = 305
-        versionName = "0.4.4"
+        versionCode = 302
+        versionName = "0.4.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField(
             "String",
