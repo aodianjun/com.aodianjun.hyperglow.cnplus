@@ -32,8 +32,8 @@ HyperOS 3 / 4 的锁屏与息屏（AOD）歌词动画，支持国内音乐软件
 </p>
 
 
-Requires root, LSPosed and a lyrics source ([Spicy EX](https://github.com/amarinne/spicy-ex), [Lyricon](https://github.com/tomakino/lyricon), [SuperLyric](https://github.com/HChenX/SuperLyric) or [LyricInfo](https://github.com/limczhh/LyricInfo)).
-需要 root、LSPosed 以及一个歌词源（[Spicy EX](https://github.com/amarinne/spicy-ex)、[Lyricon](https://github.com/tomakino/lyricon)、[SuperLyric](https://github.com/HChenX/SuperLyric) 或 [LyricInfo](https://github.com/limczhh/LyricInfo)）。
+Requires root and LSPosed, plus a lyrics source (the built-in HMC online lookup with notification access, or [Spicy EX](https://github.com/amarinne/spicy-ex), [Lyricon](https://github.com/tomakino/lyricon), [SuperLyric](https://github.com/HChenX/SuperLyric) or [LyricInfo](https://github.com/limczhh/LyricInfo)).
+需要 root 与 LSPosed，并准备一个歌词源（内置 HMC 在线取词并授予通知使用权，或 [Spicy EX](https://github.com/amarinne/spicy-ex)、[Lyricon](https://github.com/tomakino/lyricon)、[SuperLyric](https://github.com/HChenX/SuperLyric)、[LyricInfo](https://github.com/limczhh/LyricInfo)）。
 
 </div>
 
@@ -48,6 +48,7 @@ Requires root, LSPosed and a lyrics source ([Spicy EX](https://github.com/amarin
   - **Lyricon** (popular Chinese music apps — QQ Music, NetEase Cloud Music, Kugou, etc.).
   - **SuperLyric** (active-line push via Binder, works with many music apps).
   - **LyricInfo** (injects elrc/lrc lyrics into the media session metadata of supported apps).
+  - **Built-in HMC source** (HyperMusicCover's online lookup chain — NetEase, QQ Music, Kuwo, KuGou, LRCLIB, AMLL/TTML Hub and local files; requires notification access).
 - Line-, word- and syllable-synchronized karaoke, including the **BetterLyrics** word animation
   preset (long syllables light up and scale up with a glow, unplayed syllables sink and rise as
   they are sung) and per-word karaoke for the auxiliary line.
@@ -57,11 +58,18 @@ Requires root, LSPosed and a lyrics source ([Spicy EX](https://github.com/amarin
 - Pure music recognition: instrumental tracks — including songs whose source reports zero
   lines — show a placeholder at the lyric position. The text is configurable, and the lock
   screen and AOD switch independently.
-- Duet lyrics: when a second singing line overlaps the main one, both are drawn side by side, each
-  with its own word-by-word sweep — with optional (男)/(女)/(合) side detection and section-marker
-  stripping.
-- Auxiliary text: an optional second lyric line rendered as auxiliary text (a four-row layout),
-  toggled independently for the lock screen and AOD.
+- Duet & harmony lyrics: when a second singing line overlaps the main one, both are drawn side by
+  side, each with its own word-by-word sweep — with optional (男)/(女)/(合) side detection and
+  section-marker stripping. Harmony/backing vocals use an independent auxiliary lane, so real
+  duet, harmony, translation and transliteration can coexist; parenthetical harmony embedded in a
+  main line is extracted to the auxiliary lane, while same-text echoes and duplicate lines are
+  filtered out.
+- Auxiliary text: select transliteration, translation and harmony independently for the lock
+  screen and AOD; an optional second lyric line can render as auxiliary text (four-row layout)
+  with per-line word-by-word effects.
+- Main-lyric adaptive size: scale the main lyric by character count and measured width to fit the
+  configured lyric line count (or a single line in Clip mode), with an adjustable 50%–200% size
+  range and orphan-line avoidance so a wrapped line never ends with just one character.
 - Song info and artwork: choose and order title/artist/album, set a per-slot separator, and show
   the current track's album art (square, or circular with rotation).
 - Per-document lyric time offset (±5 s in 50 ms steps), applied to line selection and the
@@ -100,7 +108,15 @@ Requires root, LSPosed and a lyrics source ([Spicy EX](https://github.com/amarin
   content in landscape.
 - Landscape full-screen lyrics, centred on the display with a configurable safe-area inset.
 - Lock-screen layout: position the lyrics above or below the media card, and optionally pin
-  them below the media card so incoming notifications move down instead.
+  them below the media card so incoming notifications move down instead; choose between the
+  original single-line-focus card and the multi-line lyric stack.
+- Lock-screen multi-line stack (HMC): 0–5 sung lines above and unsung lines below, active-line
+  vertical position (10%–90%), line spacing, overall/active/inactive text scale, text shadow,
+  distance-based blur with configurable start line and strength, background blur (API 37) and
+  automatic background dimming.
+- Lock-screen enhancements (HyperMusicCover): clock collapse while lyrics are visible, unified
+  music/notification capsule, island drag gestures, media-card title tap, hide fingerprint
+  pattern, block lock-screen customization and raise-to-AOD.
 - Lockscreen lyric-card materials: Gaussian blur, highlight glass, liquid glass and soft glass,
   with an optional HDR-style highlight; card colour and opacity stay configurable.
 - Full HyperIsland-style material tuning for the lyric card: blur, edge width, refraction,
@@ -113,8 +129,12 @@ Requires root, LSPosed and a lyrics source ([Spicy EX](https://github.com/amarin
   soft glass materials plus an HDR-highlight option, full per-material tuning (blur strength,
   edge/refraction/highlight/shadow/light direction/dispersion, soft-glass lighting/refraction/
   background, blend colour and opacity), text colour and font, transparency for the AOD lyric
-  palette. The lyric appearance editor uses a collapsible Miuix navigation rail, button-style
-  toggles, split content groups and a material fine-tuning subpage.
+  palette. The lyric appearance editor uses a collapsible Miuix navigation rail whose section
+  groups follow the current page (AOD single page, lock-screen original card page and lock-screen
+  multi-line page), button-style toggles, split content groups and a material fine-tuning subpage.
+- Global settings search: search across status, settings, app appearance and about entries with
+  grouped results and row-level scroll-to targets, including multi-line lyrics, adaptive lyric
+  size, lockscreen enhancements and per-page lyric-style switching.
 - AOD brightness boost, a render frame-rate cap, content-aware frame pacing (static content
   pulses, line sweeps at ~24 fps, continuous word effects), a 30 fps tier, and a power-saving
   frame-drop toggle for hot or low-battery states.
@@ -162,6 +182,7 @@ renders the real lyrics preview plus a per-key change list before applying.
 - Rooted HyperOS 3 or 4.
 - [LSPosed](https://github.com/LSPosed/LSPosed).
 - At least one lyrics source:
+  - Built-in HMC online lookup (enable HyperGlow's notification access; no external provider module needed).
   - Spotify with Spicy EX Lite or Full (**Publish lyrics to HyperGlow** enabled).
   - A Chinese music app with [Lyricon](https://github.com/tomakino/lyricon) active in SystemUI.
   - [SuperLyric](https://github.com/HChenX/SuperLyric) active in the system service.
@@ -190,6 +211,7 @@ APK from [Releases](https://github.com/aodianjun/com.aodianjun.hyperglow.cnplus/
 
 1. Enable HyperGlow in LSPosed.
 2. Enable your lyrics source:
+   - **Built-in HMC source**: grant HyperGlow notification access; choose HMC as the lyric source in HyperGlow.
    - **Spotify**: enable Spicy EX for Spotify in LSPosed, then enable **Publish lyrics to HyperGlow** in Spicy EX.
    - **Chinese music apps**: enable [Lyricon](https://github.com/tomakino/lyricon) for SystemUI in LSPosed.
    - **SuperLyric**: enable [SuperLyric](https://github.com/HChenX/SuperLyric) in LSPosed.
@@ -246,6 +268,9 @@ before opening a pull request:
 
 - [amarinne/hyperglow](https://github.com/amarinne/hyperglow) — the upstream project this
   repackaged CN+ fork is based on.
+- [zyl6932/HyperMusicCover](https://github.com/zyl6932/HyperMusicCover) — the lock-screen island
+  runtime, multi-line lyric stack, lyrics lookup/parsing chain and related lock-screen
+  enhancements ported into the HMC package (AGPL-3.0; see [NOTICE](NOTICE)).
 - [limczhh/HyperLyric](https://github.com/limczhh/HyperLyric) — the referenced project HyperGlow
   adapts code from, which this fork inherits.
 - [1812z/HyperIsland](https://github.com/1812z/HyperIsland) — the configuration-preset data model
@@ -295,11 +320,13 @@ before opening a pull request:
   - **Lyricon**（热门国内音乐软件 —— QQ音乐、网易云音乐、酷狗音乐等）。
   - **SuperLyric**（通过 Binder 实时推送当前歌词行，支持众多音乐软件）。
   - **LyricInfo**（向受支持应用的媒体会话元数据注入 elrc/lrc 歌词）。
+  - **内置 HMC 在线取词**（HyperMusicCover 的在线歌词链路 —— 网易云、QQ 音乐、酷我、酷狗、LRCLIB、AMLL/TTML Hub 与本地歌词文件；需要通知使用权）。
 - 支持逐行、逐词、逐音节同步的卡拉OK，含 **BetterLyrics** 逐字动画档（长音节整块亮起并放大、带辉光；未唱字下沉、唱到后上浮）与辅助行的逐字效果。
 - 首选歌词源与自动换源：可指定由哪个源供词；该源播放位置连续 10 秒不动，或与播放器推算位置偏差 ≥5 秒且持续 5 秒时，自动切换到另一个已连接、健康且在播的源并降级原源 60 秒。开发者选项可改为强制只用指定源。
 - 纯音乐识别：纯音乐（含歌词源报告零行的歌曲）在歌词位置显示占位文案，文案可自定义，锁屏与息屏各自独立开关。
-- 对唱歌词：与主行重叠的第二条唱词行并排显示、各画各的逐字扫光，可选自动识别（男）/（女）/（合）并剥离段落标记。
-- 辅助文字：可选的第二行歌词以辅助文字形态绘制（四行呈现），锁屏与息屏各自独立开关。
+- 对唱与和声歌词：与主行重叠的第二条唱词行并排显示、各画各的逐字扫光，可选自动识别（男）/（女）/（合）并剥离段落标记。和声/伴唱现在走独立辅助文字车道，可与真并发对唱、翻译、转写同时显示；主行括号内的和声文本会自动提取到辅助车道，同文回声与重复行会被过滤。
+- 辅助文字：转写、翻译与和声可按需多选，锁屏与息屏各自独立；可选的第二行歌词以辅助文字形态绘制（四行呈现），并支持辅助文字逐字效果。
+- 主歌词自适应大小：按歌词字数与实测宽度自动缩放主歌词，使其适配「歌词行数」设定（Clip 档固定单行）；字号范围可在 50%–200% 内调整，并自动避免「一行排满、下一行只剩一个字」的孤字排版。
 - 歌曲信息与歌曲图片：歌名/歌手/专辑可选可排序、分隔符逐槽设置，并可显示当前曲目的专辑图（方形，或可旋转的圆形）。
 - 文档级歌词时间偏移（±5 秒、50ms 档），选行与逐字扫光一并生效。
 - 音译、翻译与罗马音随歌词源提供（Spicy EX Full、Lyricon、LyricInfo 的翻译/罗马音 lane）。
@@ -311,10 +338,13 @@ before opening a pull request:
 - AOD 时钟位置、锚定式时钟定位与防烧屏位移。
 - AOD 歌词跟随设备横竖屏旋转（横屏/反向横屏），可选隐藏横屏下的系统息屏内容。
 - 横屏全屏歌词：整块在屏幕上居中，并可设置安全区内边距。
-- 锁屏布局：歌词块可定位到媒体卡上方或下方；可选把歌词固定在媒体卡下方，通知顺延下移。
+- 锁屏布局：歌词块可定位到媒体卡上方或下方；可选把歌词固定在媒体卡下方，通知顺延下移；支持原版单行聚焦歌词卡与多行歌词栈两种锁屏样式。
+- 锁屏多行歌词栈（HMC）：上方已唱行数、下方未唱行数均支持 0–5 行，在唱歌词纵向位置 10%–90%，行间距，整体/在唱/已唱未唱字号，文字投影，远处歌词距离虚化（可调起始行与强度），API 37 背景虚化与自动背景压暗。
+- 锁屏增强（HyperMusicCover）：歌词显示时时钟收缩、统一媒体/通知胶囊、岛上拉/下拉手势、媒体卡标题点击、隐藏指纹图案、阻止锁屏自定义、拿起显示 AOD。
 - 锁屏歌词卡片材质：高斯模糊、高光玻璃、液态玻璃、柔光玻璃，可选 HDR 风格高光；卡片颜色与透明度仍可调。
 - 锁屏卡片完整材质调节（对齐 HyperIsland 材质页）：玻璃组的模糊、边缘宽度、折射、高光/暗边、光源方向、色散；柔光组的柔光、折射、轮廓边缘与背景调节；以及混色颜色/不透明度与高光开关。背景饱和度/亮度只作用于静态壁纸回落路径——OS4 实时模糊由 SurfaceFlinger 合成，不能逐像素改色。
-- 外观设置：主题色（默认/动态取色/自定义）、背景图与压暗/模糊、顶栏/卡片/导航的玻璃材质（高斯模糊、高光玻璃、液态玻璃、柔光玻璃）与 HDR 高光开关、完整材质调节（模糊强度、边缘/折射/高光/暗边/光源方向/色散，柔光组光照/折射/背景，混色颜色与不透明度）、文字颜色与字体、AOD 歌词调色板透明度。歌词外观编辑器使用可收起的 Miuix 左侧导航栏、按钮式开关、拆分后的内容分组与材质微调子页。
+- 外观设置：主题色（默认/动态取色/自定义）、背景图与压暗/模糊、顶栏/卡片/导航的玻璃材质（高斯模糊、高光玻璃、液态玻璃、柔光玻璃）与 HDR 高光开关、完整材质调节（模糊强度、边缘/折射/高光/暗边/光源方向/色散，柔光组光照/折射/背景，混色颜色与不透明度）、文字颜色与字体、AOD 歌词调色板透明度。歌词外观编辑器使用可收起的 Miuix 左侧导航栏，导航分组会随当前页面变化（息屏单页、锁屏原版页、锁屏多行页），并提供按钮式开关、拆分后的内容分组与材质微调子页。
+- 全局设置搜索：覆盖状态、设置、应用外观与关于页条目，支持分组展示与行级滚动定位；已补齐多行歌词、主歌词自适应大小、锁屏增强开关及锁屏样式分页切换等索引。
 - 配置预设：把整套设置存成本地快照；支持从 GitHub Release 拉取云端预设（匿名可读），应用前可看卡片大预览与详情实时预览，也可通过自部署的匿名 Hub（`tools/preset-hub-worker`）上传，不需要 GitHub Token。入口在首页状态页歌词预览上方，以及「配置备份」区。
 - AOD 亮度增强、渲染刷新率上限、内容感知帧率（静态内容短脉冲、行级扫光约 24fps、逐字效果保持连续）、30fps 档，以及发热/低电量时的省电降帧开关。
 - 歌词显示时保持 AOD 常亮（时长可配置，最长不限）。
@@ -340,6 +370,7 @@ before opening a pull request:
 - 已 root 的 HyperOS 3 或 4。
 - [LSPosed](https://github.com/LSPosed/LSPosed)。
 - 至少一个歌词源：
+  - 内置 HMC 在线取词（授予 HyperGlow 通知使用权即可，无需额外歌词提供者模块）。
   - Spotify + Spicy EX Lite 或 Full（需开启 **将歌词发布到 HyperGlow**）。
   - 国内音乐软件 + [Lyricon](https://github.com/tomakino/lyricon)（在 SystemUI 作用域启用）。
   - [SuperLyric](https://github.com/HChenX/SuperLyric)（在系统服务中启用）。
@@ -365,6 +396,7 @@ before opening a pull request:
 
 1. 在 LSPosed 中启用 HyperGlow。
 2. 启用你的歌词源：
+   - **内置 HMC 源**：为 HyperGlow 授予通知使用权，并在 HyperGlow 中把歌词源选为 HMC。
    - **Spotify**：在 LSPosed 中为 Spotify 启用 Spicy EX，然后在 Spicy EX 中开启 **将歌词发布到 HyperGlow**。
    - **国内音乐软件**：在 LSPosed 中为 SystemUI 启用 [Lyricon](https://github.com/tomakino/lyricon)。
    - **SuperLyric**：在 LSPosed 中启用 [SuperLyric](https://github.com/HChenX/SuperLyric)。
@@ -405,6 +437,7 @@ JAVA_HOME=/path/to/jdk21 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ## 致谢
 
 - [amarinne/hyperglow](https://github.com/amarinne/hyperglow) —— 本 CN+ 重打包版所基于的上游项目。
+- [zyl6932/HyperMusicCover](https://github.com/zyl6932/HyperMusicCover) —— 移植到 HMC 包中的锁屏岛运行时、多行歌词栈、在线取词/歌词解析链路及相关锁屏增强（AGPL-3.0，见 [NOTICE](NOTICE)）。
 - [limczhh/HyperLyric](https://github.com/limczhh/HyperLyric) —— HyperGlow 改编借鉴其代码的参考项目，本 fork 沿用了该代码。
 - [1812z/HyperIsland](https://github.com/1812z/HyperIsland) —— HyperGlow 的配置预设页参考了其配置预设数据模型（分节快照、本地/云端预设、上传/审核流程）与匿名 Hub 思路；锁屏卡片的材质边缘 shader 与材质调节参数集改编自其实现（MIT）。参见 [NOTICE](NOTICE)。
 - [Andrea-lyz/ColorOS-Live-Lyrics-Bridge](https://github.com/Andrea-lyz/ColorOS-Live-Lyrics-Bridge) —— 歌词摄取路径的多项加固（翻译 lane 对齐、词级时间轴修复、文本清洗、开头元数据清理）改编自其实现。
