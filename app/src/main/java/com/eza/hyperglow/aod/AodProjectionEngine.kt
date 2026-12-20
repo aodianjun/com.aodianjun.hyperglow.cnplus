@@ -20,6 +20,7 @@ import com.eza.hyperglow.producer.LyricProducers
 import com.eza.hyperglow.producer.SongArtworkRepository
 import com.eza.hyperglow.producer.resolvePureMusic
 import com.eza.hyperglow.producer.resolvePureMusicEnhanced
+import com.eza.hyperglow.producer.withInlineHarmony
 import com.eza.hyperglow.root.projection.currentProcessUserId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -499,7 +500,7 @@ object AodProjectionEngine {
         // 「任一面开启即生效」口径——判定是曲目级结论,两面共享一份快照。
         val pureMusicEnhanced = compiled?.profiles?.values?.any { it.pureMusicDisplay } == true
         val tailPureMusic = resolvePureMusicFor(state, pureMusicEnhanced)
-        val tailNoLyrics = state.lyricKind == LyricKind.NONE
+        val tailNoLyrics = state.lyricKind == LyricKind.NONE && !state.hasTimedLyrics
         val tailRetention = tailLineRetentionPolicy.apply(
             state = state,
             allowTail = !tailPureMusic && !tailNoLyrics
@@ -523,8 +524,9 @@ object AodProjectionEngine {
         } else {
             null
         }
+        val pureMusicResult = resolvePureMusicFor(effectiveState, pureMusicEnhanced)
         val projectedState = projectToDisplay(
-            state = effectiveState,
+            state = effectiveState.withInlineHarmony(),
             now = now,
             prefs = prefs,
             compiled = compiled,
@@ -533,9 +535,10 @@ object AodProjectionEngine {
             userId = currentProcessUserId(),
             artworkJpeg = artwork?.jpeg ?: ByteArray(0),
             artworkKey = artwork?.key ?: "",
-            pureMusic = resolvePureMusicFor(effectiveState, pureMusicEnhanced),
-            // 真无歌词:整首没有任何歌词行(纯音乐标记行走 LINE,不会误判)。
-            noLyrics = effectiveState.lyricKind == LyricKind.NONE,
+            pureMusic = pureMusicResult,
+            // 真无歌词:整首没有任何歌词行(纯音乐标记行走 LINE,不会误判);已有带时间轴
+            // 歌词行时 lyricKind==NONE 只表示此刻没有活动行(前奏/间奏/尾奏),不算无歌词。
+            noLyrics = effectiveState.lyricKind == LyricKind.NONE && !effectiveState.hasTimedLyrics,
             tailEligible = tailRetention.tailEligible
         )
         if (!publicationGuard.canPublish(
@@ -591,7 +594,8 @@ object AodProjectionEngine {
                 positionMs = state.positionMs,
                 playing = state.playing,
                 producerNoLyrics = state.lyricKind == LyricKind.NONE,
-                lyricPending = state.lyricPending
+                lyricPending = state.lyricPending,
+                hasTimedLyrics = state.hasTimedLyrics
             )
         } else {
             resolvePureMusic(fullSongRows, state.line)

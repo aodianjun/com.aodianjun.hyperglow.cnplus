@@ -202,6 +202,13 @@ data class LyricProducerState(
     /** 下一行歌词的翻译(blank when none);「显示第二行辅助文字」消费。 */
     val nextLineTranslated: String = "",
     /**
+     * 当前行之后的连续未唱行文本(第一个元素与 [nextLine] 同源,最多
+     * [com.eza.hyperglow.customization.MULTI_LINE_NEXT_LINES_MAX] 条)。
+     * 仅锁屏多行栈消费,用于「未唱几行」> 1 的显示;不进入单行画布。
+     * 歌词源不提供多行前瞻时保持空表,栈回落到 [nextLine] 单条。
+     */
+    val upcomingLines: List<String> = emptyList(),
+    /**
      * Document language tag (BCP-47-ish, e.g. "zh-Hant" / "ja"), blank when unknown.
      * 投影层用其检测「中文歌被错误标注日语假名注音」并拒绝显示 ruby/罗马音
      * （上游 8422d78）。来源:SpicyBridgeDocument.language;Lyricon 无此概念,保持空。
@@ -213,6 +220,11 @@ data class LyricProducerState(
      * 仅息屏面消费,锁屏恒 solo。
      */
     val duetLine: LyricDuetLine? = null,
+    /**
+     * 当前行的和声/伴唱(x-bg 回声等)辅助文字内容:与 [duetLine] 独立并存,渲染侧走
+     * 辅助文字车道(小字号),不再占用唯一的对唱并发行槽位。
+     */
+    val harmonyLines: List<LyricDuetLine> = emptyList(),
     /**
      * 歌词「还没到」而不是「没有」:源已确认当前曲目身份、活动行尚未产生,但按该源的协议
      * 歌词仍可能到达。两个真实来源:

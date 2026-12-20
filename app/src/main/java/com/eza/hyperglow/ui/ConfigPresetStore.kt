@@ -423,6 +423,20 @@ internal object ConfigPresetStore {
             // multiLineLyrics is non-null on SurfaceProfile: presets never set it, so the
             // user's current renderer choice is what a preset must keep.
             multiLineLyrics = currentProfile.multiLineLyrics,
+            // 行数属于多行栈的呈现参数,预设不携带;应用预设时保持用户当前值。
+            multiLineHistoryLines = currentProfile.multiLineHistoryLines,
+            multiLineNextLines = currentProfile.multiLineNextLines,
+            multiLineBlur = currentProfile.multiLineBlur,
+            multiLineLineSpacing = currentProfile.multiLineLineSpacing,
+            multiLineActiveYPercent = currentProfile.multiLineActiveYPercent,
+            multiLineDistanceBlur = currentProfile.multiLineDistanceBlur,
+            multiLineBlurScalePercent = currentProfile.multiLineBlurScalePercent,
+            multiLineDistanceBlurStartLine = currentProfile.multiLineDistanceBlurStartLine,
+            multiLineDarkenPercent = currentProfile.multiLineDarkenPercent,
+            multiLineTextSizePercent = currentProfile.multiLineTextSizePercent,
+            multiLineActiveTextSizePercent = currentProfile.multiLineActiveTextSizePercent,
+            multiLineInactiveTextSizePercent = currentProfile.multiLineInactiveTextSizePercent,
+            multiLineTextShadow = currentProfile.multiLineTextShadow,
             clockCollapse = keep(currentProfile.clockCollapse, presetProfile.clockCollapse),
             musicIsland = keep(currentProfile.musicIsland, presetProfile.musicIsland),
             islandGestures = keep(currentProfile.islandGestures, presetProfile.islandGestures),

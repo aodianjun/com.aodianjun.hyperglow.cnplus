@@ -453,6 +453,49 @@ class AodStateBridgeTest {
         assertSnapshotRoundTrip(withinBudget)
     }
 
+    @Test
+    fun harmonyLinesDropDuplicatesAndShareWordBudgetWithDuet() {
+        val normalized = normalizeAodDisplayState(
+            state().copy(
+                words = mainWords(64),
+                duetLine = duetLine(words = duetWords(32)),
+                harmonyLines = listOf(
+                    // 与主行同文:整条丢弃。
+                    AodDisplayDuetLine(text = "line", lineStartMs = 0L, lineEndMs = 1_000L),
+                    // 与 duet 共享 MAX_WORDS:64 + 32 + 32 = 128 整条保留。
+                    AodDisplayDuetLine(
+                        text = "echo",
+                        harmony = true,
+                        lineStartMs = 0L,
+                        lineEndMs = 1_000L,
+                        words = duetWords(32)
+                    ),
+                    // 同文重复:丢弃。
+                    AodDisplayDuetLine(
+                        text = "（echo）",
+                        harmony = true,
+                        lineStartMs = 0L,
+                        lineEndMs = 1_000L
+                    ),
+                    // 再塞 1 词即超 128:整条丢弃。
+                    AodDisplayDuetLine(
+                        text = "extra",
+                        harmony = true,
+                        lineStartMs = 0L,
+                        lineEndMs = 1_000L,
+                        words = listOf(AodDisplayWord("x", "", 0L, 1L, false))
+                    )
+                )
+            )
+        )
+        assertEquals(128, normalized.words.size +
+            requireNotNull(normalized.duetLine).words.size +
+            normalized.harmonyLines.sumOf { it.words.size })
+        assertEquals(listOf("echo"), normalized.harmonyLines.map { it.text })
+        assertTrue(normalized.harmonyLines.single().harmony)
+        assertSnapshotRoundTrip(normalized)
+    }
+
     private fun mainWords(count: Int) = List(count) { AodDisplayWord("m$it", "", 0L, 1L, false) }
 
     private fun duetWords(count: Int) = List(count) { AodDisplayWord("d$it", "", 0L, 1L, false) }
@@ -523,6 +566,12 @@ class AodStateBridgeTest {
             add(duet.romanized)
             add(duet.translated)
             duet.words.forEach { add(it.text); add(it.romanized) }
+        }
+        state.harmonyLines.forEach { line ->
+            add(line.text)
+            add(line.romanized)
+            add(line.translated)
+            line.words.forEach { add(it.text); add(it.romanized) }
         }
         return total
     }

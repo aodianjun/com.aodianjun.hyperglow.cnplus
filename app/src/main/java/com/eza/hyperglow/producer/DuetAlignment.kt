@@ -170,7 +170,7 @@ private data class MarkerRun(val tokens: List<String>, val text: String)
  * 把标记组内容切成标记词:整组每个词都命中词表才认作标记,
  * 否则返回 null——「（男·爱你）」这类组内混有词表外内容的整组按歌词保留,防误剥。
  */
-private fun tokenizeMarkerContent(content: String): List<String>? {
+internal fun tokenizeMarkerContent(content: String): List<String>? {
     val tokens = content.split(MARKER_GLUE)
         .filter { it.isNotEmpty() }
         .map { piece -> MARKER_TOKEN_LOOKUP[piece.lowercase(java.util.Locale.ROOT)] ?: return null }

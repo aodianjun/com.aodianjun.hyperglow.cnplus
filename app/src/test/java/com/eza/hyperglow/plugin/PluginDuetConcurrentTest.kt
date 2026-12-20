@@ -52,10 +52,14 @@ class PluginDuetConcurrentTest {
         end: Long,
         text: String,
         role: String,
-        words: List<PluginWord>? = null
+        words: List<PluginWord>? = null,
+        agent: String? = null
     ) = PluginLyricLine(
         begin = begin, end = end, duration = end - begin,
-        metadata = PluginMetadata(values = mapOf("role" to role)),
+        metadata = PluginMetadata(values = buildMap {
+            put("role", role)
+            agent?.let { put("agent", it) }
+        }),
         text = text, words = words
     )
 
@@ -90,13 +94,14 @@ class PluginDuetConcurrentTest {
             row(10_000L, 14_000L, "next line", "LEAD")
         )
         val out = PluginSongBridge.enrichState(st, patched(rows, st))
-        val duet = out.duetLine
-        assertEquals("harmony", duet?.text)
-        assertEquals(4_000L, duet?.lineStartMs)
-        assertEquals(6_000L, duet?.lineEndMs)
-        assertEquals(1, duet?.words?.size)
-        // 和声身份随行下发:渲染侧据此走辅助行车道(小字号辅助行),不再堆主行同款大字行。
-        assertEquals(true, duet?.harmony)
+        // 和声走独立辅助文字行,不占用对唱并发行槽位。
+        assertNull(out.duetLine)
+        val harmony = out.harmonyLines.single()
+        assertEquals("harmony", harmony.text)
+        assertEquals(4_000L, harmony.lineStartMs)
+        assertEquals(6_000L, harmony.lineEndMs)
+        assertEquals(1, harmony.words.size)
+        assertEquals(true, harmony.harmony)
     }
 
     /**
@@ -182,18 +187,20 @@ class PluginDuetConcurrentTest {
         val rows = listOf(
             row(170_500L, 175_700L, "人间百相总让我神往", "LEAD",
                 words = listOf(PluginWord(begin = 170_500L, end = 172_000L, duration = 1_500L, text = "人间"))),
-            row(170_500L, 175_700L, "(人间百相总让我神往)", "BG"),
+            row(170_500L, 175_700L, "(人间百相回声)", "BG"),
             row(190_600L, 197_200L, "唤长风燃云苍", "LEAD")
         )
         val out = PluginSongBridge.enrichState(st, patched(rows, st))
         // 文本归一化后命中同一句 → 内容按插件行回填（含词表，位置间隙不再整段跳过）
         assertEquals("人间百相总让我神往", out.line)
         assertEquals(1, out.words?.size)
-        // 同句和声行挂到活动行上（不要求位置落在和声自己的窗口内）
-        assertEquals("(人间百相总让我神往)", out.duetLine?.text)
-        assertEquals(170_500L, out.duetLine?.lineStartMs)
-        assertEquals(175_700L, out.duetLine?.lineEndMs)
-        assertEquals(true, out.duetLine?.harmony)
+        // 同句和声行挂到活动行的辅助文字车道（不要求位置落在和声自己的窗口内）
+        assertNull(out.duetLine)
+        val harmony = out.harmonyLines.single()
+        assertEquals("(人间百相回声)", harmony.text)
+        assertEquals(170_500L, harmony.lineStartMs)
+        assertEquals(175_700L, harmony.lineEndMs)
+        assertEquals(true, harmony.harmony)
     }
 
     /** 别的句子的和声行不会被挂到当前活动行上（按行身份配对，不是见到 BG 就拿）。 */
@@ -226,8 +233,34 @@ class PluginDuetConcurrentTest {
         )
         val out = PluginSongBridge.enrichState(st, patched(rows, st))
         assertEquals("少年狂", out.line)
-        assertEquals("(少年狂)", out.duetLine?.text)
-        assertEquals(true, out.duetLine?.harmony)
+        // 同文 echo 不再作为并发行重复上屏(去括号/空白后与主行同句)。
+        assertNull(out.duetLine)
+    }
+
+    @Test
+    fun sameTextBackgroundEchoIsNotShownAsDuet() {
+        val st = state(positionMs = 5_000L).copy(line = "少年狂")
+        val rows = listOf(
+            row(0L, 10_000L, "少年狂", "LEAD"),
+            row(0L, 10_000L, "(少年狂)", "BG")
+        )
+        assertNull(PluginSongBridge.enrichState(st, patched(rows, st)).duetLine)
+    }
+
+    @Test
+    fun realConcurrentVoiceWinsOverBackgroundEcho() {
+        val st = state(positionMs = 5_000L).copy(line = "主唱")
+        val rows = listOf(
+            row(0L, 10_000L, "主唱", "LEAD", agent = "v1"),
+            row(0L, 10_000L, "(和声回声)", "BG", agent = "v1"),
+            row(4_000L, 9_000L, "第二声部", "LEAD", agent = "v2")
+        )
+        val out = PluginSongBridge.enrichState(st, patched(rows, st))
+        assertEquals("主唱", out.line)
+        assertEquals("第二声部", out.duetLine?.text)
+        assertEquals(false, out.duetLine?.harmony)
+        // 真并发对唱与和声辅助行可以同一拍并存,互不抢占槽位。
+        assertEquals("(和声回声)", out.harmonyLines.single().text)
     }
 
     /**

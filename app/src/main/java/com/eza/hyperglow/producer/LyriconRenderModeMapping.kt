@@ -51,6 +51,53 @@ internal fun RichLyricLine.toTranslationWords(): List<LyricWord>? = translationW
 }
 
 /**
+ * 行内伴唱/和声(`secondary` / `secondaryWords`,Lyricon SDK 对 Apple Music、AMLL TTML
+ * 等源的行内回声字段)映射为并发和声候选:文本取 `secondary`,缺失时拼 `secondaryWords`;
+ * 自己的一组词窗带偏移换算,窗口覆盖到最晚的词尾(与上游 HMC `LyriconSource.background`
+ * 同口径)。无文本返回 null(该行没有并发和声)。
+ */
+internal fun RichLyricLine.toBackgroundDuetLine(
+    offsetMs: Int,
+    alignedRight: Boolean,
+    alignedRightMarkers: Boolean
+): LyricDuetLine? {
+    if (secondary.isNullOrBlank() && secondaryWords.isNullOrEmpty()) return null
+    val words = secondaryWords.orEmpty()
+        .mapNotNull { w ->
+            val text = w.text.orEmpty()
+            if (text.isEmpty()) return@mapNotNull null
+            val begin = w.begin.coerceAtLeast(0L)
+            val end = w.end.coerceAtLeast(begin)
+            LyricWord(
+                text = text,
+                romanized = "",
+                startMs = begin,
+                endMs = end,
+                boundaryAfter = false
+            )
+        }
+    val text = secondary?.trim().orEmpty().ifEmpty {
+        words.joinToString("") { it.text }.trim()
+    }
+    if (text.isEmpty()) return null
+    // 伴唱窗口起点取第一段词的真实起点（上游 HMC `LyriconSource.background` 同口径）；
+    // 无词窗时退回主行 begin。
+    val rawStart = words.minOfOrNull { it.startMs } ?: begin
+    val rawEnd = words.maxOfOrNull { it.endMs }?.let { maxOf(end, it) } ?: end
+    return LyricDuetLine(
+        text = text,
+        romanized = "",
+        translated = "",
+        alignedRight = alignedRight,
+        alignedRightMarkers = alignedRightMarkers,
+        harmony = true,
+        lineStartMs = com.eza.hyperglow.customization.LyricTimeOffset.displayMs(rawStart, offsetMs),
+        lineEndMs = com.eza.hyperglow.customization.LyricTimeOffset.displayMs(rawEnd, offsetMs),
+        words = words.shiftedByOffset(offsetMs)
+    )
+}
+
+/**
  * 翻译取文兜底（SDK 冗余对）：translation 非空优先，否则由 translationWords 拼出。
  * 与 `RichLyricLine.normalize` 的词表再生语义一致，但只在文本缺失时兜底、不覆盖已有文本。
  */

@@ -65,15 +65,18 @@ private fun joinsConcurrentScene(primary: DuetLineWindow, candidate: DuetLineWin
 fun selectDuetLineIndex(
     windows: List<DuetLineWindow>,
     primaryIndex: Int,
-    positionMs: Long
+    positionMs: Long,
+    /** 候选过滤(下标级):用于排除与主行同文的重复行,避免它们抢占槽位吞掉真并发行。 */
+    eligible: ((Int) -> Boolean)? = null
 ): Int {
     if (primaryIndex !in windows.indices) return -1
     val primary = windows[primaryIndex]
     if (primary.isInterlude) return -1
+    fun allowed(index: Int): Boolean = eligible == null || eligible(index)
     val covering = windows.asSequence()
         .withIndex()
         .filter { (index, window) ->
-            index != primaryIndex && !window.isInterlude &&
+            index != primaryIndex && !window.isInterlude && allowed(index) &&
                 positionMs >= window.startMs && positionMs < window.endMs &&
                 joinsConcurrentScene(primary, window)
         }
@@ -82,7 +85,7 @@ fun selectDuetLineIndex(
     val ended = windows.asSequence()
         .withIndex()
         .filter { (index, window) ->
-            index != primaryIndex && !window.isInterlude &&
+            index != primaryIndex && !window.isInterlude && allowed(index) &&
                 window.endMs <= positionMs &&
                 joinsConcurrentScene(primary, window)
         }
@@ -91,7 +94,7 @@ fun selectDuetLineIndex(
     val preJoin = windows.asSequence()
         .withIndex()
         .filter { (index, window) ->
-            index != primaryIndex && !window.isInterlude &&
+            index != primaryIndex && !window.isInterlude && allowed(index) &&
                 window.startMs > positionMs && window.startMs < primary.endMs &&
                 joinsConcurrentScene(primary, window)
         }
@@ -131,3 +134,34 @@ internal fun shouldAdoptDuetLineCandidate(
 /** 行窗身份判据:起止相同即同一行窗(并发行锁据此判「候选没换」,不切换也就无过渡)。 */
 private fun sameDuetWindow(first: DuetLineWindow, second: DuetLineWindow): Boolean =
     first.startMs == second.startMs && first.endMs == second.endMs
+
+/**
+ * 并发行与主行是否其实是同一句(重复文本)。
+ *
+ * 典型来源:x-bg 和声回声音与主行同文(去括号/空白/标点后完全一致)、插件/源行表里
+ * 同一声部的重复行。把它们当并发第二行画出来会让屏上出现两行一样的大字/同文和声,
+ * 同时占掉唯一的并发行槽位,把真正的另一声部并发行挤掉。仅用于去重判定,不改显示
+ * 文本;空白串不判同(宁可保留也不误杀)。
+ */
+internal fun sameDuetLyricText(first: String, second: String): Boolean {
+    val a = duetCompareKey(first)
+    if (a.isEmpty()) return false
+    if (a == duetCompareKey(second)) return true
+    // 行首（男）/（女）等演唱者标记剥离后文本相同的两行,渲染出来也是同一句重复。
+    val aStripped = duetCompareKey(stripDuetMarker(first))
+    if (aStripped.isEmpty()) return false
+    return aStripped == duetCompareKey(stripDuetMarker(second))
+}
+
+/**
+ * 歌词重复比较键:只保留字母/数字(CJK 属字母),小写化。空白、标点、括号、符号、格式
+ * 控制符(零宽空格等)全部忽略——不同来源对同一句的标点/空格/全角半角写法常有差异,
+ * 只按黑名单删标点会漏(如「・」「/」「​」),导致同文回声仍被当成两行显示。
+ */
+internal fun duetCompareKey(text: String): String = buildString(text.length) {
+    for (raw in text) {
+        for (ch in raw.lowercase()) {
+            if (ch.isLetterOrDigit()) append(ch)
+        }
+    }
+}

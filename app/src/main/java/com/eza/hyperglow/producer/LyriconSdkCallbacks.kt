@@ -178,9 +178,10 @@ internal fun LyriconLyricProducer.createPlayerListener(): ActivePlayerListener =
             } else {
                 normalized
             }
-            // 记录本次回调前的歌曲身份:补发窗口内若 id 变了,说明切歌恰落在订阅/重连窗口,
+            // 记录本次回调前的歌曲身份:补发窗口内若身份变了,说明切歌恰落在订阅/重连窗口,
             // 旧歌时间线必须作废(见下方 issue #56 分支)。
-            val priorSongId = currentSong?.id
+            val priorSong = currentSong
+            val priorSongId = priorSong?.id
             currentSong = current
             // issue #64:歌曲通道恢复 —— 结束缺席纪元与 provider 等歌宽限,复位去重日志。
             songAbsentSinceMs = -1L
@@ -221,7 +222,17 @@ internal fun LyriconLyricProducer.createPlayerListener(): ActivePlayerListener =
             // 但补发携带的歌与上一首不同(切歌恰好落在订阅/重连窗口内)时,旧歌时间线必须
             // 作废:归零并登记旧末位置精确拒收。门控仍保持敞开 —— 新歌可能已播到歌中途,
             // 首个真实位置仍须直接采信(与重同步同语义,只是时间轴基准换到新歌)。
-            val songChangedAcrossReconnect = priorSongId != null && priorSongId != song.id
+            //
+            // 身份比较不能只看 id:网易云等源的 Lyricon Song.id 常为 null,只看 id 会把
+            // 「重连窗口内切到另一首 id=null 的新歌」误判成重同步,保留上一首的末位置
+            // (往往已超过新歌时长 → 新歌在 AOD 里整段卡在歌尾/占位,直到回调恢复)。
+            // id 缺失时退回 (name, artist, duration) 判定。
+            val songChangedAcrossReconnect = priorSong != null && when {
+                priorSong.id != null || current.id != null -> priorSong.id != current.id
+                else -> priorSong.name != current.name ||
+                    priorSong.artist != current.artist ||
+                    priorSong.duration != current.duration
+            }
             if (songChangedInSession || songChangedAcrossReconnect) {
                 // Reset position tracking for the new song. The shared memory may still hold the
                 // previous song's position until the player writes the new one, which caused the

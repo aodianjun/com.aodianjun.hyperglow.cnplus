@@ -90,6 +90,12 @@ class LyricProducerArbiter(
     private var healthPositionSinceMs = 0L
     private var healthMismatchSinceMs = 0L
     private var lastAutoSwitchAtMs = 0L
+    // 曲目标识校验:选中源持续报告与播放器 MediaSession 不同的歌名(例如 Lyricon
+    // provider 卡在上一首、位置却被 MediaSession 续命而循环旧歌词)→ 换到与当前
+    // MediaSession 曲目一致的替代源。
+    private var trackMismatchSource: LyricSource? = null
+    private var trackMismatchSinceMs = 0L
+    private var lastTrackMismatchLogKey = ""
 
     /** 判坏后暂时降级、不再选回的源(到期自动恢复竞争)。 */
     private val demotedUntil = HashMap<LyricSource, Long>()
@@ -304,9 +310,13 @@ class LyricProducerArbiter(
                 fallbackState(pref, logDetail)
             }
         }
+        // 曲目标识兜底:选中源报告的歌名与播放器 MediaSession(经 LyricInfo 转发)不一致
+        // 且持续一段时间(如 Lyricon provider 卡在上一首,旧歌词被 MediaSession 位置续命
+        // 反复循环)—— 换到歌名与当前 MediaSession 一致的替代源。
+        val trackChecked = maybeSwitchTrackMismatch(selected, now)
         // 源健康兜底:选中源卡死(播放中位置长时间不动)或时间戳与播放器 MediaSession
         // 权威位置持续不符时,直接换到另一个健康且带内容的源(见 maybeSwitchUnhealthySource)。
-        val result = maybeSwitchUnhealthySource(selected, now)
+        val result = maybeSwitchUnhealthySource(trackChecked, now)
         // 无可用歌词源时,输出一次全源汇总,便于定位是哪一环断了(播放器未上报进度 /
         // 源 stale / 未连接)。按诊断签名去重,只在画面变化时记录,避免每 100ms 刷屏。
         if (result == null) logSourceSummaryOnce(pref, now)
@@ -461,12 +471,23 @@ class LyricProducerArbiter(
     /**
      * 健康替代源:已连接、非 stale、在播、带歌词内容(非空行或词级时间戳)。
      * 优先带词级时间戳的源(与自动升级同一取向),其余按 enum 顺序。
+     *
+     * [preferTitle] 非空时用于「曲目标识不符」换源:只接受歌名与当前 MediaSession 一致
+     * (经 [trackTitlesMatch] 归一)的候选,且前奏/尾奏里暂时没有活动行但已有 timed 歌词
+     * (hasTimedLyrics)也算有内容;没有匹配歌名的候选就返回 null(保持现状等源追平)。
      */
-    private fun pickAlternative(excluded: LyricSource, now: Long): LyricProducerState? {
+    private fun pickAlternative(
+        excluded: LyricSource,
+        now: Long,
+        preferTitle: String? = null
+    ): LyricProducerState? {
         val candidates = LyricSource.entries.filter { source ->
             source != excluded && (demotedUntil[source] ?: 0L) <= now
         }
-        fun usable(source: LyricSource): LyricProducerState? {
+        fun usable(
+            source: LyricSource,
+            timedCountsAsContent: Boolean = false
+        ): LyricProducerState? {
             val p = producer(source) ?: return null
             val conn = p.connection.value
             if (conn != ProducerConnection.CONNECTED &&
@@ -474,12 +495,78 @@ class LyricProducerArbiter(
             ) return null
             val st = p.state.value ?: return null
             if (isStale(st) || !st.playing) return null
-            if (st.line.isBlank() && !hasWordTiming(st)) return null
+            val hasContent = st.line.isNotBlank() || hasWordTiming(st) ||
+                (timedCountsAsContent && st.hasTimedLyrics)
+            if (!hasContent) return null
             return st
+        }
+        if (!preferTitle.isNullOrBlank()) {
+            return candidates.firstNotNullOfOrNull { source ->
+                usable(source, timedCountsAsContent = true)?.takeIf { st ->
+                    st.title.isNotBlank() && trackTitlesMatch(st.title, preferTitle)
+                }
+            }
         }
         return candidates.firstNotNullOfOrNull { source ->
             usable(source)?.takeIf(::hasWordTiming)
         } ?: candidates.firstNotNullOfOrNull { source -> usable(source) }
+    }
+
+    /**
+     * 曲目标识兜底:选中源(如 Lyricon)报告的标题与播放器 MediaSession 参考标题持续
+     * 不一致时,换到与当前 MediaSession 标题一致的替代源(通常是直接跟 MediaSession
+     * 的 LyricInfo/HMC)。
+     *
+     * 场景:网易云 Lyricon provider 偶发卡在上一首(歌名/歌词都不更新),但共享内存位置
+     * 或 MediaSession 恢复仍把它续命,旧歌歌词随新歌进度循环播放。标题偏差持续
+     * [TRACK_MISMATCH_SUSTAIN_MS] 才换,避开正常切歌时各源元数据到达相差几百 ms 的抖动。
+     */
+    private fun maybeSwitchTrackMismatch(
+        selected: LyricProducerState?,
+        now: Long
+    ): LyricProducerState? {
+        if (selected == null || forcePreferredSource) {
+            trackMismatchSource = null
+            trackMismatchSinceMs = 0L
+            return selected
+        }
+        val source = sourceOf(selected) ?: return selected
+        // LyricInfo 本身就是 MediaSession 参考源,不与自己比对。
+        if (source == LyricSource.LYRICINFO) {
+            trackMismatchSource = null
+            trackMismatchSinceMs = 0L
+            return selected
+        }
+        val ref = referencePositionProvider?.invoke()
+        val refFresh = ref != null && ref.playing &&
+            now - ref.sampledAtElapsedMs in 0..SOURCE_REFERENCE_MAX_AGE_MS
+        val referenceTitle = if (refFresh) ref?.title?.takeIf { it.isNotBlank() } else null
+        val mismatch = referenceTitle != null && selected.title.isNotBlank() &&
+            !trackTitlesMatch(selected.title, referenceTitle)
+        if (!mismatch) {
+            if (trackMismatchSource == source) trackMismatchSource = null
+            trackMismatchSinceMs = 0L
+            return selected
+        }
+        if (trackMismatchSource != source) {
+            trackMismatchSource = source
+            trackMismatchSinceMs = now
+            return selected
+        }
+        if (now - trackMismatchSinceMs < TRACK_MISMATCH_SUSTAIN_MS) return selected
+        val alternative = pickAlternative(source, now, preferTitle = referenceTitle)
+            ?: return selected
+        val logKey = "${source.name}|${selected.title}|$referenceTitle|${alternative.producerId}"
+        if (logKey != lastTrackMismatchLogKey) {
+            lastTrackMismatchLogKey = logKey
+            AppLog.w(
+                "LyricProducerArbiter",
+                "track mismatch: $source '${selected.title.take(24)}' != " +
+                    "MediaSession '$referenceTitle' -> " +
+                    "${sourceOf(alternative) ?: "null"}"
+            )
+        }
+        return alternative
     }
 
     /**
@@ -727,19 +814,38 @@ class LyricProducerArbiter(
         internal const val SOURCE_AUTO_SWITCH_COOLDOWN_MS = 30_000L
         /** 判坏源的降级窗口:期间不再选回,到期重新参与竞争。 */
         internal const val SOURCE_DEMOTION_MS = 60_000L
+        /** 选中源标题与 MediaSession 不一致需持续该时长才判为卡在旧歌(避开切歌元数据到达差)。 */
+        internal const val TRACK_MISMATCH_SUSTAIN_MS = 1_500L
     }
 }
 
 /**
  * 源健康判定用的权威位置样本(由 LyricInfo 从播放器 MediaSession 读取)。
  * 与 [LyricProducerState] 同样带采样时刻与倍速,便于推算到当前时刻再比较。
+ * [title]/[artist] 用于曲目标识校验(防止源卡在上一首歌时被 MediaSession 位置续命循环)。
  */
 internal data class LyricReferencePosition(
     val positionMs: Long,
     val sampledAtElapsedMs: Long,
     val speed: Float,
-    val playing: Boolean
+    val playing: Boolean,
+    val title: String = "",
+    val artist: String = ""
 )
+
+/**
+ * 曲目标题匹配(归一化:去空白/标点、忽略大小写)。任一为空视为无法判定(返回 true,
+ * 不因缺字段误切源);一方包含另一方也视为匹配(容忍「(Live)」「- Remaster」等后缀)。
+ */
+internal fun trackTitlesMatch(a: String, b: String): Boolean {
+    val na = a.filter { it.isLetterOrDigit() }.lowercase()
+    val nb = b.filter { it.isLetterOrDigit() }.lowercase()
+    if (na.isEmpty() || nb.isEmpty()) return true
+    if (na == nb) return true
+    val shorter = if (na.length <= nb.length) na else nb
+    val longer = if (na.length <= nb.length) nb else na
+    return shorter.length >= 2 && longer.contains(shorter)
+}
 
 /**
  * 仲裁发布判定:签名变化即发布;staleSweep 清空后(active 为 null)即使签名未变也必须

@@ -71,14 +71,19 @@ internal fun resolvePureMusicEnhanced(
     positionMs: Long,
     playing: Boolean,
     producerNoLyrics: Boolean = false,
-    lyricPending: Boolean = false
+    lyricPending: Boolean = false,
+    hasTimedLyrics: Boolean = false
 ): Boolean {
     if (resolvePureMusic(fullSongRows, currentLine)) return true
     // 源已声明「歌词还没到」(SuperLyric 首句前的 metadata-only / LyricInfo 的空 lyricInfo):
     // 空行兜底让路。标记文本命中已在上一行返回,真实歌词行不受影响。
     if (lyricPending) return false
+    // 曲目确实存在带时间轴的歌词行(只是此刻没有活动行 —— 如对唱/长间奏/前奏/尾奏,
+    // 或 HMC/LyricInfo 这类在没有活动行时把 lyricKind 报成 NONE 的源):这不是纯音乐,
+    // 不能拿空行兜底把歌词位置换成「纯音乐，请欣赏」占位。
+    if (hasTimedLyrics) return false
     val trackHasNoRows = (fullSongRows != null && fullSongRows.isEmpty()) ||
-        (producerNoLyrics && currentLine.isNullOrBlank())
+        (fullSongRows == null && producerNoLyrics && currentLine.isNullOrBlank())
     if (!trackHasNoRows) return false
     // 时长无效(直播流/未知总长)不判:position 无从谈「越过了确认窗口」。
     if (durationMs <= 0L) return false

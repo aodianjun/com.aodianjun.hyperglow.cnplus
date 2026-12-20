@@ -5,6 +5,7 @@ import android.os.SystemClock
 import com.eza.hyperglow.AppLog
 import com.eza.hyperglow.bridge.SpicyBridgeDocument
 import com.eza.hyperglow.bridge.SpicyBridgeDocumentStore
+import com.eza.hyperglow.bridge.SpicyBridgeRow
 import com.eza.hyperglow.bridge.SpicyBridgeState
 import com.eza.hyperglow.bridge.SpicyBridgeStore
 import com.eza.hyperglow.bridge.SpicyBridgeWord
@@ -237,31 +238,37 @@ class SpicyLyricProducer : LyricProducer {
                             it.startMs,
                             it.endMs,
                             it.role == "INTERLUDE",
-                            it.role == "BACKGROUND"
+                            false
                         )
                     },
                     primaryIndex,
                     position
-                )
+                ) { index ->
+                    val candidate = document.rows[index]
+                    candidate.role != "BACKGROUND" &&
+                        !sameDuetLyricText(candidate.text, row?.text.orEmpty())
+                }
             }
             document.rows.getOrNull(companionIndex)?.let { second ->
-                LyricDuetLine(
-                    text = second.text,
-                    romanized = second.romanized,
-                    translated = second.translated,
-                    alignedRight = second.alignedRight,
-                    alignedRightMarkers = second.alignedRight,
-                    lineStartMs = LyricTimeOffset.displayMs(second.startMs, lyricTimeOffsetMs),
-                    // 与主行同一渲染钳制:fillEndMs 可越行尾,行级扫光窗口不得越过行尾。
-                    lineEndMs = LyricTimeOffset.displayMs(minOf(second.fillEndMs, second.endMs), lyricTimeOffsetMs),
-                    words = if (isLineLevelDocumentType(document.type)) {
-                        emptyList()
-                    } else {
-                        second.words.map(::toProducerWord).shiftedByOffset(lyricTimeOffsetMs)
-                    }
-                )
+                spicyDuetLine(document, second, harmony = false)
             }
         }
+        // 和声/伴唱(role=BACKGROUND)独立走辅助文字车道,不再抢并发行槽位。
+        val harmonyLines = if (responseCreditLine != null) emptyList() else timedDocument?.let { document ->
+            val primary = row ?: return@let emptyList()
+            document.rows
+                .filter { candidate ->
+                    candidate.role == "BACKGROUND" &&
+                        candidate.text.isNotBlank() &&
+                        candidate !== primary &&
+                        minOf(primary.endMs, candidate.endMs) -
+                            maxOf(primary.startMs, candidate.startMs) > 0L &&
+                        !sameDuetLyricText(candidate.text, primary.text)
+                }
+                .sortedBy { it.startMs }
+                .take(com.eza.hyperglow.aod.AodStateWireLimits.MAX_HARMONY_LINES)
+                .map { second -> spicyDuetLine(document, second, harmony = true) }
+        } ?: emptyList()
 
         return LyricProducerState(
             producerId = spicy.producerId,
@@ -318,9 +325,31 @@ class SpicyLyricProducer : LyricProducer {
             nextLineRomanized = nextLineRomanized,
             nextLineTranslated = nextLineTranslated,
             duetLine = duetLine,
+            harmonyLines = harmonyLines,
             language = matchedDocument?.language.orEmpty()
         )
     }
+
+    private fun spicyDuetLine(
+        document: SpicyBridgeDocument,
+        row: SpicyBridgeRow,
+        harmony: Boolean
+    ): LyricDuetLine = LyricDuetLine(
+        text = row.text,
+        romanized = row.romanized,
+        translated = row.translated,
+        alignedRight = row.alignedRight,
+        alignedRightMarkers = row.alignedRight,
+        harmony = harmony,
+        lineStartMs = LyricTimeOffset.displayMs(row.startMs, lyricTimeOffsetMs),
+        // 与主行同一渲染钳制:fillEndMs 可越行尾,行级扫光窗口不得越过行尾。
+        lineEndMs = LyricTimeOffset.displayMs(minOf(row.fillEndMs, row.endMs), lyricTimeOffsetMs),
+        words = if (isLineLevelDocumentType(document.type)) {
+            emptyList()
+        } else {
+            row.words.map(::toProducerWord).shiftedByOffset(lyricTimeOffsetMs)
+        }
+    )
 
     private fun toProducerWord(word: SpicyBridgeWord) = LyricWord(
         text = word.text,

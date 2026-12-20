@@ -3,11 +3,13 @@ package com.eza.hyperglow.aod
 import com.eza.hyperglow.customization.CompiledCustomization
 import com.eza.hyperglow.customization.METADATA_PARTS_DEFAULT
 import com.eza.hyperglow.customization.METADATA_SEPARATORS_DEFAULT
+import com.eza.hyperglow.customization.MULTI_LINE_NEXT_LINES_MAX
 import com.eza.hyperglow.customization.SceneCompiler
 import com.eza.hyperglow.customization.composeSongMetadata
 import com.eza.hyperglow.customization.resolveLineTransition
 import com.eza.hyperglow.producer.LyricKind
 import com.eza.hyperglow.producer.LyricProducerState
+import com.eza.hyperglow.producer.sameDuetLyricText
 import com.eza.hyperglow.producer.LyricLayoutGroup
 import com.eza.hyperglow.producer.LyricRuby
 import com.eza.hyperglow.producer.LyricWord
@@ -298,53 +300,62 @@ internal fun projectToDisplay(
         state.layoutGroups.map(::toDisplayLayoutGroup)
     }
 
-    // --- 对唱并发行(息屏 + 锁屏卡片,移植上游 99ba119d4 duet/secondLine)---
-    // 生产者已按时间轴重叠预计算候选(契约:投影不选行),这里只做策略与格式转换:
-    // 任一曲面开启即让快照携带候选(数据面);各曲面 mapper 再按自己的 duetConcurrent
-    // 门控渲染(锁屏与息屏各自独立——上游为 AOD-only,CN+ 扩展到锁屏卡片);两面都
-    // 关闭时快照永不携带并发行(上游 duetEnabled 同语义:在源头撤走并发行,画布无
-    // per-build 对唱状态);大元数据引导/无活动行时同样不携带。
-    // 文本与分侧两套原样下发,行首标记剥离由渲染面按本面开关决定;语言不一致拒绝同样
-    // 作用于并发行的罗马音。
-    // 诊断探针:并发行在投影层的入口/出口(定位「状态里有、画布没有」的丢弃点)。
-    // 辅助文字内容档「和声」(见 SECONDARY_MODE_BACKGROUND_VOCAL)与「显示并发歌词(对唱)」
-    // 解耦:选中该档的曲面即使关掉对唱开关也要拿到候选,渲染面再按本面档位放行和声行
-    // (和声走辅助行车道、同尺寸并发行不渲染,见 LyricCanvasMapper)。
-    val harmonyAsAux = com.eza.hyperglow.customization.auxHarmonyAsAux(
+    // --- 对唱并发行与和声辅助行(息屏 + 锁屏卡片)---
+    // 生产者已按时间轴重叠预计算候选(契约:投影不选行),这里只做策略与格式转换。
+    // [duetLine] 只承载**对唱并发行**(文本不同的另一声部),是否显示由各面「显示并发歌词
+    // (对唱)」开关门控;和声/伴唱独立走 [harmonyLines] 辅助文字车道(与翻译/转写并列),
+    // 不再占用唯一的并发行槽位——同一拍可以既有并发对唱又有和声辅助行。
+    // 诊断探针:并发行/和声行在投影层的入口/出口。
+    val harmonyEnabled = com.eza.hyperglow.customization.auxHarmonyShown(
         aodProfile?.secondaryMode ?: "Main only"
-    ) || com.eza.hyperglow.customization.auxHarmonyAsAux(
+    ) || com.eza.hyperglow.customization.auxHarmonyShown(
         lockscreenProfile?.secondaryMode ?: "Main only"
     )
     HookLogger.iThrottled("duet-proj", 5_000L, "AodStateProjector") {
         val incoming = state.duetLine
+        val incomingHarmony = state.harmonyLines
         "Duet proj: in=${incoming?.text?.take(16)} inWin=${incoming?.lineStartMs}..${incoming?.lineEndMs} " +
+            "harmony=${incomingHarmony.size} harmonyEnabled=$harmonyEnabled " +
             "duetConcurrent=${(aodProfile?.duetConcurrent ?: true) || (lockscreenProfile?.duetConcurrent ?: true)} " +
-            "harmonyAsAux=$harmonyAsAux " +
             "largeMeta=$showLargeMetadata active=$hasActiveLine duration=${state.durationMs}"
     }
     val duetConcurrent = (aodProfile?.duetConcurrent ?: true) ||
-        (lockscreenProfile?.duetConcurrent ?: true) ||
-        harmonyAsAux
+        (lockscreenProfile?.duetConcurrent ?: true)
+    fun toDisplayDuetLine(line: com.eza.hyperglow.producer.LyricDuetLine): AodDisplayDuetLine =
+        AodDisplayDuetLine(
+            text = line.text,
+            romanized = if (rejectJapaneseReading) "" else line.romanized,
+            translated = line.translated,
+            alignedRight = line.alignedRight,
+            alignedRightMarkers = line.alignedRightMarkers,
+            harmony = line.harmony,
+            lineStartMs = line.lineStartMs,
+            lineEndMs = line.lineEndMs,
+            words = line.words.map(::toDisplayWord)
+        )
+    val incomingDuet = state.duetLine?.takeIf { !it.harmony }
     val duetLine = if (!duetConcurrent || showLargeMetadata || !effectiveHasActiveLine) {
         null
     } else {
-        state.duetLine?.let { line ->
-            if (line.text.isBlank()) {
-                null
-            } else {
-                AodDisplayDuetLine(
-                    text = line.text,
-                    romanized = if (rejectJapaneseReading) "" else line.romanized,
-                    translated = line.translated,
-                    alignedRight = line.alignedRight,
-                    alignedRightMarkers = line.alignedRightMarkers,
-                    harmony = line.harmony,
-                    lineStartMs = line.lineStartMs,
-                    lineEndMs = line.lineEndMs,
-                    words = line.words.map(::toDisplayWord)
-                )
-            }
-        }
+        incomingDuet?.takeIf { line ->
+            line.text.isNotBlank() && !sameDuetLyricText(line.text, original)
+        }?.let(::toDisplayDuetLine)
+    }
+    val incomingHarmony = buildList {
+        addAll(state.harmonyLines)
+        state.duetLine?.takeIf { it.harmony }?.let(::add) // 兼容旧生产者仍把和声放 duetLine
+    }
+    val harmonyLines = if (!harmonyEnabled || showLargeMetadata || !effectiveHasActiveLine) {
+        emptyList()
+    } else {
+        val seen = ArrayList<String>(4)
+        incomingHarmony.mapNotNull { line ->
+            val text = line.text
+            if (text.isBlank() || sameDuetLyricText(text, original)) return@mapNotNull null
+            if (seen.any { sameDuetLyricText(it, text) }) return@mapNotNull null
+            seen += text
+            toDisplayDuetLine(line.copy(harmony = true))
+        }.take(AodStateWireLimits.MAX_HARMONY_LINES)
     }
 
     // --- 长间奏倒计时窗口(参考 HyperLyric「歌词长间奏显示倒计时圆点」)---
@@ -365,6 +376,13 @@ internal fun projectToDisplay(
     val interludeCountdownEnabled = (aodProfile?.interludeCountdown != false) ||
         (lockscreenProfile?.interludeCountdown != false)
     val interlude = interludeGap.takeIf { interludeCountdownEnabled && !showLargeMetadata }
+    // 多行栈「未唱几行」:与 nextLine 同一套门控。空档预览时下一行已占用主行槽位,
+    // 未唱行从第 2 条起;大元数据/无歌词/未同步时整组为空(与 nextLine="" 同语义)。
+    val upcomingLines = when {
+        showLargeMetadata || unsynced || noLyricsKind -> emptyList()
+        previewNextLine -> state.upcomingLines.drop(1).take(MULTI_LINE_NEXT_LINES_MAX)
+        else -> state.upcomingLines.take(MULTI_LINE_NEXT_LINES_MAX)
+    }
 
     return AodDisplayState(
         visible = original.isNotBlank(),
@@ -399,6 +417,7 @@ internal fun projectToDisplay(
         nextLine = nextLine,
         nextLineRomanized = nextLineRomanized,
         nextLineTranslated = nextLineTranslated,
+        upcomingLines = upcomingLines,
         metadata = metadata,
         title = state.title,
         artist = state.artist,
@@ -422,6 +441,7 @@ internal fun projectToDisplay(
         ruby = ruby,
         layoutGroups = layoutGroups,
         duetLine = duetLine,
+        harmonyLines = harmonyLines,
         weight = aodProfile?.weight ?: modes.weight,
         textSizeMode = aodProfile?.textSize ?: modes.textSize,
         textSizeCustom = aodProfile?.textSizeCustom ?: modes.textSizeCustom,

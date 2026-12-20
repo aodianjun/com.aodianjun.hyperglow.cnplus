@@ -456,10 +456,12 @@ class LyricInfoLyricProducer(
             ?.let { matchSupplementalLine(it, timedLines, romaLines)?.text }
             .orEmpty()
         val words = active?.words?.takeIf { it.isNotEmpty() }?.shiftedByOffset(lyricTimeOffsetMs)
+        // 有 timedLines 就说明整首是行级/词级歌词;尾奏清行(active==null)只是此刻无活动行,
+        // 不能报 NONE(投影层会把 NONE 当「真无歌词/纯音乐」,在尾奏里闪纯音乐占位)。
         val lyricKind = when {
-            active == null -> LyricKind.NONE
             words != null -> LyricKind.SYLLABLE
-            else -> LyricKind.LINE
+            timedLines.isNotEmpty() -> LyricKind.LINE
+            else -> LyricKind.NONE
         }
         val nextTimedLine = timedLines
             .firstOrNull { it.startMs > currentPositionMs }
@@ -471,6 +473,18 @@ class LyricInfoLyricProducer(
         val nextLineTranslated = nextTimedLine
             ?.let { matchSupplementalLine(it, timedLines, translationLines)?.text }
             .orEmpty()
+        // 多行栈「未唱几行」:从下一行起连续取非空行(上限与 wire 一致)。
+        val upcomingLines = run {
+            val start = timedLines.indexOf(nextTimedLine)
+            if (start < 0) emptyList() else buildList {
+                var index = start
+                while (index < timedLines.size && size < com.eza.hyperglow.customization.MULTI_LINE_NEXT_LINES_MAX) {
+                    val text = timedLines[index].text
+                    if (text.isNotBlank()) add(text)
+                    index++
+                }
+            }
+        }
         // nextLine 的选取比较保持原始坐标(与 Lyricon 路径同语义);仅发射值换算到显示时间轴。
         val nextLineStartMs = timedLines
             .asSequence()
@@ -489,7 +503,9 @@ class LyricInfoLyricProducer(
                     timedLines.map { DuetLineWindow(it.startMs, it.endMs, false) },
                     primaryIndex,
                     displayPos
-                )
+                ) { index ->
+                    !sameDuetLyricText(timedLines[index].text, active?.text.orEmpty())
+                }
             }
             timedLines.getOrNull(companionIndex)?.let { second ->
                 LyricDuetLine(
@@ -538,6 +554,7 @@ class LyricInfoLyricProducer(
             nextLine = nextLine,
             nextLineRomanized = nextLineRomanized,
             nextLineTranslated = nextLineTranslated,
+            upcomingLines = upcomingLines,
             duetLine = duetLine
         )
     }

@@ -606,6 +606,72 @@ class LyricProducerArbiterTest {
     }
 
     @Test
+    fun trackMismatch_switchesToSourceOnCurrentMediaSessionTrackAndRecovers() {
+        // 真机回归:Lyricon provider 卡在上一首「聘书」,实际 MediaSession(经 LyricInfo)
+        // 已是「Best Wishes」。位置还被 MediaSession 续命,旧歌词随新歌进度循环。
+        // 曲目标题持续不一致 → 切到标题匹配的 LyricInfo;Lyricon 追平后自动切回。
+        var now = 1_000L
+        val lyricon = FakeProducer(
+            LyricSource.LYRICON, ProducerConnection.CONNECTED,
+            state("lyricon", now).copy(title = "聘书", line = "旧歌词")
+        )
+        val lyricInfo = FakeProducer(
+            LyricSource.LYRICINFO, ProducerConnection.CONNECTED,
+            state("lyricinfo", now).copy(title = "Best Wishes", line = "actual lyric")
+        )
+        val arbiter = LyricProducerArbiter(arbiterMap(lyricon, lyricInfo)) { now }
+        arbiter.setPreference(LyricSource.LYRICON)
+        arbiter.referencePositionProvider = {
+            lyricInfo.state.value?.let { st ->
+                LyricReferencePosition(
+                    positionMs = st.positionMs,
+                    sampledAtElapsedMs = st.sampledAtElapsedMs,
+                    speed = st.speed,
+                    playing = st.playing,
+                    title = st.title,
+                    artist = st.artist
+                )
+            }
+        }
+
+        assertEquals("lyricon", arbiter.computeActiveOnce()?.producerId)
+
+        // 偏差未满持续窗(1.5s):保持原源,避开切歌瞬间元数据到达差。
+        now = 2_000L
+        lyricon.emit(state("lyricon", now).copy(title = "聘书", line = "旧歌词"))
+        lyricInfo.emit(state("lyricinfo", now).copy(title = "Best Wishes", line = "actual lyric"))
+        assertEquals("lyricon", arbiter.computeActiveOnce()?.producerId)
+
+        // 持续不一致超过 1.5s → 切到与 MediaSession 标题一致的 LyricInfo。
+        now = 3_000L
+        lyricon.emit(state("lyricon", now).copy(title = "聘书", line = "旧歌词"))
+        lyricInfo.emit(state("lyricinfo", now).copy(title = "Best Wishes", line = "actual lyric"))
+        assertEquals("lyricinfo", arbiter.computeActiveOnce()?.producerId)
+        assertEquals(LyricSource.LYRICINFO, arbiter.activeSource.value)
+
+        // Lyricon 收到新歌并追平标题 → 不再偏差,自动回到首选源。
+        now = 3_500L
+        lyricon.emit(
+            state("lyricon", now).copy(title = "Best Wishes", line = "actual lyric", generation = 2)
+        )
+        lyricInfo.emit(state("lyricinfo", now).copy(title = "Best Wishes", line = "actual lyric"))
+        assertEquals("lyricon", arbiter.computeActiveOnce()?.producerId)
+    }
+
+    @Test
+    fun trackTitlesMatch_normalizesPunctuationCaseAndSuffixes() {
+        assertTrue(trackTitlesMatch("聘书", "聘书"))
+        assertTrue(trackTitlesMatch("Best Wishes", "best wishes"))
+        assertTrue(trackTitlesMatch("Best Wishes", "Best Wishes (Live)"))
+        assertTrue(trackTitlesMatch("月华舞 - Remaster", "月华舞"))
+        assertFalse(trackTitlesMatch("聘书", "Best Wishes"))
+        assertFalse(trackTitlesMatch("月华舞", "月华似水"))
+        // 任一为空视为无法判定 → 视为匹配,不因缺字段误切源。
+        assertTrue(trackTitlesMatch("", "Best Wishes"))
+        assertTrue(trackTitlesMatch("聘书", ""))
+    }
+
+    @Test
     fun forcePreferredSource_doesNotAutoSwitch() {
         var now = 1_000L
         val lyricon = FakeProducer(

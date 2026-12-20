@@ -1,6 +1,8 @@
 package com.eza.hyperglow.hmc.lyrics
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,6 +33,71 @@ class HmcLyricsTest {
     fun placeholderOnlyLyricIsRejected() {
         val lines = LyricParse.parse("[00:01.00]纯音乐，请欣赏", null, null)
         assertTrue(HmcText.placeholderLines(lines))
+    }
+
+    @Test
+    fun concurrentOverlappingRowsProduceDuetCandidate() {
+        val lines = listOf(
+            LyricLine("first", null, 0, 10_000, true, null, null, null),
+            LyricLine("second", null, 4_000, 9_000, true, null, null, null)
+        )
+        // 主行 second(4..9s)唱到 5s:前一句 first(0..10s)仍覆盖当前位置,共享 5s → 并发行。
+        val duet = hmcDuetLineFor(lines, activeIndex = 1, rawPositionMs = 5_000L, offsetMs = 0)
+        assertNotNull(duet)
+        assertEquals("first", duet!!.text)
+        assertEquals(false, duet.harmony)
+        assertEquals(true, duet.alignedRight)
+        assertEquals(0L, duet.lineStartMs)
+        assertEquals(10_000L, duet.lineEndMs)
+        // 顺序行表首尾相接不误报并发行。
+        val sequential = listOf(
+            LyricLine("first", null, 0, 5_000, false, null, null, null),
+            LyricLine("second", null, 5_000, 10_000, false, null, null, null)
+        )
+        assertNull(hmcDuetLineFor(sequential, activeIndex = 1, rawPositionMs = 5_500L, offsetMs = 0))
+    }
+
+    @Test
+    fun lineBackgroundVocalProduceHarmonyAuxiliaryLine() {
+        val lead = LyricLine("main", null, 0, 10_000, false, null, null, null)
+        val bg = LyricLine("(echo)", null, 2_000, 4_000, false, null, null, null)
+        lead.addBackground(bg)
+        val harmony = hmcHarmonyLinesFor(lead, offsetMs = 0)
+        assertEquals(1, harmony.size)
+        assertTrue(harmony[0].harmony)
+        assertEquals("(echo)", harmony[0].text)
+        assertEquals(2_000L, harmony[0].lineStartMs)
+        assertEquals(4_000L, harmony[0].lineEndMs)
+        // 和声是辅助文字车道,不再占用对唱并发行槽位。
+        assertNull(
+            hmcDuetLineFor(listOf(lead), activeIndex = 0, rawPositionMs = 2_500L, offsetMs = 0)
+        )
+    }
+
+    @Test
+    fun sameTextBackgroundEchoIsNotDuplicated() {
+        val lead = LyricLine("main", null, 0, 10_000, false, null, null, null)
+        val bg = LyricLine("main", null, 2_000, 4_000, false, null, null, null)
+        lead.addBackground(bg)
+        assertNull(hmcDuetLineFor(listOf(lead), activeIndex = 0, rawPositionMs = 2_500L, offsetMs = 0))
+        assertTrue(hmcHarmonyLinesFor(lead, offsetMs = 0).isEmpty())
+    }
+
+    @Test
+    fun realConcurrentRowAndActiveLineBackgroundCoexist() {
+        val first = LyricLine("first", null, 0, 9_000, false, null, null, null)
+        val second = LyricLine("second", null, 4_000, 10_000, false, null, null, null)
+        second.addBackground(LyricLine("(echo)", null, 5_000, 8_000, false, null, null, null))
+        val duet = hmcDuetLineFor(
+            listOf(first, second), activeIndex = 1, rawPositionMs = 5_000L, offsetMs = 0
+        )
+        assertNotNull(duet)
+        assertEquals("first", duet!!.text)
+        assertEquals(false, duet.harmony)
+        val harmony = hmcHarmonyLinesFor(second, offsetMs = 0)
+        assertEquals(1, harmony.size)
+        assertEquals("(echo)", harmony[0].text)
+        assertTrue(harmony[0].harmony)
     }
 
     @Test

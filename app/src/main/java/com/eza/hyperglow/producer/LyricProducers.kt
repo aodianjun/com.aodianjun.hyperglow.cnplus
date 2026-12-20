@@ -56,7 +56,9 @@ object LyricProducers {
                     positionMs = state.positionMs,
                     sampledAtElapsedMs = state.sampledAtElapsedMs,
                     speed = state.speed,
-                    playing = state.playing
+                    playing = state.playing,
+                    title = state.title,
+                    artist = state.artist
                 )
             }
         }

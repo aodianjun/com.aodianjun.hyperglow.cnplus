@@ -85,6 +85,19 @@ internal object SystemUiCustomizationValidator {
                 cardMaterialTuning = rawLockscreen.cardMaterialTuning,
                 // 锁屏专属行为开关不随 linkSurfaces 继承息屏值;与 SceneCompiler 同源。
                 multiLineLyrics = rawLockscreen.multiLineLyrics,
+                multiLineHistoryLines = rawLockscreen.multiLineHistoryLines,
+                multiLineNextLines = rawLockscreen.multiLineNextLines,
+                multiLineBlur = rawLockscreen.multiLineBlur,
+                multiLineLineSpacing = rawLockscreen.multiLineLineSpacing,
+                multiLineActiveYPercent = rawLockscreen.multiLineActiveYPercent,
+                multiLineDistanceBlur = rawLockscreen.multiLineDistanceBlur,
+                multiLineBlurScalePercent = rawLockscreen.multiLineBlurScalePercent,
+                multiLineDistanceBlurStartLine = rawLockscreen.multiLineDistanceBlurStartLine,
+                multiLineDarkenPercent = rawLockscreen.multiLineDarkenPercent,
+                multiLineTextSizePercent = rawLockscreen.multiLineTextSizePercent,
+                multiLineActiveTextSizePercent = rawLockscreen.multiLineActiveTextSizePercent,
+                multiLineInactiveTextSizePercent = rawLockscreen.multiLineInactiveTextSizePercent,
+                multiLineTextShadow = rawLockscreen.multiLineTextShadow,
                 clockCollapse = rawLockscreen.clockCollapse,
                 musicIsland = rawLockscreen.musicIsland,
                 islandGestures = rawLockscreen.islandGestures,
@@ -188,6 +201,11 @@ internal object SystemUiCustomizationValidator {
             secondaryTextSizePercent = normalizeSecondaryTextSizePercent(
                 profile.secondaryTextSizePercent
             ),
+            lyricAutoSize = profile.lyricAutoSize,
+            lyricAutoSizeMinPercent = com.eza.hyperglow.customization
+                .normalizeLyricAutoSizeMinPercent(profile.lyricAutoSizeMinPercent),
+            lyricAutoSizeMaxPercent = com.eza.hyperglow.customization
+                .normalizeLyricAutoSizeMaxPercent(profile.lyricAutoSizeMaxPercent),
             lyricLineLimit = normalizeLyricLineLimit(profile.lyricLineLimit),
             metadataVisible = profile.metadataVisible && widgets.any { it.type == "metadata" },
             metadataAnchor = if (profile.metadataAnchor == "bottom") "bottom" else "top",

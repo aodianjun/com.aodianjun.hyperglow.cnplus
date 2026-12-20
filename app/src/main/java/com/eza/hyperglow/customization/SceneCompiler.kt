@@ -52,6 +52,20 @@ object SceneCompiler {
                 // 锁屏专属行为开关不随 linkSurfaces 继承息屏值:外观可以联动,这几个开关
                 // 是锁屏自己的,必须来自锁屏 profile。
                 multiLineLyrics = lockscreenSource.multiLineLyrics,
+                multiLineHistoryLines = lockscreenSource.multiLineHistoryLines,
+                multiLineNextLines = lockscreenSource.multiLineNextLines,
+                multiLineBlur = lockscreenSource.multiLineBlur,
+                multiLineLineSpacing = lockscreenSource.multiLineLineSpacing,
+                multiLineActiveYPercent = lockscreenSource.multiLineActiveYPercent,
+                multiLineDistanceBlur = lockscreenSource.multiLineDistanceBlur,
+                multiLineBlurScalePercent = lockscreenSource.multiLineBlurScalePercent,
+                multiLineDistanceBlurStartLine = lockscreenSource.multiLineDistanceBlurStartLine,
+                multiLineDarkenPercent = lockscreenSource.multiLineDarkenPercent,
+                multiLineTextSizePercent = lockscreenSource.multiLineTextSizePercent,
+                multiLineActiveTextSizePercent = lockscreenSource.multiLineActiveTextSizePercent,
+                multiLineInactiveTextSizePercent =
+                    lockscreenSource.multiLineInactiveTextSizePercent,
+                multiLineTextShadow = lockscreenSource.multiLineTextShadow,
                 clockCollapse = lockscreenSource.clockCollapse,
                 musicIsland = lockscreenSource.musicIsland,
                 islandGestures = lockscreenSource.islandGestures,
@@ -220,6 +234,13 @@ object SceneCompiler {
                 profile.secondaryTextSizePercent
             ),
             secondaryAutoSize = profile.secondaryAutoSize,
+            lyricAutoSize = profile.lyricAutoSize,
+            lyricAutoSizeMinPercent = normalizeLyricAutoSizeMinPercent(
+                profile.lyricAutoSizeMinPercent
+            ),
+            lyricAutoSizeMaxPercent = normalizeLyricAutoSizeMaxPercent(
+                profile.lyricAutoSizeMaxPercent
+            ),
             lyricLineLimit = normalizeLyricLineLimit(profile.lyricLineLimit),
             showNextLine = profile.showNextLine,
             secondaryNextLine = profile.secondaryNextLine,
@@ -264,6 +285,33 @@ object SceneCompiler {
                 else -> "Gradient"
             },
             multiLineLyrics = profile.multiLineLyrics,
+            multiLineHistoryLines = normalizeMultiLineHistoryLines(profile.multiLineHistoryLines),
+            multiLineNextLines = normalizeMultiLineNextLines(profile.multiLineNextLines),
+            multiLineBlur = normalizeMultiLineBlur(profile.multiLineBlur),
+            multiLineLineSpacing = normalizeMultiLineLineSpacing(profile.multiLineLineSpacing),
+            multiLineActiveYPercent = normalizeMultiLineActiveYPercent(
+                profile.multiLineActiveYPercent
+            ),
+            multiLineDistanceBlur = profile.multiLineDistanceBlur,
+            multiLineBlurScalePercent = normalizeMultiLineBlurScalePercent(
+                profile.multiLineBlurScalePercent
+            ),
+            multiLineDistanceBlurStartLine = normalizeMultiLineDistanceBlurStartLine(
+                profile.multiLineDistanceBlurStartLine
+            ),
+            multiLineDarkenPercent = normalizeMultiLineDarkenPercent(
+                profile.multiLineDarkenPercent
+            ),
+            multiLineTextSizePercent = normalizeMultiLineTextSizePercent(
+                profile.multiLineTextSizePercent
+            ),
+            multiLineActiveTextSizePercent = normalizeMultiLineTextSizePercent(
+                profile.multiLineActiveTextSizePercent
+            ),
+            multiLineInactiveTextSizePercent = normalizeMultiLineTextSizePercent(
+                profile.multiLineInactiveTextSizePercent
+            ),
+            multiLineTextShadow = profile.multiLineTextShadow,
             // 时钟收缩只在多行歌词栈启用时才有意义(2026-11-27).
             clockCollapse = profile.multiLineLyrics && (profile.clockCollapse ?: true),
             musicIsland = profile.musicIsland ?: profile.multiLineLyrics,

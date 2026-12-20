@@ -12,6 +12,7 @@ import android.os.SystemClock
 import com.eza.hyperglow.AppLog
 import com.eza.hyperglow.aod.AodRenderPreferences
 import com.eza.hyperglow.customization.LyricTimeOffset
+import com.eza.hyperglow.producer.DuetLineWindow
 import com.eza.hyperglow.producer.LyricDuetLine
 import com.eza.hyperglow.producer.LyricKind
 import com.eza.hyperglow.producer.LyricProducer
@@ -26,6 +27,8 @@ import com.eza.hyperglow.producer.ProducerConnection
 import com.eza.hyperglow.producer.ProducerEmitSequence
 import com.eza.hyperglow.producer.ProducerRenderModes
 import com.eza.hyperglow.producer.isLyricEligibleSource
+import com.eza.hyperglow.producer.sameDuetLyricText
+import com.eza.hyperglow.producer.selectDuetLineIndex
 import com.eza.hyperglow.producer.loadLyricTimeOffsetMs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -274,12 +277,30 @@ class HmcLyricProducer(
         val now = clock()
         val displayPos = LyricTimeOffset.displayPositionMs(currentPositionMs, offsetMs)
         val active = activeLine(displayPos)
+        val activeIndex = active?.let { lines.indexOf(it) } ?: -1
         val next = lines.firstOrNull { it.start() > displayPos }
+        // 多行栈未唱行:从下一行起连续取非空行(上限与 wire 一致)。
+        val upcomingLines = run {
+            val start = lines.indexOf(next)
+            if (start < 0) emptyList() else buildList {
+                var index = start
+                while (index < lines.size &&
+                    size < com.eza.hyperglow.customization.MULTI_LINE_NEXT_LINES_MAX
+                ) {
+                    val text = lines[index].text().orEmpty()
+                    if (text.isNotBlank()) add(text)
+                    index++
+                }
+            }
+        }
         val words = active?.let { wordList(it, offsetMs) }
+        // lyricKind 描述的是曲目歌词形态(行级/词级/无歌词),不是「当前有没有活动行」:
+        // 前奏/尾奏/长间奏里 activeLine 为 null 时仍是有 timed 歌词的曲目,报 NONE 会让
+        // 投影层按「真无歌词/纯音乐」处理(显示纯音乐占位/清掉空档预览)。
         val kind = when {
-            active == null -> LyricKind.NONE
-            words != null -> LyricKind.SYLLABLE
-            else -> LyricKind.LINE
+            active != null && words != null -> LyricKind.SYLLABLE
+            lines.isNotEmpty() -> LyricKind.LINE
+            else -> LyricKind.NONE
         }
         mutableState.value = LyricProducerState(
             producerId = PRODUCER_ID,
@@ -294,7 +315,7 @@ class HmcLyricProducer(
             line = active?.text().orEmpty(),
             romanizedLine = active?.roma().orEmpty(),
             translatedLine = active?.translation().orEmpty(),
-            lineIndex = active?.let { lines.indexOf(it) } ?: -1,
+            lineIndex = activeIndex,
             positionMs = displayPos,
             durationMs = t.durationMs,
             sampledAtElapsedMs = now,
@@ -320,7 +341,9 @@ class HmcLyricProducer(
             nextLine = next?.text().orEmpty(),
             nextLineRomanized = next?.roma().orEmpty(),
             nextLineTranslated = next?.translation().orEmpty(),
-            duetLine = null,
+            upcomingLines = upcomingLines,
+            duetLine = hmcDuetLineFor(lines, activeIndex, displayPos, offsetMs),
+            harmonyLines = hmcHarmonyLinesFor(active, offsetMs),
         )
     }
 
@@ -339,36 +362,8 @@ class HmcLyricProducer(
      * each syllable covers; [LyricLine] stores character ends, so the starts are the previous
      * end.
      */
-    private fun wordList(line: LyricLine, offset: Int): List<LyricWord>? {
-        val starts = line.sylStart() ?: return null
-        val ends = line.sylEnd() ?: return null
-        val chars = line.charEnd() ?: return null
-        if (starts.isEmpty() || starts.size != ends.size || starts.size != chars.size) return null
-        val text = line.text().orEmpty()
-        if (text.isEmpty()) return null
-        val out = ArrayList<LyricWord>(starts.size)
-        var from = 0
-        for (k in starts.indices) {
-            val to = chars[k].coerceIn(from, text.length)
-            if (to <= from) {
-                from = to
-                continue
-            }
-            out.add(
-                LyricWord(
-                    text = text.substring(from, to),
-                    romanized = "",
-                    startMs = LyricTimeOffset.displayMs(starts[k].toLong(), offset),
-                    endMs = LyricTimeOffset.displayMs(ends[k].toLong(), offset),
-                    boundaryAfter = k < starts.lastIndex,
-                    sourceStart = from,
-                    sourceEnd = to,
-                )
-            )
-            from = to
-        }
-        return out.takeIf { it.isNotEmpty() }
-    }
+    private fun wordList(line: LyricLine, offset: Int): List<LyricWord>? =
+        hmcWordList(line, offset)
 
     override fun fullSongSnapshot(): LyricSongSnapshot? {
         val t = track ?: return null
@@ -413,4 +408,119 @@ class HmcLyricProducer(
             font = "spotify",
         )
     }
+}
+
+
+/**
+ * HMC 歌词行的词级映射:每个音节覆盖文本 [from,to),时间换算到显示时间轴。
+ */
+internal fun hmcWordList(line: LyricLine, offsetMs: Int): List<LyricWord>? {
+    val starts = line.sylStart() ?: return null
+    val ends = line.sylEnd() ?: return null
+    val chars = line.charEnd() ?: return null
+    if (starts.isEmpty() || starts.size != ends.size || starts.size != chars.size) return null
+    val text = line.text().orEmpty()
+    if (text.isEmpty()) return null
+    val out = ArrayList<LyricWord>(starts.size)
+    var from = 0
+    for (k in starts.indices) {
+        val to = chars[k].coerceIn(from, text.length)
+        if (to <= from) {
+            from = to
+            continue
+        }
+        out.add(
+            LyricWord(
+                text = text.substring(from, to),
+                romanized = "",
+                startMs = LyricTimeOffset.displayMs(starts[k].toLong(), offsetMs),
+                endMs = LyricTimeOffset.displayMs(ends[k].toLong(), offsetMs),
+                boundaryAfter = k < starts.lastIndex,
+                sourceStart = from,
+                sourceEnd = to,
+            )
+        )
+        from = to
+    }
+    return out.takeIf { it.isNotEmpty() }
+}
+
+/**
+ * HMC 歌词源的对唱并发行候选:
+ * 1. 活动行自带伴唱/x-bg(parser 挂在 `LyricLine.backgrounds`,含自己的词窗)——优先作为
+ *    和声行下发(小字号辅助行车道,两行同时唱);
+ * 2. 否则按时间窗重叠选另一唱词行(对唱,`selectDuetLineIndex`,与 Lyricon/LyricInfo 同源),
+ *    不再恒为 null。
+ *
+ * [rawPositionMs] 与行表同为原始媒体坐标(未减 offset),[offsetMs] 仅换算下发时间窗。
+ */
+internal fun hmcDuetLineFor(
+    lines: List<LyricLine>,
+    activeIndex: Int,
+    rawPositionMs: Long,
+    offsetMs: Int
+): LyricDuetLine? {
+    val active = lines.getOrNull(activeIndex) ?: return null
+    val activeText = active.text().orEmpty()
+    // 只找另一句真正并发的唱词行(不同文本);行内 x-bg 和声由 [hmcHarmonyLinesFor] 独立走
+    // 辅助文字车道,不再占用唯一的并发行槽位。
+    if (lines.size >= 2) {
+        val windows = lines.map {
+            DuetLineWindow(
+                startMs = it.start().toLong(),
+                endMs = it.end().toLong(),
+                isInterlude = false,
+                isBackground = false
+            )
+        }
+        val companionIndex = selectDuetLineIndex(windows, activeIndex, rawPositionMs) { index ->
+            !sameDuetLyricText(lines[index].text().orEmpty(), activeText)
+        }
+        val second = lines.getOrNull(companionIndex)
+        val text = second?.text().orEmpty()
+        if (second != null && text.isNotBlank() &&
+            !sameDuetLyricText(text, activeText)
+        ) {
+            return LyricDuetLine(
+                text = text,
+                romanized = second.roma().orEmpty(),
+                translated = second.translation().orEmpty(),
+                alignedRight = second.opposite(),
+                alignedRightMarkers = second.opposite(),
+                lineStartMs = LyricTimeOffset.displayMs(second.start().toLong(), offsetMs),
+                lineEndMs = LyricTimeOffset.displayMs(second.end().toLong(), offsetMs),
+                words = hmcWordList(second, offsetMs).orEmpty()
+            )
+        }
+    }
+    return null
+}
+
+/**
+ * 当前行的和声/伴唱辅助文字行(独立于并发对唱 `duetLine`):取该行所有 x-bg 行内伴唱,
+ * 过滤与主行同文的重复回声(去括号/标点/空白后相同)及彼此重复项。渲染侧按本面
+ * 「辅助文字」多选的「和声」项走小字号辅助车道,与翻译/转写并列,不再占用对唱槽位。
+ */
+internal fun hmcHarmonyLinesFor(active: LyricLine?, offsetMs: Int): List<LyricDuetLine> {
+    if (active == null) return emptyList()
+    val activeText = active.text().orEmpty()
+    val out = ArrayList<LyricDuetLine>(2)
+    for (bg in active.backgrounds()) {
+        val text = bg.text().orEmpty()
+        if (text.isBlank()) continue
+        if (sameDuetLyricText(text, activeText)) continue
+        if (out.any { sameDuetLyricText(text, it.text) }) continue
+        out += LyricDuetLine(
+            text = text,
+            romanized = bg.roma().orEmpty(),
+            translated = bg.translation().orEmpty(),
+            alignedRight = bg.opposite(),
+            alignedRightMarkers = bg.opposite(),
+            harmony = true,
+            lineStartMs = LyricTimeOffset.displayMs(bg.start().toLong(), offsetMs),
+            lineEndMs = LyricTimeOffset.displayMs(bg.end().toLong(), offsetMs),
+            words = hmcWordList(bg, offsetMs).orEmpty()
+        )
+    }
+    return out
 }

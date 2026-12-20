@@ -5,6 +5,7 @@ import android.os.RemoteCallbackList
 import android.os.SystemClock
 import com.eza.hyperglow.AppLog
 import com.eza.hyperglow.customization.CompiledCustomization
+import com.eza.hyperglow.customization.MULTI_LINE_NEXT_LINES_MAX
 import com.eza.hyperglow.root.HookLogger
 import com.eza.hyperglow.root.customization.CompiledCustomizationBundleCodec
 import com.eza.hyperglow.root.customization.SpriteWire
@@ -50,6 +51,8 @@ data class AodDisplayState(
     /** 下一行歌词的辅助文字(音标/翻译);「显示第二行辅助文字」消费。 */
     val nextLineRomanized: String = "",
     val nextLineTranslated: String = "",
+    /** 当前行之后的连续未唱行文本(多行栈「未唱几行」消费;第 1 条与 [nextLine] 同源)。 */
+    val upcomingLines: List<String> = emptyList(),
     /** 文档级默认组装值(按文档级 metadataParts/metadataSeparators 组装),降级/旧消费方兜底。 */
     val metadata: String = "",
     /** 原始歌名/歌手/专辑:随快照下发,由各渲染面按自己的「歌曲信息内容」重新组装(per-surface)。 */
@@ -100,6 +103,8 @@ data class AodDisplayState(
     val layoutGroups: List<AodDisplayLayoutGroup> = emptyList(),
     /** 对唱并发行(仅息屏消费);null = 无并发行或「显示并发歌词(对唱)」已关。 */
     val duetLine: AodDisplayDuetLine? = null,
+    /** 和声/伴唱辅助文字行(独立于对唱并发行,走辅助文字车道)。 */
+    val harmonyLines: List<AodDisplayDuetLine> = emptyList(),
     /**
      * 长间奏窗口(v10,参考 HyperLyric 倒计时圆点):上一行 end .. 下一行 start 的原始空隙
      * (投影层判定 ≥4s 才携带);0/0 = 无。渲染面按本面开关与「显示下一行」映射解析。
@@ -694,6 +699,60 @@ internal fun normalizeAodDisplayState(state: AodDisplayState): AodDisplayState {
             )
         }
     }
+    // 和声/伴唱辅助文字行:与 duetLine 同一套钳制(文本/时间窗/词级时间),但独立于
+    // 对唱并发行;与主行同文或彼此重复的整条丢弃,上限 MAX_HARMONY_LINES。
+    val harmonyLines = run {
+        val seen = ArrayList<String>(AodStateWireLimits.MAX_HARMONY_LINES)
+        state.harmonyLines.asSequence()
+            .take(AodStateWireLimits.MAX_HARMONY_LINES)
+            .mapNotNull { line ->
+                val text = line.text.normalizeAodWireText(AodStateWireLimits.MAX_LYRIC_CHARS)
+                if (text.isEmpty()) return@mapNotNull null
+                if (com.eza.hyperglow.producer.sameDuetLyricText(text, original)) {
+                    return@mapNotNull null
+                }
+                if (seen.any { com.eza.hyperglow.producer.sameDuetLyricText(it, text) }) {
+                    return@mapNotNull null
+                }
+                val startMs = line.lineStartMs.coerceAtLeast(0L).let {
+                    if (duration > 0L) it.coerceAtMost(duration) else it
+                }
+                val endMs = line.lineEndMs.coerceAtLeast(line.lineStartMs.coerceAtLeast(0L)).let {
+                    if (duration > 0L) it.coerceAtMost(duration) else it
+                }
+                seen += text
+                AodDisplayDuetLine(
+                    text = text,
+                    romanized = line.romanized.normalizeAodWireText(AodStateWireLimits.MAX_LYRIC_CHARS),
+                    translated = line.translated.normalizeAodWireText(AodStateWireLimits.MAX_LYRIC_CHARS),
+                    alignedRight = line.alignedRight,
+                    alignedRightMarkers = line.alignedRightMarkers,
+                    harmony = true,
+                    lineStartMs = startMs,
+                    lineEndMs = endMs,
+                    words = line.words.asSequence().take(AodStateWireLimits.MAX_WORDS).mapNotNull { word ->
+                        val wordText = word.text.sanitizeUtf16()
+                            .takeUtf16Prefix(AodStateWireLimits.MAX_LYRIC_CHARS)
+                        if (wordText.isEmpty()) return@mapNotNull null
+                        val wordStart = word.startMs.coerceAtLeast(0L).let {
+                            if (duration > 0L) it.coerceAtMost(duration) else it
+                        }
+                        word.copy(
+                            text = wordText,
+                            romanized = word.romanized.sanitizeUtf16()
+                                .takeUtf16Prefix(AodStateWireLimits.MAX_LYRIC_CHARS),
+                            startMs = wordStart,
+                            endMs = word.endMs.coerceAtLeast(wordStart).let {
+                                if (duration > 0L) it.coerceAtMost(duration) else it
+                            },
+                            sourceStart = -1,
+                            sourceEnd = -1
+                        )
+                    }.toList()
+                )
+            }
+            .toList()
+    }
     // 长间奏窗口:两端钳到歌长,半截/退化窗口整体清零(fail-closed:宁可不显示圆点,
     // 不携带越界或半截窗口让渲染面画出错位的倒计时)。
     val interludeStartMs = state.interludeStartMs.coerceAtLeast(0L).let {
@@ -703,6 +762,14 @@ internal fun normalizeAodDisplayState(state: AodDisplayState): AodDisplayState {
         if (duration > 0L) it.coerceAtMost(duration) else it
     }
     val interludeValid = interludeStartMs > 0L && interludeEndMs > interludeStartMs
+    // 多行栈未唱行:逐条净化/去空/截断;超过上限的尾行直接丢弃(可选增强,不拒整包)。
+    // 先于预算裁剪计算,并计入 baseTexts——wire 校验把 upcomingLines 计进同一 48KiB
+    // 文本聚合预算;漏计会让「裁剪后编码通过、解码拒收」整包丢失(提高到 5 行后更易触发)。
+    val upcomingLines = state.upcomingLines.asSequence()
+        .map { it.normalizeAodWireText(AodStateWireLimits.MAX_LYRIC_CHARS) }
+        .filter { it.isNotEmpty() }
+        .take(MULTI_LINE_NEXT_LINES_MAX)
+        .toList()
     val fitted = fitAodEnhancementBudget(
         baseTexts = listOf(
             original,
@@ -710,7 +777,8 @@ internal fun normalizeAodDisplayState(state: AodDisplayState): AodDisplayState {
             translated,
             nextLine,
             nextLineRomanized,
-            nextLineTranslated,
+            nextLineTranslated
+        ) + upcomingLines + listOf(
             metadata,
             title,
             artist,
@@ -721,7 +789,8 @@ internal fun normalizeAodDisplayState(state: AodDisplayState): AodDisplayState {
         translationWords = translationWords,
         ruby = ruby,
         groups = layoutGroups,
-        duetLine = duetLine
+        duetLine = duetLine,
+        harmonyLines = harmonyLines
     )
     // 歌曲图片:超限/半截帧整帧丢弃(fail-closed:宁可不显示,不显示超界或残缺帧)。
     val artworkJpeg = state.artworkJpeg.takeIf {
@@ -765,6 +834,7 @@ internal fun normalizeAodDisplayState(state: AodDisplayState): AodDisplayState {
         nextLine = nextLine,
         nextLineRomanized = nextLineRomanized,
         nextLineTranslated = nextLineTranslated,
+        upcomingLines = upcomingLines,
         metadata = metadata,
         title = title,
         artist = artist,
@@ -784,6 +854,7 @@ internal fun normalizeAodDisplayState(state: AodDisplayState): AodDisplayState {
         ruby = fitted.ruby,
         layoutGroups = fitted.groups,
         duetLine = fitted.duetLine,
+        harmonyLines = fitted.harmonyLines,
         weight = normalizeAodWeight(state.weight),
         textSizeMode = normalizeAodTextSize(state.textSizeMode),
         textSizeCustom = state.textSizeCustom.coerceIn(0, 500),
@@ -855,6 +926,7 @@ private fun AodDisplayState.toWireMessage(
             nextLine = nextLine,
             nextLineRomanized = nextLineRomanized,
             nextLineTranslated = nextLineTranslated,
+            upcomingLines = upcomingLines,
             metadata = metadata,
             title = title,
             artist = artist,
@@ -925,32 +997,33 @@ private fun AodDisplayState.toWireMessage(
             artworkKey = artworkKey,
             interludeStartMs = interludeStartMs,
             interludeEndMs = interludeEndMs,
-            duetLine = duetLine?.let { line ->
-                AodStateWireDuetLine(
-                    text = line.text,
-                    romanized = line.romanized,
-                    translated = line.translated,
-                    alignedRight = line.alignedRight,
-                    alignedRightMarkers = line.alignedRightMarkers,
-                    harmony = line.harmony,
-                    lineStartMs = line.lineStartMs,
-                    lineEndMs = line.lineEndMs,
-                    words = line.words.map { word ->
-                        AodStateWireWord(
-                            text = word.text,
-                            romanized = word.romanized,
-                            startMs = word.startMs,
-                            endMs = word.endMs,
-                            boundaryAfter = word.boundaryAfter,
-                            sourceStart = word.sourceStart,
-                            sourceEnd = word.sourceEnd
-                        )
-                    }
-                )
-            }
+            duetLine = duetLine?.toWireDuetLine(),
+            harmonyLines = harmonyLines.map { line -> line.toWireDuetLine() }
         )
     )
 }
+
+private fun AodDisplayDuetLine.toWireDuetLine(): AodStateWireDuetLine = AodStateWireDuetLine(
+    text = text,
+    romanized = romanized,
+    translated = translated,
+    alignedRight = alignedRight,
+    alignedRightMarkers = alignedRightMarkers,
+    harmony = harmony,
+    lineStartMs = lineStartMs,
+    lineEndMs = lineEndMs,
+    words = words.map { word ->
+        AodStateWireWord(
+            text = word.text,
+            romanized = word.romanized,
+            startMs = word.startMs,
+            endMs = word.endMs,
+            boundaryAfter = word.boundaryAfter,
+            sourceStart = word.sourceStart,
+            sourceEnd = word.sourceEnd
+        )
+    }
+)
 
 internal fun trimAodSourceRange(
     sourceTextLength: Int,
@@ -1009,7 +1082,8 @@ private data class FittedAodEnhancements(
     val translationWords: List<AodDisplayWord>,
     val ruby: List<AodDisplayRuby>,
     val groups: List<AodDisplayLayoutGroup>,
-    val duetLine: AodDisplayDuetLine?
+    val duetLine: AodDisplayDuetLine?,
+    val harmonyLines: List<AodDisplayDuetLine>
 )
 
 private fun fitAodEnhancementBudget(
@@ -1019,7 +1093,8 @@ private fun fitAodEnhancementBudget(
     translationWords: List<AodDisplayWord>,
     ruby: List<AodDisplayRuby>,
     groups: List<AodDisplayLayoutGroup>,
-    duetLine: AodDisplayDuetLine?
+    duetLine: AodDisplayDuetLine?,
+    harmonyLines: List<AodDisplayDuetLine>
 ): FittedAodEnhancements {
     var used = 0
     fun fits(values: List<String>): Boolean {
@@ -1038,26 +1113,43 @@ private fun fitAodEnhancementBudget(
     val keptTranslationWords = translationWords.takeWhile { accept(it.text, it.romanized) }
     val keptRuby = ruby.takeWhile { accept(it.reading) }
     val keptGroups = groups.takeWhile { accept(it.kind) }
-    // 对唱并发行：整条装下才保留。条数用裁剪后的主行词数（wire 校验的是最终快照的
-    // words.size + duet.words.size），字节口径与 isValidSnapshot 并发行段同序
-    // （文本 → 罗马音 → 译文 → 词表逐条的文本/罗马音）。
-    val keptDuetLine = duetLine?.takeIf { line ->
-        val duetTexts = buildList {
-            add(line.text)
-            add(line.romanized)
-            add(line.translated)
-            for (word in line.words) {
-                add(word.text)
-                add(word.romanized)
-            }
+    fun lineTexts(line: AodDisplayDuetLine): List<String> = buildList {
+        add(line.text)
+        add(line.romanized)
+        add(line.translated)
+        for (word in line.words) {
+            add(word.text)
+            add(word.romanized)
         }
-        keptWords.size + line.words.size <= AodStateWireLimits.MAX_WORDS && fits(duetTexts)
+    }
+    // 对唱并发行：整条装下才保留。条数用裁剪后的主行词数（wire 校验的是最终快照的
+    // words.size + duet.words.size + harmony words.size），字节口径与 isValidSnapshot
+    // 并发行/和声段同序（文本 → 罗马音 → 译文 → 词表逐条的文本/罗马音）。
+    val keptDuetLine = duetLine?.takeIf { line ->
+        keptWords.size + line.words.size <= AodStateWireLimits.MAX_WORDS &&
+            fits(lineTexts(line))
+    }
+    if (keptDuetLine != null) {
+        lineTexts(keptDuetLine).forEach { used += aodUtf8Bytes(it) }
+    }
+    val keptHarmonyLines = ArrayList<AodDisplayDuetLine>(harmonyLines.size)
+    var totalWords = keptWords.size + (keptDuetLine?.words?.size ?: 0)
+    for (line in harmonyLines) {
+        if (keptHarmonyLines.size >= AodStateWireLimits.MAX_HARMONY_LINES) break
+        val texts = lineTexts(line)
+        if (totalWords + line.words.size > AodStateWireLimits.MAX_WORDS || !fits(texts)) {
+            continue
+        }
+        texts.forEach { used += aodUtf8Bytes(it) }
+        totalWords += line.words.size
+        keptHarmonyLines += line
     }
     return FittedAodEnhancements(
         words = keptWords,
         translationWords = keptTranslationWords,
         ruby = keptRuby,
         groups = keptGroups,
-        duetLine = keptDuetLine
+        duetLine = keptDuetLine,
+        harmonyLines = keptHarmonyLines
     )
 }

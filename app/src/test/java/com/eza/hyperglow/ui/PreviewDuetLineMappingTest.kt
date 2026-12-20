@@ -6,6 +6,7 @@ import com.eza.hyperglow.producer.LyricWord
 import com.eza.hyperglow.producer.ProducerRenderModes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -16,7 +17,10 @@ import org.junit.Test
  */
 class PreviewDuetLineMappingTest {
 
-    private fun state(duetLine: LyricDuetLine?) = LyricProducerState(
+    private fun state(
+        duetLine: LyricDuetLine?,
+        harmonyLines: List<LyricDuetLine> = emptyList()
+    ) = LyricProducerState(
         producerId = "test",
         generation = 1,
         sequence = 1L,
@@ -38,23 +42,41 @@ class PreviewDuetLineMappingTest {
         receivedAtElapsedMs = 0L,
         words = null,
         renderModes = ProducerRenderModes("", "", 100, "", "", "", "", "", "", ""),
-        duetLine = duetLine
+        duetLine = duetLine,
+        harmonyLines = harmonyLines
     )
 
     @Test
+    fun newHarmonyChannelMapsIndependentlyAndDedupes() {
+        val st = state(
+            duetLine = LyricDuetLine(text = "second", lineStartMs = 0L, lineEndMs = 5_000L),
+            harmonyLines = listOf(
+                LyricDuetLine(text = "回声", harmony = true, lineStartMs = 0L, lineEndMs = 5_000L),
+                LyricDuetLine(text = "（回声）", harmony = true, lineStartMs = 0L, lineEndMs = 5_000L),
+                LyricDuetLine(text = "（主行）", harmony = true, lineStartMs = 0L, lineEndMs = 5_000L)
+            )
+        )
+        assertEquals("second", st.toPreviewDuetLine(duetMarkers = false)?.text)
+        val harmony = st.toPreviewHarmonyLines(duetMarkers = false).single()
+        assertEquals("回声", harmony.text)
+        assertEquals(true, harmony.harmony)
+    }
+
+    @Test
     fun harmonyFlagPassesThroughTheLivePreviewMapping() {
-        // 和声行(role=BG 的 x-bg 回声)原样过面:预览渲染侧据此走辅助行车道,与实机
-        // AodStateProjector → wire → 画布的同名标记同源。
-        val mapped = state(
+        // 和声行(role=BG 的 x-bg 回声)走独立辅助文字行通道与实机同源,不占对唱槽位。
+        val producerState = state(
             LyricDuetLine(
                 text = "(人间百相总让我神往)",
                 harmony = true,
                 lineStartMs = 0L,
                 lineEndMs = 5_000L
             )
-        ).toPreviewDuetLine(duetMarkers = false)
-        assertEquals(true, mapped?.harmony)
-        assertEquals("(人间百相总让我神往)", mapped?.text)
+        )
+        assertNull(producerState.toPreviewDuetLine(duetMarkers = false))
+        val mapped = producerState.toPreviewHarmonyLines(duetMarkers = false).single()
+        assertEquals(true, mapped.harmony)
+        assertEquals("(人间百相总让我神往)", mapped.text)
     }
 
     @Test
@@ -70,7 +92,7 @@ class PreviewDuetLineMappingTest {
     fun markerStrippingAndAlignmentStillApplyWithHarmony() {
         // 标记识别开启时按标记版选分侧并剥文本/词表(与实机 LyricCanvasMapper 同口径);
         // 和声身份与标记剥离正交,两者同时生效。
-        val mapped = state(
+        val producerState = state(
             LyricDuetLine(
                 text = "（女）(回声)",
                 alignedRight = false,
@@ -80,11 +102,13 @@ class PreviewDuetLineMappingTest {
                 lineEndMs = 5_000L,
                 words = listOf(LyricWord("（女）(回声)", "", 0L, 5_000L, true, -1, -1))
             )
-        ).toPreviewDuetLine(duetMarkers = true)
-        assertEquals("(回声)", mapped?.text)
-        assertEquals(true, mapped?.alignedRight)
-        assertEquals(true, mapped?.harmony)
-        assertEquals("(回声)", mapped?.words?.firstOrNull()?.text)
+        )
+        assertNull(producerState.toPreviewDuetLine(duetMarkers = true))
+        val mapped = producerState.toPreviewHarmonyLines(duetMarkers = true).single()
+        assertEquals("(回声)", mapped.text)
+        assertEquals(true, mapped.alignedRight)
+        assertEquals(true, mapped.harmony)
+        assertEquals("(回声)", mapped.words.firstOrNull()?.text)
     }
 
     @Test
@@ -92,6 +116,11 @@ class PreviewDuetLineMappingTest {
         // 文本为空整条丢弃(防御性口径:生产者的候选恒非空,投影/预览两侧都不放空行上屏)。
         assertNull(
             state(LyricDuetLine(text = "   ", harmony = true)).toPreviewDuetLine(duetMarkers = false)
+        )
+        assertTrue(
+            state(
+                LyricDuetLine(text = "   ", harmony = true)
+            ).toPreviewHarmonyLines(duetMarkers = false).isEmpty()
         )
     }
 

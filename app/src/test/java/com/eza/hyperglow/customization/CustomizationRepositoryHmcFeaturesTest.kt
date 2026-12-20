@@ -1,6 +1,7 @@
 package com.eza.hyperglow.customization
 
 import com.eza.hyperglow.root.customization.CompiledCustomizationBundleCodec
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,7 +26,15 @@ class CustomizationRepositoryHmcFeaturesTest {
             clockCollapse = true,
             musicIsland = true,
             islandGestures = true,
-            mediaCardTitleTap = true
+            mediaCardTitleTap = true,
+            multiLineActiveYPercent = 40,
+            multiLineBlurScalePercent = 150,
+            multiLineDistanceBlurStartLine = 3,
+            multiLineDarkenPercent = 175,
+            multiLineTextSizePercent = 120,
+            multiLineActiveTextSizePercent = 130,
+            multiLineInactiveTextSizePercent = 80,
+            multiLineTextShadow = false
         )
         val document = SceneCompiler.safeDefaultDocument().copy(
             profiles = mapOf(
@@ -42,6 +51,14 @@ class CustomizationRepositoryHmcFeaturesTest {
         assertTrue(loaded.musicIsland == true)
         assertTrue(loaded.islandGestures == true)
         assertTrue(loaded.mediaCardTitleTap == true)
+        assertEquals(40, loaded.multiLineActiveYPercent)
+        assertEquals(150, loaded.multiLineBlurScalePercent)
+        assertEquals(3, loaded.multiLineDistanceBlurStartLine)
+        assertEquals(175, loaded.multiLineDarkenPercent)
+        assertEquals(120, loaded.multiLineTextSizePercent)
+        assertEquals(130, loaded.multiLineActiveTextSizePercent)
+        assertEquals(80, loaded.multiLineInactiveTextSizePercent)
+        assertEquals(false, loaded.multiLineTextShadow)
     }
 
     @Test

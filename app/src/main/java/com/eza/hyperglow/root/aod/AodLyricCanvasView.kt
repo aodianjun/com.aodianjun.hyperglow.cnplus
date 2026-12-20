@@ -398,6 +398,11 @@ internal class AodLyricCanvasView(
     /** 暂停停转时冻结的旋转角:节拍门停后偶发重绘不推进角度,恢复播放前保持停转时刻画面。 */
     private var lastArtworkSpinAngle = 0f
     private val originalPaint = paint(27f, Color.WHITE, Typeface.NORMAL)
+    /** applyContentStyle 配置的基准主歌词字号(px);buildOriginalLayout 的自适应缩放以此为基准。 */
+    private var configuredOriginalTextSizePx = 0f
+    /** 主歌词自适应拟合缓存(内容/宽度/字号基准不变时复用缩放系数)。 */
+    private var mainFitCacheKey: MainFitCacheKey? = null
+    private var mainFitCacheScale = 1f
     /** 切歌开场占位里歌手段的歌词字号 Paint(字号按 metadataArtistSizePercent 缩放)。 */
     private val introArtistPaint =
         paint(27f * SONG_INFO_ARTIST_SCALE, Color.WHITE, Typeface.NORMAL)
@@ -725,11 +730,15 @@ internal class AodLyricCanvasView(
             nextContent.lineEndMs,
             nextContent.words,
             nextContent.speed,
-            // 辅助文字逐字效果:确有第一行辅助文字行时独立驱动帧(主行进度效果 None 也照常)。
-            auxKaraoke = nextContent.secondaryWordKaraoke && hasFirstLineAuxText(
-                nextContent.secondaryMode,
-                nextContent.romanized,
-                nextContent.translated
+            // 辅助文字逐字效果:第一行辅助文字/和声辅助行存在时独立驱动帧(主行进度效果
+            // None 也照常)。
+            auxKaraoke = nextContent.secondaryWordKaraoke && (
+                hasFirstLineAuxText(
+                    nextContent.secondaryMode,
+                    nextContent.romanized,
+                    nextContent.translated
+                ) || nextContent.harmonyLines.any { it.text.isNotBlank() } ||
+                    nextContent.duetLine?.harmony == true
             ),
             // 自定义单词效果逐帧求值,必须续帧。
             hasWordEffect = nextContent.wordEffect != null
@@ -739,8 +748,10 @@ internal class AodLyricCanvasView(
             resolveAlignmentMode(nextContent.alignmentMode, nextContent.alignedRight)
         )
         applyContentStyle(nextContent)
-        currentRenderStyle = captureRenderStyle()
         rebuildLayout()
+        // 自适应主歌词字号在 rebuildLayout 内算出并写入 originalPaint/rubyPaint,
+        // 样式快照必须在布局之后捕获,换行过渡的退场层才用同一最终字号。
+        currentRenderStyle = captureRenderStyle()
         resolvePendingLineTransition()
         syncCadence()
         invalidate()
@@ -871,6 +882,21 @@ internal class AodLyricCanvasView(
 
     /** 内容块最宽行的宽度(view 坐标);无内容时为 0。 */
     fun contentWidthPx(): Float = widestContentLineWidth(layout)
+
+    /**
+     * 主行(ORIGINAL)的纵向中心相对内容块上沿的偏移(view 坐标,px)。多行栈用它把
+     * 当前演唱行锚在槽位中心,并让并发/对唱行插到主行下方与下一行之间的间隙里;
+     * 没有主行时回落内容块中心。
+     */
+    fun originalRowCenterOffsetPx(): Float {
+        val state = layout
+        val bounds = verticalBounds(state) ?: return 0f
+        val row = state.rows.firstOrNull { it.row.kind == RowKind.ORIGINAL }
+            ?: return (bounds.bottom - bounds.top) / 2f
+        val top = row.baseline + row.row.paint.fontMetrics.ascent
+        val height = (bounds.bottom - bounds.top).coerceAtLeast(0f)
+        return (top + row.row.height / 2f - bounds.top).coerceIn(0f, height)
+    }
 
     /** 只更新“音乐是否在播”门控；keepalive 不重建画布内容，但暂停必须立刻停律动。 */
     fun setPlaybackActive(active: Boolean) {
@@ -2499,7 +2525,8 @@ internal class AodLyricCanvasView(
      */
     private fun applyContentStyle(forContent: AodCanvasContent) {
         val sizeScale = textSizeModeMultiplier(forContent.textSizeMode, forContent.textSizeCustom)
-        val baseSp = baseTextSizeSp(forContent.original) * sizeScale
+        val extraScale = forContent.textScaleMultiplier.takeIf { it.isFinite() && it > 0f } ?: 1f
+        val baseSp = baseTextSizeSp(forContent.original) * sizeScale * extraScale
         val typeface = resolveTypeface(forContent.fontFamily, forContent.weight)
         originalPaint.typeface = typeface
         introArtistPaint.typeface = typeface
@@ -2520,6 +2547,7 @@ internal class AodLyricCanvasView(
             rubyPaint.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
         }
         originalPaint.textSize = baseSp * scaledDensity
+        configuredOriginalTextSizePx = originalPaint.textSize
         // 字号公式收口到 AodCanvasTextMetrics 共享纯函数(与预览同源,杜绝两套换算漂移)。
         metadataPaint.textSize = metadataTextSizeSp(forContent.metadataSizePercent) * scaledDensity
         // 歌手行字号 = 歌名行字号 × 歌手百分比(40..100,见 SurfaceProfile.metadataArtistSizePercent)。
@@ -2984,6 +3012,42 @@ internal class AodLyricCanvasView(
                 ROW_GAP_BEFORE_SECONDARY_DP * density,
                 translatedLines,
                 auxKaraokeWindow
+            )
+        }
+        // 和声/伴唱辅助文字行:与翻译/转写同一辅助文字车道(小字号,主行过渡/行堆叠
+        // 自然同行移动),独立于对唱并发行,可同时与翻译/转写/并发行并存。
+        content.harmonyLines.forEach { harmony ->
+            if (harmony.text.isBlank()) return@forEach
+            val harmonyPaint = fittedSecondaryPaint(
+                content,
+                harmony.text,
+                romanizedPaint,
+                originalLayout.lineCount,
+                availableWidth,
+                translation = false
+            )
+            val harmonyLayoutLines = if (content.secondaryWordKaraoke) {
+                harmonyTimedLines(content, harmony, availableWidth, harmonyPaint)
+            } else {
+                null
+            }
+            rows += rowWithLines(
+                RowKind.ROMANIZED,
+                harmony.text,
+                harmonyPaint,
+                ROW_GAP_BEFORE_SECONDARY_DP * density,
+                harmonyLayoutLines ?: wrapSecondaryText(
+                    content,
+                    harmony.text,
+                    harmonyPaint,
+                    originalLayout.lineCount,
+                    availableWidth
+                ),
+                if (content.secondaryWordKaraoke) {
+                    harmony.lineStartMs..harmony.lineEndMs
+                } else {
+                    null
+                }
             )
         }
         // 对唱并发行(仅息屏内容携带,见 SurfaceProfile.duetConcurrent):主行块(原文+辅助行)
@@ -4988,6 +5052,12 @@ internal class AodLyricCanvasView(
         content: AodCanvasContent,
         availableWidth: Float
     ): OriginalLayout {
+        // 每次重建先恢复基准字号:上一次布局可能为自适应主歌词缩放过 originalPaint/rubyPaint,
+        // 重复调用(宽度变化/setContent 前测量)必须以 applyContentStyle 的基准重新计算。
+        if (configuredOriginalTextSizePx > 0f) {
+            originalPaint.textSize = configuredOriginalTextSizePx
+            rubyPaint.textSize = rubyTextSizePx(configuredOriginalTextSizePx)
+        }
         // 切歌开场占位(大元数据引导):主行位置显示本面组装的歌曲信息,换行沿用歌曲信息
         // 口径(上游 amarinne/hyperglow 99ba119 项 #1)——过宽的切片在**歌词字号**下继续换行
         // 到后续行,而不是把整块缩小到一行;堆叠布局下歌手段按 [introArtistPaint] 的小字号,
@@ -5001,6 +5071,12 @@ internal class AodLyricCanvasView(
             )
         ) {
             return buildMetadataIntroLayout(content, availableWidth)
+        }
+        // 主歌词自适应大小:按实测宽度缩放字号使其放进「歌词行数」设定(Clip 为单行)。
+        val autoScale = mainAutoFitScale(content, availableWidth)
+        if (autoScale != 1f && configuredOriginalTextSizePx > 0f) {
+            originalPaint.textSize = configuredOriginalTextSizePx * autoScale
+            rubyPaint.textSize = rubyTextSizePx(originalPaint.textSize)
         }
         // 换行/词行布局统一委托 LyricLayoutEngine(与预览同源,断行一致)。
         val layout = layoutOriginalLines(
@@ -5154,6 +5230,88 @@ internal class AodLyricCanvasView(
         )
 
     /**
+     * 主歌词自适应缩放系数:在 [lyricAutoSizeMinPercent, lyricAutoSizeMaxPercent] 范围内取
+     * 能放进目标行数(「歌词行数」/Clip 单行)的最大字号。探针用无限行数布局统计自然行数
+     * 并校验每行不超宽——「刚好凑成整行」的临界用 `<=` 判定,不会因浮点少算一行。
+     */
+    private fun mainAutoFitScale(content: AodCanvasContent, availableWidth: Float): Float {
+        val targetLines = lyricAutoSizeTargetLines(content.overflowMode, content.lyricLineLimit)
+        if (!content.lyricAutoSize || targetLines < 1 || content.original.isBlank() ||
+            configuredOriginalTextSizePx <= 0f || availableWidth <= 0f
+        ) {
+            return 1f
+        }
+        val key = MainFitCacheKey(
+            original = content.original,
+            words = content.words,
+            ruby = content.ruby,
+            layoutGroups = content.layoutGroups,
+            availableWidth = availableWidth,
+            baseTextSizePx = configuredOriginalTextSizePx,
+            lineLimit = content.lyricLineLimit,
+            overflow = content.overflowMode,
+            adaptiveSectioning = content.adaptiveSectioning,
+            fontFamily = content.fontFamily,
+            weight = content.weight,
+            minPercent = content.lyricAutoSizeMinPercent,
+            maxPercent = content.lyricAutoSizeMaxPercent
+        )
+        mainFitCacheKey?.let { if (it == key) return mainFitCacheScale }
+        val wrap = content.overflowMode == "Wrap"
+        val wordGapPx = LYRIC_WORD_GAP_DP * density
+        val probe = Paint(originalPaint).apply { textSize = configuredOriginalTextSizePx }
+        fun layoutProbeAt(scale: Float): LyricAutoSizeProbe {
+            probe.textSize = configuredOriginalTextSizePx * scale
+            val result = layoutOriginalLines(
+                original = content.original,
+                words = content.words,
+                ruby = content.ruby,
+                layoutGroups = content.layoutGroups,
+                paint = probe,
+                availableWidth = availableWidth,
+                lineLimit = 0,
+                wordGapPx = wordGapPx,
+                wrap = wrap,
+                adaptiveSectioning = content.adaptiveSectioning
+            )
+            val lines = result.lines
+            return LyricAutoSizeProbe(
+                lineCount = lines.size,
+                fitsWidth = lines.isNotEmpty() &&
+                    lines.all { it.width <= availableWidth + LYRIC_AUTO_FIT_EPSILON_PX },
+                lastLineVisibleChars = lines.lastOrNull()?.text
+                    ?.count { it.isLetterOrDigit() } ?: 0
+            )
+        }
+        val scale = adaptiveLyricFitScale(
+            enabled = true,
+            minPercent = content.lyricAutoSizeMinPercent,
+            maxPercent = content.lyricAutoSizeMaxPercent,
+            targetLines = targetLines,
+            layoutAt = ::layoutProbeAt
+        )
+        mainFitCacheKey = key
+        mainFitCacheScale = scale
+        return scale
+    }
+
+    private data class MainFitCacheKey(
+        val original: String,
+        val words: List<AodCanvasWord>,
+        val ruby: List<AodCanvasRuby>,
+        val layoutGroups: List<AodCanvasLayoutGroup>,
+        val availableWidth: Float,
+        val baseTextSizePx: Float,
+        val lineLimit: Int,
+        val overflow: String,
+        val adaptiveSectioning: Boolean,
+        val fontFamily: String,
+        val weight: String,
+        val minPercent: Int,
+        val maxPercent: Int
+    )
+
+    /**
      * 翻译行的逐字时间线(插件/歌词源提供的词级译文,见 `PluginLyricField.TRANSLATION_WORDS`)。
      *
      * 与音标行 [transliterationLines] 同构:每段自带真实词窗(段文本直接相连——西文词间的
@@ -5280,8 +5438,9 @@ internal class AodLyricCanvasView(
     ): Paint {
         if (!content.secondaryAutoSize) return paint
         // 下限与字号公式同源;baseSp 与 applyContentStyle 同式(同一 content,两处逐值一致)。
+        val extraScale = content.textScaleMultiplier.takeIf { it.isFinite() && it > 0f } ?: 1f
         val baseSp = baseTextSizeSp(content.original) *
-            textSizeModeMultiplier(content.textSizeMode, content.textSizeCustom)
+            textSizeModeMultiplier(content.textSizeMode, content.textSizeCustom) * extraScale
         val configuredSp = paint.textSize / scaledDensity
         val fitted = fittedSecondaryLines(
             text = text,
@@ -6005,6 +6164,9 @@ internal class AodLyricCanvasView(
     )
 
     companion object {
+        /** 主歌词自适应拟合的宽度容差(px):临界「刚好凑成整行」不算超宽。 */
+        private const val LYRIC_AUTO_FIT_EPSILON_PX = 0.5f
+
         /**
          * 盒模型效果的垂直外扩余量(em):盒可在整块内自由摆放/变换,上界无法静态推出,
          * 放置与自适应测量按此保守常量让位;绘制期仍有整帧裁剪兜底(frameClipBounds)。

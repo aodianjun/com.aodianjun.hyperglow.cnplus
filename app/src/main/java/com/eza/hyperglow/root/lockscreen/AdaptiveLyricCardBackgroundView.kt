@@ -87,6 +87,19 @@ internal class AdaptiveLyricCardBackgroundView(context: android.content.Context)
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
     }
 
+    /**
+     * 多行栈背景虚化复用同一套材质自动压暗曲线:壁纸越亮,黑层 alpha 越大。
+     * 采样器已在 onAttachedToWindow 启动;虚化层只需要读取当前系数。
+     */
+    fun autoDarkenAlpha(): Float = darkenCurveAlpha(backdropRenderer.wallpaperLuminance, tuning)
+
+    /** 即使卡片本体隐藏(多行模式),也把材质页的压暗参数/采样间隔同步给亮度采样器。 */
+    fun setDarkenTuning(materialTuning: CardMaterialTuning) {
+        if (tuning != materialTuning) tuning = materialTuning
+        backdropRenderer.setSampleInterval(tuning.darkenSampleMs)
+        backdropRenderer.ensureLoaded()
+    }
+
     fun bind(canvas: AodLyricCanvasView, progressView: View) {
         lyricCanvas = canvas
         progress = progressView

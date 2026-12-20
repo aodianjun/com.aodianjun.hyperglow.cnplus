@@ -11,6 +11,7 @@ import com.eza.hyperglow.producer.LyricProducerState
 import com.eza.hyperglow.producer.LyricRuby
 import com.eza.hyperglow.producer.LyricWord
 import com.eza.hyperglow.producer.ProducerRenderModes
+import com.eza.hyperglow.producer.withInlineHarmony
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -915,6 +916,127 @@ class AodStateProjectorTest {
         assertEquals("（副歌） 爱你一万年", out.original)
         assertEquals("（间奏） 轻快地弹奏", out.nextLine)
         assertEquals(listOf("（副歌）爱你", "一万年"), out.words.map { it.text })
+    }
+
+    @Test
+    fun sameTextDuetCandidateIsDroppedAtProjection() {
+        val s = state(
+            line = "主唱",
+            lineIndex = 0,
+            words = listOf(LyricWord("主唱", "", 0L, 2_000L, false))
+        ).copy(
+            duetLine = LyricDuetLine(text = "（主唱）", lineStartMs = 500L, lineEndMs = 3_000L)
+        )
+        assertNull(project(s).duetLine)
+    }
+
+    @Test
+    fun inlineParentheticalHarmonyIsProjectedAsAuxiliaryHarmonyLine() {
+        // 真机《乐鸣东方》Lyricon 行:和声嵌在主行全角括号内,投影前拆出为和声辅助行,
+        // 主行不再带括号和声文本。
+        val s = state(
+            line = "万物皆有声 随风作乐章（万籁添情长 痴醉一生何妨）",
+            lineIndex = 0,
+            words = null,
+            lineStartMs = 155_980L,
+            lineEndMs = 162_990L
+        )
+        val out = project(s.withInlineHarmony())
+        assertEquals("万物皆有声 随风作乐章", out.original)
+        assertEquals("万籁添情长 痴醉一生何妨", out.harmonyLines.single().text)
+        assertTrue(out.harmonyLines.single().harmony)
+    }
+
+    @Test
+    fun harmonyLinesProjectIndependentlyAndCoexistWithDuet() {
+        val s = state(
+            line = "主唱",
+            lineIndex = 0,
+            words = listOf(LyricWord("主唱", "", 0L, 2_000L, false))
+        ).copy(
+            duetLine = LyricDuetLine(text = "第二声部", lineStartMs = 500L, lineEndMs = 3_000L),
+            harmonyLines = listOf(
+                LyricDuetLine(text = "回声", harmony = true, lineStartMs = 500L, lineEndMs = 3_000L),
+                LyricDuetLine(text = "（主唱）", harmony = true, lineStartMs = 500L, lineEndMs = 3_000L)
+            )
+        )
+        val out = project(s)
+        assertEquals("第二声部", out.duetLine?.text)
+        val harmony = out.harmonyLines.single()
+        assertEquals("回声", harmony.text)
+        assertTrue(harmony.harmony)
+    }
+
+    @Test
+    fun harmonyLinesGatedByAuxHarmonyModeNotDuetSwitch() {
+        val s = state(
+            line = "主唱",
+            lineIndex = 0,
+            words = listOf(LyricWord("主唱", "", 0L, 2_000L, false))
+        ).copy(
+            harmonyLines = listOf(
+                LyricDuetLine(text = "回声", harmony = true, lineStartMs = 500L, lineEndMs = 3_000L)
+            )
+        )
+        val hidden = compiled.copy(
+            profiles = linkedMapOf(
+                SceneCompiler.SURFACE_LOCKSCREEN to aodProfile(
+                    enabled = false,
+                    metadataVisible = false
+                ).copy(secondaryMode = "Translation,NoHarmony"),
+                SceneCompiler.SURFACE_AOD to aodProfile(
+                    enabled = true,
+                    metadataVisible = true
+                ).copy(secondaryMode = "Translation,NoHarmony")
+            )
+        )
+        assertTrue(project(s, compiled = hidden).harmonyLines.isEmpty())
+        // 开对唱开关但辅助文字里未勾和声:和声仍然不显示(独立车道)。
+        val duetOnly = compiled.copy(
+            profiles = linkedMapOf(
+                SceneCompiler.SURFACE_LOCKSCREEN to aodProfile(
+                    enabled = false,
+                    metadataVisible = false
+                ).copy(secondaryMode = "Translation,NoHarmony"),
+                SceneCompiler.SURFACE_AOD to aodProfile(
+                    enabled = true,
+                    metadataVisible = true
+                ).copy(secondaryMode = "Translation,NoHarmony", duetConcurrent = true)
+            )
+        )
+        assertTrue(project(s, compiled = duetOnly).harmonyLines.isEmpty())
+    }
+
+    @Test
+    fun legacyHarmonyDuetLineMovesToHarmonyLinesChannel() {
+        val s = state(
+            line = "主唱",
+            lineIndex = 0,
+            words = listOf(LyricWord("主唱", "", 0L, 2_000L, false))
+        ).copy(
+            duetLine = LyricDuetLine(
+                text = "回声",
+                harmony = true,
+                lineStartMs = 500L,
+                lineEndMs = 3_000L
+            )
+        )
+        val out = project(s)
+        assertNull(out.duetLine)
+        assertEquals("回声", out.harmonyLines.single().text)
+        assertTrue(out.harmonyLines.single().harmony)
+    }
+
+    @Test
+    fun distinctDuetCandidateIsKeptByProjection() {
+        val s = state(
+            line = "主唱",
+            lineIndex = 0,
+            words = listOf(LyricWord("主唱", "", 0L, 2_000L, false))
+        ).copy(
+            duetLine = LyricDuetLine(text = "第二声部", lineStartMs = 500L, lineEndMs = 3_000L)
+        )
+        assertEquals("第二声部", project(s).duetLine?.text)
     }
 
     @Test

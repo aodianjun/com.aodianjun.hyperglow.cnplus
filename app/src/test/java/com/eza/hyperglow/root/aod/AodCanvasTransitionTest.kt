@@ -1128,6 +1128,21 @@ class AodCanvasTransitionTest {
     }
 
     /**
+     * AOD 下首选源短暂 stale 被切到备用源:同一句、同一行窗(如 0..0 歌曲信息行),
+     * 只有 trackGeneration(producer/代次)变了 —— 不是换行,不能反复播入场动画。
+     */
+    @Test
+    fun sourceSwitchOnTheIdenticalLineWindowIsNotALineChange() {
+        val primary = AodCanvasLineIdentity(1944272423L, 0L, 0L, "躬行仙事记 · 洛天依Official")
+        val fallback = primary.copy(trackGeneration = 9223372035519752789L)
+        assertTrue(isSameLineTextUpdate(primary, fallback))
+        assertTrue(isSameLineTextUpdate(fallback, primary))
+        val change = primary.original.isNotBlank() &&
+            primary != fallback && !isSameLineTextUpdate(primary, fallback)
+        assertFalse(change)
+    }
+
+    /**
      * 生产者中途修正**同一句**的行窗(起点微调、终点延长)仍属同一实例,不补播入场——
      * 「起点仍落在旧窗内」而非等值比较,正是为了这种中途细化。
      */

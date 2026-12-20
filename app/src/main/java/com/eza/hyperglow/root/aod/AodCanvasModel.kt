@@ -120,6 +120,14 @@ internal data class AodCanvasContent(
     val secondaryTextSizePercent: Int = com.eza.hyperglow.customization.SECONDARY_TEXT_SIZE_PERCENT_DEFAULT,
     /** 辅助文字自适应大小(装不下时缩到可读性下限),见 SurfaceProfile.secondaryAutoSize。 */
     val secondaryAutoSize: Boolean = true,
+    /** 主歌词自适应大小(按字数/宽度适配设定行数),见 SurfaceProfile.lyricAutoSize。 */
+    val lyricAutoSize: Boolean = false,
+    /** 主歌词自适应最小字号百分比(50..100),见 SurfaceProfile.lyricAutoSizeMinPercent。 */
+    val lyricAutoSizeMinPercent: Int =
+        com.eza.hyperglow.customization.LYRIC_AUTO_SIZE_MIN_PERCENT_DEFAULT,
+    /** 主歌词自适应最大字号百分比(100..200),见 SurfaceProfile.lyricAutoSizeMaxPercent。 */
+    val lyricAutoSizeMaxPercent: Int =
+        com.eza.hyperglow.customization.LYRIC_AUTO_SIZE_MAX_PERCENT_DEFAULT,
     val lyricLineLimit: Int = 3,
     val showNextLine: Boolean = false,
     /** 辅助文字显示第二行歌词:见 SurfaceProfile.secondaryNextLine。 */
@@ -150,6 +158,8 @@ internal data class AodCanvasContent(
     val playbackPaused: Boolean = false,
     /** 对唱并发行(仅息屏);null = 无并发行或「显示并发歌词(对唱)」已关。 */
     val duetLine: AodCanvasDuetLine? = null,
+    /** 和声/伴唱辅助文字行(独立于对唱并发行,走辅助文字车道)。 */
+    val harmonyLines: List<AodCanvasDuetLine> = emptyList(),
     /**
      * 本面生效的长间奏倒计时圆点窗口(已按本面「长间奏倒计时圆点」开关与「显示下一行」
      * 延迟映射;0/0 = 无,见 [interludeDotsWindow])。渲染期按前向投影位置判定生效
@@ -161,7 +171,12 @@ internal data class AodCanvasContent(
     /** 歌词源是否正在播放：合成频谱只认“音乐播放”，暂停/加载边不跳动。 */
     val playbackActive: Boolean = false,
     /** 本面音乐频谱条配置；非 enabled 时不预留高度、不绘制。 */
-    val spectrum: AodCanvasSpectrum = AodCanvasSpectrum()
+    val spectrum: AodCanvasSpectrum = AodCanvasSpectrum(),
+    /**
+     * 附加字号倍率:多行锁屏栈把当前在唱行画布按「整体字号 × 在唱字号比例」放大/缩小,
+     * 1 = 历史字号(默认);AOD/单行画布保持 1。
+     */
+    val textScaleMultiplier: Float = 1f
 )
 
 /**
@@ -377,10 +392,16 @@ internal fun aodCanvasLineIdentity(content: AodCanvasContent): AodCanvasLineIden
 internal fun isSameLineTextUpdate(
     previous: AodCanvasLineIdentity,
     next: AodCanvasLineIdentity
-): Boolean = previous.trackGeneration == next.trackGeneration &&
-    previous.original.isNotBlank() &&
-    previous.original == next.original &&
-    (previous.lineEndMs <= previous.lineStartMs || next.lineStartMs < previous.lineEndMs)
+): Boolean {
+    if (previous.original.isBlank() || previous.original != next.original) return false
+    // 完全同一个行窗 + 同一句文本,只有 trackGeneration 变了(例如 AOD 下首选源短暂
+    // stale 被切到备用源):内容并没有变,不补播换行动画。
+    if (previous.lineStartMs == next.lineStartMs && previous.lineEndMs == next.lineEndMs) {
+        return true
+    }
+    return previous.trackGeneration == next.trackGeneration &&
+        (previous.lineEndMs <= previous.lineStartMs || next.lineStartMs < previous.lineEndMs)
+}
 
 /**
  * 画布与 App 内预览共用的播放位置外推(实机 `AodLyricCanvasView.projectedPosition`

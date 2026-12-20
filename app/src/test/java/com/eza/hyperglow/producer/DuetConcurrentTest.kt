@@ -77,6 +77,30 @@ class DuetConcurrentTest {
     }
 
     @Test
+    fun eligiblePredicateSkipsDuplicateAndKeepsRealCompanion() {
+        // 行 1 与主行同文(重复回声)开始最晚;不排除会抢占槽位。过滤后应选真正并发行 2。
+        val w = windows(10_000L to 30_000L, 12_000L to 28_000L, 5_000L to 25_000L)
+        assertEquals(1, selectDuetLineIndex(w, 0, 15_000L))
+        assertEquals(2, selectDuetLineIndex(w, 0, 15_000L) { it != 1 })
+        // 退出缓冲段同样尊重过滤:重复行结束后不占位,选仍在缓冲的并发行。
+        val ended = windows(10_000L to 30_000L, 12_000L to 25_000L, 5_000L to 24_000L)
+        assertEquals(1, selectDuetLineIndex(ended, 0, 35_000L))
+        assertEquals(2, selectDuetLineIndex(ended, 0, 35_000L) { it != 1 })
+    }
+
+    @Test
+    fun sameDuetLyricTextIgnoresPunctuationWhitespaceAndMarkers() {
+        org.junit.Assert.assertTrue(
+            sameDuetLyricText("（人间百相 总让我神往）", "人间百相总让我神往")
+        )
+        org.junit.Assert.assertTrue(
+            sameDuetLyricText("（男）咚咚/流水・破开寒霜", "（女）咚咚 流水破开寒霜")
+        )
+        org.junit.Assert.assertFalse(sameDuetLyricText("咚咚 流水破开寒霜", "咚咚 金石击起辉光"))
+        org.junit.Assert.assertFalse(sameDuetLyricText("", ""))
+    }
+
+    @Test
     fun outOfRangePrimaryReturnsMinusOne() {
         assertEquals(-1, selectDuetLineIndex(windows(0L to 10_000L), 5, 1_000L))
     }

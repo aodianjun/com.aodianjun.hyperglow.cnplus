@@ -13,6 +13,8 @@ internal object AodStateWireLimits {
     const val MAX_METADATA_CHARS = 200
     const val MAX_STYLE_CHARS = 200
     const val MAX_WORDS = 128
+    /** 每拍最多携带的和声辅助行数(与主行/并发行共享 MAX_WORDS 与文本预算)。 */
+    const val MAX_HARMONY_LINES = 4
     const val MAX_RUBY = 128
     const val MAX_LAYOUT_GROUPS = 256
     const val MAX_AGGREGATE_TEXT_UTF8_BYTES = 48 * 1024
@@ -130,6 +132,8 @@ internal data class AodStateWireSnapshot(
     /** 下一行歌词的辅助文字(音标/翻译);「显示第二行辅助文字」消费。 */
     val nextLineRomanized: String = "",
     val nextLineTranslated: String = "",
+    /** 当前行之后的连续未唱行文本(v13 起;第 1 条与 [nextLine] 同源,供多行栈装配)。 */
+    val upcomingLines: List<String> = emptyList(),
     val metadata: String,
     /** 原始歌名/歌手/专辑(v6 起):渲染面按本面「歌曲信息内容」重新组装,实现 per-surface 独立。 */
     val title: String = "",
@@ -180,6 +184,8 @@ internal data class AodStateWireSnapshot(
     val artworkKey: String = "",
     /** 对唱并发行(仅息屏消费);null = 无并发行或「显示并发歌词(对唱)」已关。 */
     val duetLine: AodStateWireDuetLine? = null,
+    /** 和声/伴唱辅助文字行(v14 起;独立于对唱并发行)。 */
+    val harmonyLines: List<AodStateWireDuetLine> = emptyList(),
     /**
      * 长间奏窗口(v10,参考 HyperLyric「歌词长间奏显示倒计时圆点」):上一行 end .. 下一行
      * start 之间的原始空隙(投影层判定 ≥4s 才携带);0/0 = 无。渲染面按本面「长间奏倒计时
@@ -443,6 +449,9 @@ internal object AodStateWireCodec {
                 output.writeBoundedString(snapshot.nextLine)
                 output.writeBoundedString(snapshot.nextLineRomanized)
                 output.writeBoundedString(snapshot.nextLineTranslated)
+                // v13:未唱行前瞻(多行栈「未唱几行」):条数 + 逐条文本。
+                output.writeInt(snapshot.upcomingLines.size)
+                for (line in snapshot.upcomingLines) output.writeBoundedString(line)
                 output.writeBoundedString(snapshot.metadata)
                 // v7:原始歌名/歌手/专辑 + 大元数据引导态 + 标记识别版分侧(per-surface 内容链路)。
                 output.writeBoundedString(snapshot.title)
@@ -513,6 +522,29 @@ internal object AodStateWireCodec {
                 val duet = snapshot.duetLine
                 output.writeStrictBoolean(duet != null)
                 duet?.let { line ->
+                    output.writeInt(line.words.size)
+                    output.writeBoundedString(line.text)
+                    output.writeBoundedString(line.romanized)
+                    output.writeBoundedString(line.translated)
+                    output.writeStrictBoolean(line.alignedRight)
+                    output.writeStrictBoolean(line.alignedRightMarkers)
+                    output.writeStrictBoolean(line.harmony)
+                    output.writeLong(line.lineStartMs)
+                    output.writeLong(line.lineEndMs)
+                    line.words.forEach { word ->
+                        output.writeBoundedString(word.text)
+                        output.writeBoundedString(word.romanized)
+                        output.writeLong(word.startMs)
+                        output.writeLong(word.endMs)
+                        output.writeStrictBoolean(word.boundaryAfter)
+                        output.writeInt(word.sourceStart)
+                        output.writeInt(word.sourceEnd)
+                    }
+                }
+                // v14:和声/伴唱辅助文字行(条数 + 每条与并发行同构的载荷)。
+                // 独立于对唱并发行,条数上限 MAX_HARMONY_LINES,共享文本/词表预算。
+                output.writeInt(snapshot.harmonyLines.size)
+                snapshot.harmonyLines.forEach { line ->
                     output.writeInt(line.words.size)
                     output.writeBoundedString(line.text)
                     output.writeBoundedString(line.romanized)
@@ -613,6 +645,19 @@ internal object AodStateWireCodec {
                 allowEmpty = true,
                 budget = budget
             ) ?: return null
+            val upcomingLineCount = input.readBoundedCount(
+                com.eza.hyperglow.customization.MULTI_LINE_NEXT_LINES_MAX
+            ) ?: return null
+            val upcomingLines = ArrayList<String>(upcomingLineCount)
+            var upcomingIndex = 0
+            while (upcomingIndex < upcomingLineCount) {
+                upcomingLines += input.readBoundedString(
+                    AodStateWireLimits.MAX_LYRIC_CHARS,
+                    allowEmpty = false,
+                    budget = budget
+                ) ?: return null
+                upcomingIndex++
+            }
             val metadata = input.readBoundedString(
                 AodStateWireLimits.MAX_METADATA_CHARS,
                 allowEmpty = true,
@@ -747,6 +792,13 @@ internal object AodStateWireCodec {
             ) ?: return null
             val hasDuet = input.readStrictBoolean() ?: return null
             val duetLine = if (hasDuet) decodeDuetLine(input, budget) ?: return null else null
+            // v14:和声/伴唱辅助文字行(条数 + 载荷,独立于对唱并发行)。
+            val harmonyCount = input.readBoundedCount(AodStateWireLimits.MAX_HARMONY_LINES)
+                ?: return null
+            val harmonyLines = ArrayList<AodStateWireDuetLine>(harmonyCount)
+            repeat(harmonyCount) {
+                harmonyLines += decodeDuetLine(input, budget) ?: return null
+            }
             // v10:长间奏窗口(原始空隙两端;0/0 = 无)。
             val interludeStartMs = input.readLong()
             val interludeEndMs = input.readLong()
@@ -784,6 +836,7 @@ internal object AodStateWireCodec {
                 nextLine = nextLine,
                 nextLineRomanized = nextLineRomanized,
                 nextLineTranslated = nextLineTranslated,
+                upcomingLines = upcomingLines,
                 metadata = metadata,
                 title = title,
                 artist = artist,
@@ -823,6 +876,7 @@ internal object AodStateWireCodec {
                 artworkJpeg = artworkJpeg,
                 artworkKey = artworkKey,
                 duetLine = duetLine,
+                harmonyLines = harmonyLines.toList(),
                 interludeStartMs = interludeStartMs,
                 interludeEndMs = interludeEndMs
             ).takeIf(::isValidSnapshot)
@@ -935,6 +989,9 @@ internal object AodStateWireCodec {
             snapshot.nextLine != snapshot.nextLine.trim() ||
             snapshot.nextLineRomanized != snapshot.nextLineRomanized.trim() ||
             snapshot.nextLineTranslated != snapshot.nextLineTranslated.trim() ||
+            snapshot.upcomingLines.size >
+            com.eza.hyperglow.customization.MULTI_LINE_NEXT_LINES_MAX ||
+            snapshot.upcomingLines.any { it.isEmpty() || it != it.trim() } ||
             snapshot.metadata != snapshot.metadata.trim() ||
             snapshot.title != snapshot.title.trim() ||
             snapshot.artist != snapshot.artist.trim() ||
@@ -959,6 +1016,11 @@ internal object AodStateWireCodec {
             !budget.accept(snapshot.nextLine, AodStateWireLimits.MAX_LYRIC_CHARS, true) ||
             !budget.accept(snapshot.nextLineRomanized, AodStateWireLimits.MAX_LYRIC_CHARS, true) ||
             !budget.accept(snapshot.nextLineTranslated, AodStateWireLimits.MAX_LYRIC_CHARS, true) ||
+            // 解码侧在 nextLineTranslated 之后逐条读 upcomingLines 并计入同一预算,
+            // 这里的顺序/allowEmpty 必须逐值对齐,否则会出现编码通过、解码拒收。
+            !snapshot.upcomingLines.all {
+                budget.accept(it, AodStateWireLimits.MAX_LYRIC_CHARS, false)
+            } ||
             !budget.accept(snapshot.metadata, AodStateWireLimits.MAX_METADATA_CHARS, true) ||
             !budget.accept(snapshot.title, AodStateWireLimits.MAX_METADATA_CHARS, true) ||
             !budget.accept(snapshot.artist, AodStateWireLimits.MAX_METADATA_CHARS, true) ||
@@ -1025,25 +1087,43 @@ internal object AodStateWireCodec {
         // 对唱并发行:词级条数与主行共享上限;文本/副文本入同一聚合 UTF-8 预算;
         // 时间窗/词级时间不得越歌长(与主行同口径,超限整包拒收)。
         // harmony(v9)是纯布尔,无文本与条数,这里与 fitAodEnhancementBudget 都无需新增口径。
-        snapshot.duetLine?.let { duet ->
-            if (snapshot.words.size + duet.words.size > AodStateWireLimits.MAX_WORDS) return false
-            if (duet.text.isBlank() || duet.text != duet.text.trim() ||
-                duet.romanized != duet.romanized.trim() ||
-                duet.translated != duet.translated.trim() ||
-                duet.lineStartMs < 0L || duet.lineEndMs < duet.lineStartMs ||
-                duet.lineEndMs > snapshot.durationMs
+        var duetAndHarmonyWords = snapshot.words.size
+        fun validateAuxiliaryLine(
+            line: AodStateWireDuetLine,
+            enforceBudget: Boolean
+        ): Boolean {
+            if (duetAndHarmonyWords + line.words.size > AodStateWireLimits.MAX_WORDS) {
+                return false
+            }
+            if (line.text.isBlank() || line.text != line.text.trim() ||
+                line.romanized != line.romanized.trim() ||
+                line.translated != line.translated.trim() ||
+                line.lineStartMs < 0L || line.lineEndMs < line.lineStartMs ||
+                line.lineEndMs > snapshot.durationMs
             ) return false
-            if (!budget.accept(duet.text, AodStateWireLimits.MAX_LYRIC_CHARS, false) ||
-                !budget.accept(duet.romanized, AodStateWireLimits.MAX_LYRIC_CHARS, true) ||
-                !budget.accept(duet.translated, AodStateWireLimits.MAX_LYRIC_CHARS, true)
+            if (enforceBudget &&
+                (!budget.accept(line.text, AodStateWireLimits.MAX_LYRIC_CHARS, false) ||
+                    !budget.accept(line.romanized, AodStateWireLimits.MAX_LYRIC_CHARS, true) ||
+                    !budget.accept(line.translated, AodStateWireLimits.MAX_LYRIC_CHARS, true))
             ) return false
-            for (word in duet.words) {
-                if (!budget.accept(word.text, AodStateWireLimits.MAX_LYRIC_CHARS, true) ||
-                    !budget.accept(word.romanized, AodStateWireLimits.MAX_LYRIC_CHARS, true) ||
-                    word.startMs < 0L || word.endMs < word.startMs ||
+            for (word in line.words) {
+                if (enforceBudget &&
+                    (!budget.accept(word.text, AodStateWireLimits.MAX_LYRIC_CHARS, true) ||
+                        !budget.accept(word.romanized, AodStateWireLimits.MAX_LYRIC_CHARS, true))
+                ) return false
+                if (word.startMs < 0L || word.endMs < word.startMs ||
                     word.endMs > snapshot.durationMs
                 ) return false
             }
+            duetAndHarmonyWords += line.words.size
+            return true
+        }
+        snapshot.duetLine?.let { duet ->
+            if (!validateAuxiliaryLine(duet, enforceBudget = true)) return false
+        }
+        if (snapshot.harmonyLines.size > AodStateWireLimits.MAX_HARMONY_LINES) return false
+        for (line in snapshot.harmonyLines) {
+            if (!validateAuxiliaryLine(line, enforceBudget = true)) return false
         }
         return true
     }
@@ -1129,9 +1209,11 @@ internal object AodStateWireCodec {
      *  v11:整体尾部追加纯音乐曲目标记(pureMusic,纯布尔,不进聚合文本预算);
      *  v12:pureMusic 之后追加真无歌词曲目标记(noLyrics,纯布尔,不进聚合文本预算),
      *  并追加尾奏上下文(tailEligible,纯布尔,同链路);
+     *  v14:并发行之后追加和声辅助行列表(harmonyLines,条数+载荷,独立于对唱并发行);
+     *  v13:行文本区追加未唱行前瞻(upcomingLines,条数+条数条文本;多行栈「未唱几行」);
      *  v5:行文本区追加 nextLineRomanized/nextLineTranslated(下一行辅助文字);
      *  v4:对照尾部追加对唱并发行(duetLine,存在性+载荷);v3 追加歌曲图片帧。 */
-    private const val BODY_VERSION = 12
+    private const val BODY_VERSION = 14
     private const val MAX_UTF8_BYTES_PER_UTF16_CHAR = 4
 }
 

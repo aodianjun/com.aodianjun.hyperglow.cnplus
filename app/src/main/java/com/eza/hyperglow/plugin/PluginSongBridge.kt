@@ -7,6 +7,7 @@ import com.eza.hyperglow.producer.LyricProducerState
 import com.eza.hyperglow.producer.LyricSongSnapshot
 import com.eza.hyperglow.producer.LyricWord
 import com.eza.hyperglow.producer.MIN_CONCURRENT_OVERLAP_MS
+import com.eza.hyperglow.producer.sameDuetLyricText
 import com.eza.hyperglow.producer.selectDuetLineIndex
 import com.eza.hyperglow.root.HookLogger
 import com.lidesheng.hyperlyric.plugin.api.PluginLyricField
@@ -369,15 +370,24 @@ object PluginSongBridge {
                     "pairText=${rows.getOrNull(pairIdx)?.text?.take(16)} " +
                     "duet=${rows.getOrNull(duetIdx)?.text?.take(16)}"
             }
-            val accompanimentIndex = accompanimentRowIndex(rows, primaryIndex)
+            val activeText = active.text.orEmpty()
+            val accompanimentIndices = accompanimentRowIndices(rows, primaryIndex, activeText)
+            // 并发段第二位演唱者的当前行:它才是真正的并发歌词。
+            val secondaryIndex = if (concurrent) {
+                voiceSlotRowIndexAt(rows, slots, VOICE_SLOT_SECONDARY, state.positionMs)
+            } else {
+                -1
+            }
+            val secondaryUseful = secondaryIndex in rows.indices &&
+                !rows[secondaryIndex].text.isNullOrBlank() &&
+                !isHarmonyRow(rows[secondaryIndex]) &&
+                !sameDuetLyricText(rows[secondaryIndex].text.orEmpty(), activeText)
             val duetIndex = when {
-                accompanimentIndex >= 0 -> accompanimentIndex
+                secondaryUseful -> secondaryIndex
                 // 并发段才用槽位 1 的当前行;两位演唱者不在同一时刻在场时并发行离场(与
                 // [concurrent] 同一判据——进入/退出并发时第二行不该还挂在已经唱完的那一句上,
                 // 实测《乐鸣东方》229.800–230.700 主行已在唱 `乐鸣东方`,第二行却仍挂着
                 // v2 的 `万物皆有声 随风作乐章`)。
-                concurrent ->
-                    voiceSlotRowIndexAt(rows, slots, VOICE_SLOT_SECONDARY, state.positionMs)
                 hasSecondVoice -> -1
                 else -> selectDuetLineIndex(
                     windows = rows.map {
@@ -390,43 +400,31 @@ object PluginSongBridge {
                     },
                     primaryIndex = primaryIndex,
                     positionMs = state.positionMs
-                )
+                ) { index ->
+                    !isHarmonyRow(rows[index]) &&
+                        !sameDuetLyricText(rows[index].text.orEmpty(), activeText)
+                }.let { index ->
+                    // 单声部/无槽位回退路径同样不得把与主行同文的重复行当并发行。
+                    val candidate = rows.getOrNull(index)
+                    if (candidate != null &&
+                        (isHarmonyRow(candidate) ||
+                            sameDuetLyricText(candidate.text.orEmpty(), activeText))
+                    ) -1 else index
+                }
             }
             val duetRow = rows.getOrNull(duetIndex)
+            val harmonyLines = accompanimentIndices
+                .take(com.eza.hyperglow.aod.AodStateWireLimits.MAX_HARMONY_LINES)
+                .mapNotNull { index ->
+                    rows.getOrNull(index)?.let { row ->
+                        pluginDuetLine(row, producerLine = "", harmony = true)
+                    }
+                }
             enriched = enriched.copy(
                 duetLine = duetRow?.let { row ->
-                    val rowText = row.text.orEmpty()
-                    // 生产者当前句与并发行只差首两字叹词(`咚咚…` vs `哈啊…`)时,
-                    // 并发行沿用生产者的措辞;词表文本仍是 TTML 的字形,一并弃用,
-                    // 让这一行走行级扫光(否则会画出与文本不符的字)。
-                    val producerText = sameLineIgnoringInterjection(state.line, rowText)
-                    LyricDuetLine(
-                        text = if (producerText) keepUnlessBlank(state.line, rowText) else rowText,
-                        romanized = row.roma.orEmpty(),
-                        translated = effectiveTranslation(row).orEmpty(),
-                        alignedRight = row.isAlignedRight,
-                        alignedRightMarkers = row.isAlignedRight,
-                        // 和声身份取自被选中行自己的角色,而不是「走的哪条选取分支」:
-                        // accompanimentRowIndex 已保证 role=BG 才会走到这里,时间窗回退选中的
-                        // 是不同演唱者的对唱行(渲染侧与主行同款并排)。
-                        harmony = isHarmonyRow(row),
-                        lineStartMs = row.begin,
-                        lineEndMs = row.end,
-                        words = if (producerText) {
-                            emptyList()
-                        } else {
-                            row.words?.map { word ->
-                                LyricWord(
-                                    text = word.text.orEmpty(),
-                                    romanized = "",
-                                    startMs = word.begin,
-                                    endMs = word.end,
-                                    boundaryAfter = true
-                                )
-                            }.orEmpty()
-                        }
-                    )
-                }
+                    pluginDuetLine(row, producerLine = state.line, harmony = false)
+                },
+                harmonyLines = harmonyLines
             )
         }
         return enriched
@@ -568,19 +566,74 @@ object PluginSongBridge {
      * 门槛取**正重叠**(上游 fefe5c54 的伴唱加入规则):显式伴唱行只要有共享窗口即加入,
      * 短回声(重叠 <1s)不再被一秒门整段吞掉;共享窗口为零(首尾相接)仍不算同句。
      */
-    private fun accompanimentRowIndex(rows: List<PluginLyricLine>, primaryIndex: Int): Int {
-        if (primaryIndex !in rows.indices) return -1
+    private fun accompanimentRowIndex(rows: List<PluginLyricLine>, primaryIndex: Int): Int =
+        accompanimentRowIndices(rows, primaryIndex, "").firstOrNull() ?: -1
+
+    /** 与活动行同句(正重叠)的和声/伴唱行下标(独立辅助文字车道,可多条)。 */
+    private fun accompanimentRowIndices(
+        rows: List<PluginLyricLine>,
+        primaryIndex: Int,
+        activeText: String
+    ): List<Int> {
+        if (primaryIndex !in rows.indices) return emptyList()
         val primary = rows[primaryIndex]
-        return rows.withIndex()
-            .filter { (index, row) ->
+        val activeKey = activeText.ifBlank { primary.text.orEmpty() }
+        val out = ArrayList<Int>()
+        rows.indices
+            .filter { index ->
+                val row = rows[index]
                 index != primaryIndex &&
                     isHarmonyRow(row) &&
                     !row.text.isNullOrBlank() &&
+                    // 与主行同文的 x-bg 回声是重复文本:不显示成重复和声。
+                    !sameDuetLyricText(row.text.orEmpty(), activeKey) &&
+                    !sameDuetLyricText(row.text.orEmpty(), primary.text.orEmpty()) &&
                     minOf(primary.end, row.end) - maxOf(primary.begin, row.begin) > 0L
             }
-            .maxByOrNull { it.value.begin }
-            ?.index
-            ?: -1
+            .sortedBy { rows[it].begin }
+            .forEach { index ->
+                val text = rows[index].text.orEmpty()
+                if (out.none { sameDuetLyricText(rows[it].text.orEmpty(), text) }) {
+                    out += index
+                }
+            }
+        return out
+    }
+
+    private fun pluginDuetLine(
+        row: PluginLyricLine,
+        producerLine: String,
+        harmony: Boolean
+    ): LyricDuetLine {
+        val rowText = row.text.orEmpty()
+        // 生产者当前句与并发行只差首两字叹词(`咚咚…` vs `哈啊…`)时,
+        // 并发行沿用生产者的措辞;词表文本仍是 TTML 的字形,一并弃用,
+        // 让这一行走行级扫光(否则会画出与文本不符的字)。
+        val producerText = !harmony && producerLine.isNotEmpty() &&
+            sameLineIgnoringInterjection(producerLine, rowText)
+        return LyricDuetLine(
+            text = if (producerText) keepUnlessBlank(producerLine, rowText) else rowText,
+            romanized = row.roma.orEmpty(),
+            translated = effectiveTranslation(row).orEmpty(),
+            alignedRight = row.isAlignedRight,
+            alignedRightMarkers = row.isAlignedRight,
+            harmony = harmony || isHarmonyRow(row),
+            lineStartMs = row.begin,
+            lineEndMs = row.end,
+            words = if (producerText) {
+                emptyList()
+            } else {
+                row.words?.map { word ->
+                    LyricWord(
+                        text = word.text.orEmpty(),
+                        romanized = "",
+                        startMs = word.begin,
+                        endMs = word.end,
+                        boundaryAfter = true
+                    )
+                }.orEmpty()
+            }
+        )
     }
 
     /**

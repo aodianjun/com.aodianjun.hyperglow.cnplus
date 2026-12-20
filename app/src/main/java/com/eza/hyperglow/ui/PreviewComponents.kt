@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.sp
 import com.eza.hyperglow.R
 import com.eza.hyperglow.customization.ARTWORK_SHAPE_CIRCLE
 import com.eza.hyperglow.customization.ArtworkDisplayConfig
+import com.eza.hyperglow.customization.CompiledSurfaceProfile
 import com.eza.hyperglow.customization.SPECTRUM_BASE_HEIGHT_DP
 import com.eza.hyperglow.customization.artworkDisplayConfig
 import com.eza.hyperglow.customization.CustomFontContract
@@ -126,7 +127,10 @@ import com.eza.hyperglow.root.aod.ROW_GAP_BEFORE_SECONDARY_DP
 import com.eza.hyperglow.root.aod.ARTWORK_SPIN_PERIOD_MS
 import com.eza.hyperglow.root.aod.artworkLeadingPx
 import com.eza.hyperglow.root.aod.artworkSidePx
+import com.eza.hyperglow.root.aod.LyricAutoSizeProbe
+import com.eza.hyperglow.root.aod.adaptiveLyricFitScale
 import com.eza.hyperglow.root.aod.baseTextSizeSp
+import com.eza.hyperglow.root.aod.lyricAutoSizeTargetLines
 import com.eza.hyperglow.root.aod.duetAlignedRight
 import com.eza.hyperglow.root.aod.duetRowTransitionTimeline
 import com.eza.hyperglow.root.aod.layoutMetadataLines
@@ -771,6 +775,29 @@ private fun LyricPreviewSurface(
         ) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val availablePx = with(density) { maxWidth.roundToPx() }.coerceAtLeast(1)
+                // 主歌词自适应大小:与实机 AodLyricCanvasView.mainAutoFitScale 同源(同一纯
+                // 拟合函数与目标行数),按实测宽度缩放,使主歌词放进「歌词行数」/Clip 单行。
+                val mainTextSizePx = with(density) { textSize.toPx() }
+                val mainAutoFitScale = remember(
+                    snapshot.original, mainTextSizePx, availablePx,
+                    profile.lyricAutoSize, profile.lyricAutoSizeMinPercent,
+                    profile.lyricAutoSizeMaxPercent, profile.lyricLineLimit, profile.overflow,
+                    profile.adaptiveSectioning, lyricTypeface
+                ) {
+                    if (profile.lyricAutoSize) {
+                        previewLyricAutoFitScale(
+                            profile = profile,
+                            text = snapshot.original,
+                            baseTextSizePx = mainTextSizePx,
+                            availableWidthPx = availablePx,
+                            typeface = lyricTypeface,
+                            density = density.density
+                        )
+                    } else {
+                        1f
+                    }
+                }
+                val fittedMainTextSizePx = mainTextSizePx * mainAutoFitScale
                 // 演示/实时快照的行窗跨度:合成源与辅助文字逐字效果的虚拟时间轴同取它,
                 // 长音节判定(块时长 ≥700ms)与实机一致,快歌短词块同样不放大/不辉光。
                 val demoLineSpanMs = (snapshot.lineEndMs - snapshot.lineStartMs)
@@ -784,14 +811,14 @@ private fun LyricPreviewSurface(
                 // Clip 语义一致;预览只负责卡片内的居中摆放。
                 val mainLayout = remember(
                     snapshot.original, snapshot.words, snapshot.lineStartMs, snapshot.lineEndMs,
-                    textSize, lyricTypeface, regularTypeface,
+                    textSize, fittedMainTextSizePx, lyricTypeface, regularTypeface,
                     previewRuby, availablePx, profile.lyricLineLimit, profile.overflow,
                     profile.adaptiveSectioning, profile.animation, resolvedColors.unsungText,
                     previewWordKaraoke, profile.wordEffect
                 ) {
                     buildPreviewMainLayout(
                         text = snapshot.original,
-                        textSizePx = with(density) { textSize.toPx() },
+                        textSizePx = fittedMainTextSizePx,
                         typeface = lyricTypeface,
                         rubyTypeface = regularTypeface,
                         ruby = previewRuby,
@@ -826,6 +853,15 @@ private fun LyricPreviewSurface(
                 val duet = snapshot.duetLine?.takeIf {
                     previewDuetVisible(profile.duetConcurrent, it, profile.secondaryMode)
                 }
+                // 和声/伴唱辅助文字行:与翻译/转写同走辅助文字车道,按本面「和声」勾选
+                // 门控(与实机 LyricCanvasMapper 的 auxHarmonyShown 同源),独立于对唱。
+                val previewHarmonyLines = if (
+                    com.eza.hyperglow.customization.auxHarmonyShown(profile.secondaryMode)
+                ) {
+                    snapshot.harmonyLines.filter { it.text.isNotBlank() }
+                } else {
+                    emptyList()
+                }
                 // 并发行内容键(与实机 duetLineKey 同口径):键不变 = 渲染原地保持,键变化才播
                 // 自己的换行过渡——并发行不随主行换行移动的判据(见 PreviewRowBlock.duetKey)。
                 val duetKey = duet?.let { previewDuetKey(it.text, it.lineStartMs) }
@@ -858,7 +894,8 @@ private fun LyricPreviewSurface(
                     hasWordEffect = profile.wordEffect != null
                 ).path == OriginalLinePath.WORD_KARAOKE
                 val duetLayout = remember(
-                    duet, duetTextAlign, duetWordKaraoke, duetSpanMs, textSize, lyricTypeface,
+                    duet, duetTextAlign, duetWordKaraoke, duetSpanMs, textSize,
+                    fittedMainTextSizePx, lyricTypeface,
                     regularTypeface, availablePx, profile.lyricLineLimit, profile.overflow,
                     profile.adaptiveSectioning, profile.animation, resolvedColors.unsungText,
                     profile.wordEffect
@@ -868,7 +905,7 @@ private fun LyricPreviewSurface(
                     } else {
                         buildPreviewMainLayout(
                             text = duet.text,
-                            textSizePx = with(density) { textSize.toPx() },
+                            textSizePx = fittedMainTextSizePx,
                             typeface = lyricTypeface,
                             rubyTypeface = regularTypeface,
                             // 并发行 v1 不携带注音(与实机 buildDuetOriginalLayout 同口径)。
@@ -1053,6 +1090,35 @@ private fun LyricPreviewSurface(
                             dimAlpha = staticSecondaryTextFactor(profile.secondaryTextBright),
                             // 辅助文字逐字效果只作用于第一行辅助文字行(见 PreviewRowBlock)。
                             karaoke = profile.secondaryWordKaraoke
+                        )
+                    }
+                    // 和声/伴唱辅助文字行(辅助文字车道,与翻译/转写并列):逐字效果吃和声
+                    // 自己的词表(实机 buildRows 的 harmonyTimedLines 同源)。
+                    previewHarmonyLines.forEach { harmony ->
+                        blockRows += PreviewBlockRow(
+                            row = previewFittedSecondaryRow(
+                                PreviewSecondaryLine(
+                                    harmony.text,
+                                    secondaryReadingTextSizeSp(
+                                        baseSp,
+                                        profile.secondaryTextSizePercent
+                                    ).sp,
+                                    italic = false
+                                ),
+                                profile,
+                                baseSp,
+                                mainLayout.lines.size,
+                                availablePx,
+                                regularTypeface,
+                                scaledDensity
+                            ),
+                            color = secondaryColor,
+                            // 和声是主行辅助车道,对齐随主行(实机 alignmentFor 非 DUET 行同源)。
+                            align = textAlign,
+                            gapAbove = ROW_GAP_BEFORE_SECONDARY_DP.dp,
+                            dimAlpha = staticSecondaryTextFactor(profile.secondaryTextBright),
+                            karaoke = profile.secondaryWordKaraoke,
+                            words = harmony.words
                         )
                     }
                     // 下一行歌词呈现与实机同源(secondLinePresentation):「辅助文字显示第二行歌词」
@@ -1714,6 +1780,61 @@ internal fun previewMetadataTextSizeSp(sizePercent: Int): androidx.compose.ui.un
 /** 预览主歌词字号(sp):与实机 setContent 同源 —— baseTextSizeSp(随行长自适应)× 字号档倍率。 */
 internal fun previewBaseTextSizeSp(text: String, textSizeMode: String, textSizeCustom: Int): Float =
     baseTextSizeSp(text) * textSizeModeMultiplier(textSizeMode, textSizeCustom)
+
+/**
+ * 预览主歌词自适应缩放系数:与实机 [AodLyricCanvasView.mainAutoFitScale] 同一拟合纯函数、
+ * 同一目标行数与宽度容差(预览即实机)。
+ */
+internal fun previewLyricAutoFitScale(
+    profile: CompiledSurfaceProfile,
+    text: String,
+    baseTextSizePx: Float,
+    availableWidthPx: Int,
+    typeface: Typeface,
+    density: Float
+): Float {
+    val targetLines = lyricAutoSizeTargetLines(profile.overflow, profile.lyricLineLimit)
+    if (!profile.lyricAutoSize || targetLines < 1 || text.isBlank() ||
+        baseTextSizePx <= 0f || availableWidthPx <= 0
+    ) {
+        return 1f
+    }
+    val wrap = profile.overflow == "Wrap"
+    val probe = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = baseTextSizePx
+        this.typeface = typeface
+    }
+    fun layoutProbeAt(scale: Float): LyricAutoSizeProbe {
+        probe.textSize = baseTextSizePx * scale
+        val result = layoutOriginalLines(
+            original = text,
+            words = emptyList(),
+            ruby = emptyList(),
+            layoutGroups = emptyList(),
+            paint = probe,
+            availableWidth = availableWidthPx.toFloat(),
+            lineLimit = 0,
+            wordGapPx = LYRIC_WORD_GAP_DP * density,
+            wrap = wrap,
+            adaptiveSectioning = profile.adaptiveSectioning
+        )
+        val lines = result.lines
+        return LyricAutoSizeProbe(
+            lineCount = lines.size,
+            fitsWidth = lines.isNotEmpty() &&
+                lines.all { it.width <= availableWidthPx + 0.5f },
+            lastLineVisibleChars = lines.lastOrNull()?.text
+                ?.count { it.isLetterOrDigit() } ?: 0
+        )
+    }
+    return adaptiveLyricFitScale(
+        enabled = true,
+        minPercent = profile.lyricAutoSizeMinPercent,
+        maxPercent = profile.lyricAutoSizeMaxPercent,
+        targetLines = targetLines,
+        layoutAt = ::layoutProbeAt
+    )
+}
 
 /** 副文本透明度:与实机 drawSecondaryLine 同一公式(steadyTextAlpha 含 AOD 亮度补偿)。 */
 internal fun previewSecondaryAlpha(bright: Boolean): Float =
@@ -3007,6 +3128,7 @@ private fun PreviewRowBlockLayer(
                                 progress = sweepProgress,
                                 auxKaraoke = auxKaraoke,
                                 livePositionMs = livePositionMs,
+                                words = item.words,
                                 glowColor = glowColor,
                                 glowEnabled = glowEnabled,
                                 modifier = Modifier.padding(top = item.gapAbove)

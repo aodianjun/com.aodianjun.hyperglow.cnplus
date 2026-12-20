@@ -108,6 +108,45 @@ class LyricCanvasMapperTest {
     }
 
     @Test
+    fun mapperCarriesHarmonyLinesAsAuxAndCoexistsWithDuet() {
+        val withHarmony = snapshot().copy(
+            harmonyLines = listOf(
+                LyricDuetLine(
+                    text = "（女）(echo)",
+                    alignedRightMarkers = true,
+                    harmony = true,
+                    lineStartMs = 0L,
+                    lineEndMs = 1_000L
+                )
+            )
+        )
+        val both = withHarmony.toAodCanvasContent(duetOn, duet = true)
+        assertEquals("second", both.duetLine?.text)
+        assertEquals("(echo)", both.harmonyLines.single().text)
+        assertTrue(both.harmonyLines.single().harmony)
+
+        // 和声独立于对唱开关:本面不参与对唱(duet=false)也仍进入辅助车道。
+        val noDuet = withHarmony.toAodCanvasContent(duetOn, duet = false)
+        assertNull(noDuet.duetLine)
+        assertEquals("(echo)", noDuet.harmonyLines.single().text)
+
+        // 辅助文字多选里取消勾选「和声」:和声撤下,真对唱不受影响。
+        val harmonyOff = SceneCompiler.compile(
+            CustomizationDocument(
+                profiles = mapOf(
+                    SceneCompiler.SURFACE_AOD to SurfaceProfile(
+                        duetConcurrent = true,
+                        secondaryMode = "Translation,NoHarmony"
+                    )
+                )
+            )
+        ).profiles.getValue(SceneCompiler.SURFACE_AOD)
+        val off = withHarmony.toAodCanvasContent(harmonyOff, duet = true)
+        assertEquals("second", off.duetLine?.text)
+        assertTrue(off.harmonyLines.isEmpty())
+    }
+
+    @Test
     fun mapperDropsDuetWhenSurfaceNotParticipating() {
         assertNull(snapshot().toAodCanvasContent(duetOn).duetLine)
     }
@@ -203,6 +242,30 @@ class LyricCanvasMapperTest {
             fallback.secondaryTextSizePercent
         )
         assertTrue(fallback.secondaryAutoSize)
+    }
+
+    @Test
+    fun mapperCarriesMainLyricAutoSizeSettingsAndFallsBackToDefaults() {
+        val custom = SceneCompiler.compile(
+            CustomizationDocument(
+                profiles = mapOf(
+                    SceneCompiler.SURFACE_AOD to SurfaceProfile(
+                        lyricAutoSize = true,
+                        lyricAutoSizeMinPercent = 65,
+                        lyricAutoSizeMaxPercent = 135
+                    )
+                )
+            )
+        ).profiles.getValue(SceneCompiler.SURFACE_AOD)
+        val mapped = snapshot().toAodCanvasContent(custom)
+        assertTrue(mapped.lyricAutoSize)
+        assertEquals(65, mapped.lyricAutoSizeMinPercent)
+        assertEquals(135, mapped.lyricAutoSizeMaxPercent)
+
+        val fallback = snapshot().toAodCanvasContent(null)
+        assertFalse(fallback.lyricAutoSize)
+        assertEquals(70, fallback.lyricAutoSizeMinPercent)
+        assertEquals(100, fallback.lyricAutoSizeMaxPercent)
     }
 
     // --- 无歌词/纯音乐歌词行为(per-surface 三态,见 SurfaceProfile.noLyricsBehavior)---

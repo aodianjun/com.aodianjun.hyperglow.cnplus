@@ -1,6 +1,7 @@
 package com.eza.hyperglow.root.projection
 
 import com.eza.hyperglow.aod.AOD_ROTATION_MODE_PORTRAIT
+import com.eza.hyperglow.aod.AodStateWireDuetLine
 import com.eza.hyperglow.aod.AodStateWireLimits
 import com.eza.hyperglow.aod.AodStateWireMessage
 import com.eza.hyperglow.aod.DEFAULT_CANVAS_PADDING_PERCENT
@@ -101,6 +102,11 @@ internal data class LyricSnapshot(
     /** 下一行歌词的辅助文字(音标/翻译);「显示第二行辅助文字」消费。 */
     val nextLineRomanized: String = "",
     val nextLineTranslated: String = "",
+    /**
+     * 当前行之后的连续未唱行文本(多行栈「未唱几行」消费;第 1 条与 [nextLine] 同源)。
+     * 歌词源只提供单行前瞻时为空,栈回落到 [nextLine]。
+     */
+    val upcomingLines: List<String> = emptyList(),
     val metadata: String = "",
     /** 原始歌名/歌手/专辑:渲染面按本面「歌曲信息内容」重新组装(per-surface)。 */
     val title: String = "",
@@ -166,6 +172,10 @@ internal data class LyricSnapshot(
     /** 对唱并发行(仅息屏消费);null = 无并发行或「显示并发歌词(对唱)」已关。 */
     val duetLine: LyricDuetLine? = null,
     /**
+     * 当前行的和声/伴唱辅助文字内容(与 [duetLine] 独立并存,渲染侧走辅助文字车道)。
+     */
+    val harmonyLines: List<LyricDuetLine> = emptyList(),
+    /**
      * 长间奏窗口(上一行 end .. 下一行 start 的原始空隙;0/0 = 无)。渲染面按本面
      * 「长间奏倒计时圆点」开关与「显示下一行」延迟映射解析成圆点窗口
      * (见 root.aod.interludeDotsWindow)。
@@ -220,7 +230,8 @@ internal data class LyricSnapshot(
         artworkKey,
         duetLine,
         interludeStartMs,
-        interludeEndMs
+        interludeEndMs,
+        harmonyLines
     )
 }
 
@@ -299,7 +310,9 @@ internal data class LyricRenderContent(
      * 控制器也要重投内容(渲染面按本面开关解析成圆点窗口)。
      */
     val interludeStartMs: Long = 0L,
-    val interludeEndMs: Long = 0L
+    val interludeEndMs: Long = 0L,
+    /** 和声/伴唱辅助文字行(独立于 [duetLine],走辅助文字车道)。 */
+    val harmonyLines: List<LyricDuetLine> = emptyList()
 )
 
 internal data class LyricKeepAliveSignal(
@@ -527,6 +540,32 @@ internal fun normalizeLyricSnapshot(snapshot: LyricSnapshot): LyricSnapshot {
             )
         }
     }
+    fun normalizeHarmonyLine(line: LyricDuetLine): LyricDuetLine? {
+        val text = line.text.trim().take(MAX_LYRIC_LENGTH)
+        if (text.isEmpty()) return null
+        return line.copy(
+            text = text,
+            romanized = line.romanized.trim().take(MAX_LYRIC_LENGTH),
+            translated = line.translated.trim().take(MAX_LYRIC_LENGTH),
+            alignedRight = line.alignedRight,
+            alignedRightMarkers = line.alignedRightMarkers,
+            harmony = true,
+            lineStartMs = line.lineStartMs.coerceAtLeast(0L),
+            lineEndMs = line.lineEndMs.coerceAtLeast(line.lineStartMs.coerceAtLeast(0L)),
+            words = line.words.asSequence().take(MAX_WORDS).map { word ->
+                word.copy(
+                    text = word.text.take(MAX_LYRIC_LENGTH),
+                    romanized = word.romanized.take(MAX_LYRIC_LENGTH),
+                    startMs = word.startMs.coerceAtLeast(0L),
+                    endMs = word.endMs.coerceAtLeast(word.startMs.coerceAtLeast(0L))
+                )
+            }.toList()
+        )
+    }
+    val harmonyLines = snapshot.harmonyLines.asSequence()
+        .take(AodStateWireLimits.MAX_HARMONY_LINES)
+        .mapNotNull(::normalizeHarmonyLine)
+        .toList()
     // 长间奏窗口:两端钳到歌长,半截/退化窗口整体清零(与投影侧 normalizeAodDisplayState
     // 同口径;wire 侧 isValidSnapshot 已做过整包校验,这里只兜直接构造的快照)。
     val interludeStartMs = snapshot.interludeStartMs.coerceAtLeast(0L).let {
@@ -547,6 +586,11 @@ internal fun normalizeLyricSnapshot(snapshot: LyricSnapshot): LyricSnapshot {
         nextLine = snapshot.nextLine.trim().take(MAX_LYRIC_LENGTH),
         nextLineRomanized = snapshot.nextLineRomanized.trim().take(MAX_LYRIC_LENGTH),
         nextLineTranslated = snapshot.nextLineTranslated.trim().take(MAX_LYRIC_LENGTH),
+        upcomingLines = snapshot.upcomingLines.asSequence()
+            .map { it.trim().take(MAX_LYRIC_LENGTH) }
+            .filter { it.isNotEmpty() }
+            .take(com.eza.hyperglow.customization.MULTI_LINE_NEXT_LINES_MAX)
+            .toList(),
         metadata = snapshot.metadata.trim().take(MAX_METADATA_LENGTH),
         title = snapshot.title.trim().take(MAX_METADATA_LENGTH),
         artist = snapshot.artist.trim().take(MAX_METADATA_LENGTH),
@@ -586,10 +630,33 @@ internal fun normalizeLyricSnapshot(snapshot: LyricSnapshot): LyricSnapshot {
         artworkJpeg = artworkJpeg,
         artworkKey = artworkKey,
         duetLine = duetLine,
+        harmonyLines = harmonyLines,
         interludeStartMs = if (interludeValid) interludeStartMs else 0L,
         interludeEndMs = if (interludeValid) interludeEndMs else 0L
     )
 }
+
+private fun AodStateWireDuetLine.toLyricDuetLine(): LyricDuetLine = LyricDuetLine(
+    text = text,
+    romanized = romanized,
+    translated = translated,
+    alignedRight = alignedRight,
+    alignedRightMarkers = alignedRightMarkers,
+    harmony = harmony,
+    lineStartMs = lineStartMs,
+    lineEndMs = lineEndMs,
+    words = words.map { word ->
+        LyricWord(
+            text = word.text,
+            romanized = word.romanized,
+            startMs = word.startMs,
+            endMs = word.endMs,
+            boundaryAfter = word.boundaryAfter,
+            sourceStart = word.sourceStart,
+            sourceEnd = word.sourceEnd
+        )
+    }
+)
 
 internal fun AodStateWireMessage.toLyricProjectionMessage(): LyricProjectionMessage = when (this) {
     is AodStateWireMessage.Snapshot -> LyricProjectionMessage.Snapshot(
@@ -630,6 +697,7 @@ internal fun AodStateWireMessage.toLyricProjectionMessage(): LyricProjectionMess
             nextLine = value.nextLine,
             nextLineRomanized = value.nextLineRomanized,
             nextLineTranslated = value.nextLineTranslated,
+            upcomingLines = value.upcomingLines,
             metadata = value.metadata,
             title = value.title,
             artist = value.artist,
@@ -700,29 +768,8 @@ internal fun AodStateWireMessage.toLyricProjectionMessage(): LyricProjectionMess
             artworkKey = value.artworkKey,
             interludeStartMs = value.interludeStartMs,
             interludeEndMs = value.interludeEndMs,
-            duetLine = value.duetLine?.let { line ->
-                LyricDuetLine(
-                    text = line.text,
-                    romanized = line.romanized,
-                    translated = line.translated,
-                    alignedRight = line.alignedRight,
-                    alignedRightMarkers = line.alignedRightMarkers,
-                    harmony = line.harmony,
-                    lineStartMs = line.lineStartMs,
-                    lineEndMs = line.lineEndMs,
-                    words = line.words.map { word ->
-                        LyricWord(
-                            text = word.text,
-                            romanized = word.romanized,
-                            startMs = word.startMs,
-                            endMs = word.endMs,
-                            boundaryAfter = word.boundaryAfter,
-                            sourceStart = word.sourceStart,
-                            sourceEnd = word.sourceEnd
-                        )
-                    }
-                )
-            }
+            duetLine = value.duetLine?.toLyricDuetLine(),
+            harmonyLines = value.harmonyLines.map { line -> line.toLyricDuetLine() }
         )
     )
     is AodStateWireMessage.Hidden -> LyricProjectionMessage.Snapshot(

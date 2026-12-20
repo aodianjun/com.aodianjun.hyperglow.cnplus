@@ -93,6 +93,20 @@ import com.eza.hyperglow.customization.CustomizationEditorState
 import com.eza.hyperglow.customization.CustomizationRepository
 import com.eza.hyperglow.customization.DecorSpriteStore
 import com.eza.hyperglow.customization.LyricTimeOffset
+import com.eza.hyperglow.customization.MULTI_LINE_ACTIVE_Y_PERCENT_MAX
+import com.eza.hyperglow.customization.MULTI_LINE_ACTIVE_Y_PERCENT_MIN
+import com.eza.hyperglow.customization.MULTI_LINE_HISTORY_LINES_MAX
+import com.eza.hyperglow.customization.MULTI_LINE_BLUR_SCALE_MAX
+import com.eza.hyperglow.customization.MULTI_LINE_BLUR_SCALE_MIN
+import com.eza.hyperglow.customization.MULTI_LINE_DARKEN_PERCENT_MAX
+import com.eza.hyperglow.customization.MULTI_LINE_DARKEN_PERCENT_MIN
+import com.eza.hyperglow.customization.MULTI_LINE_DISTANCE_BLUR_START_MAX
+import com.eza.hyperglow.customization.MULTI_LINE_DISTANCE_BLUR_START_MIN
+import com.eza.hyperglow.customization.MULTI_LINE_LINE_SPACING_MAX
+import com.eza.hyperglow.customization.MULTI_LINE_LINE_SPACING_MIN
+import com.eza.hyperglow.customization.MULTI_LINE_NEXT_LINES_MAX
+import com.eza.hyperglow.customization.MULTI_LINE_TEXT_SIZE_PERCENT_MAX
+import com.eza.hyperglow.customization.MULTI_LINE_TEXT_SIZE_PERCENT_MIN
 import com.eza.hyperglow.customization.LINE_TRANSITION_MODES
 import com.eza.hyperglow.customization.LINE_TRANSITION_SPEEDS
 import com.eza.hyperglow.customization.DEFAULT_CARD_MATERIAL
@@ -124,6 +138,10 @@ import com.eza.hyperglow.customization.MAX_SONG_INFO_ARTIST_SIZE_PERCENT
 import com.eza.hyperglow.customization.MIN_SONG_INFO_ARTIST_SIZE_PERCENT
 import com.eza.hyperglow.customization.metadataStacksArtistLine
 import com.eza.hyperglow.customization.normalizeMetadataLayout
+import com.eza.hyperglow.customization.LYRIC_AUTO_SIZE_MAX_PERCENT_MAX
+import com.eza.hyperglow.customization.LYRIC_AUTO_SIZE_MAX_PERCENT_MIN
+import com.eza.hyperglow.customization.LYRIC_AUTO_SIZE_MIN_PERCENT_MAX
+import com.eza.hyperglow.customization.LYRIC_AUTO_SIZE_MIN_PERCENT_MIN
 import com.eza.hyperglow.customization.SECONDARY_TEXT_SIZE_PERCENT_MAX
 import com.eza.hyperglow.customization.SECONDARY_TEXT_SIZE_PERCENT_MIN
 import com.eza.hyperglow.customization.SceneCompiler
@@ -136,6 +154,8 @@ import com.eza.hyperglow.customization.normalizeArtworkSizeDp
 import com.eza.hyperglow.customization.normalizeMetadataParts
 import com.eza.hyperglow.customization.normalizeMetadataSeparator
 import com.eza.hyperglow.customization.normalizeMetadataSeparators
+import com.eza.hyperglow.customization.normalizeLyricAutoSizeMaxPercent
+import com.eza.hyperglow.customization.normalizeLyricAutoSizeMinPercent
 import com.eza.hyperglow.customization.normalizeSecondaryTextSizePercent
 import com.eza.hyperglow.root.aod.LyricTypefaceResolver
 import com.eza.hyperglow.root.aod.metadataWidgetHeightDp
@@ -471,18 +491,28 @@ internal fun LyricAppearanceSection(
     }
     var previewCollapsed by rememberSaveable { mutableStateOf(false) }
     // 分组跳转条:列表很长时先定位分组,不在整页里盲滚。
-    val jumpSections = remember {
-        listOf(
-            R.string.section_placement to GlobalSearchAnchor.APPEARANCE_PLACEMENT,
-            R.string.section_lyrics_content to GlobalSearchAnchor.APPEARANCE_TEXT_LANGUAGE,
-            R.string.section_song_info_artwork to GlobalSearchAnchor.APPEARANCE_SONG_INFO,
-            R.string.section_text_style to GlobalSearchAnchor.APPEARANCE_TEXT_STYLE,
-            R.string.section_effects to GlobalSearchAnchor.APPEARANCE_EFFECTS,
-            R.string.section_spectrum to GlobalSearchAnchor.APPEARANCE_SPECTRUM,
-            R.string.section_custom_sprites to GlobalSearchAnchor.APPEARANCE_SPRITES,
-            R.string.section_colors to GlobalSearchAnchor.APPEARANCE_COLORS,
-            R.string.section_lockscreen_card to GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_CARD
-        )
+    // 不同页面显示的分组不同:锁屏有原版(单行卡)/多行栈两页,息屏只有单页;
+    // 多行栈页没有位置/歌曲信息/锁屏卡片组,首组改为堆叠布局。
+    val jumpSections = remember(surface, multiLineStyle) {
+        buildList {
+            if (multiLineStyle) {
+                add(R.string.section_multi_line_layout to GlobalSearchAnchor.APPEARANCE_MULTI_LINE_LAYOUT)
+            } else {
+                add(R.string.section_placement to GlobalSearchAnchor.APPEARANCE_PLACEMENT)
+            }
+            add(R.string.section_lyrics_content to GlobalSearchAnchor.APPEARANCE_TEXT_LANGUAGE)
+            if (!multiLineStyle) {
+                add(R.string.section_song_info_artwork to GlobalSearchAnchor.APPEARANCE_SONG_INFO)
+            }
+            add(R.string.section_text_style to GlobalSearchAnchor.APPEARANCE_TEXT_STYLE)
+            add(R.string.section_effects to GlobalSearchAnchor.APPEARANCE_EFFECTS)
+            add(R.string.section_spectrum to GlobalSearchAnchor.APPEARANCE_SPECTRUM)
+            add(R.string.section_custom_sprites to GlobalSearchAnchor.APPEARANCE_SPRITES)
+            add(R.string.section_colors to GlobalSearchAnchor.APPEARANCE_COLORS)
+            if (!multiLineStyle && surface == SceneCompiler.SURFACE_LOCKSCREEN) {
+                add(R.string.section_lockscreen_card to GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_CARD)
+            }
+        }
     }
     val jumpIndices = remember { mutableStateMapOf<String, Int>() }
     val jumpScope = rememberCoroutineScope()
@@ -491,7 +521,7 @@ internal fun LyricAppearanceSection(
         targetValue = if (railExpanded) 12.dp else 0.dp,
         label = "appearanceRailBlur"
     )
-    val currentSection by remember {
+    val currentSection by remember(jumpSections) {
         derivedStateOf {
             val first = listState.firstVisibleItemIndex
             jumpSections.lastOrNull { (_, anchor) ->
@@ -550,6 +580,231 @@ internal fun LyricAppearanceSection(
             searchItemIndex++
         }
         header?.let { slot -> trackedItem(GlobalSearchAnchor.APPEARANCE_HEADER) { slot() } }
+        // 多行栈行数:已唱几行 + 当前行 + 未唱几行。只在本页显示。
+        if (multiLineStyle) {
+            trackedItem(GlobalSearchAnchor.APPEARANCE_MULTI_LINE_LAYOUT) { SmallTitle(text = stringResource(R.string.section_multi_line_layout)) }
+            trackedItem {
+                SettingsCard {
+                    SliderPreference(
+                        value = selectedProfile.multiLineHistoryLines.toFloat(),
+                        onValueChange = { count ->
+                            updateSelected {
+                                it.copy(multiLineHistoryLines = count.roundToInt())
+                            }
+                        },
+                        title = stringResource(R.string.setting_multi_line_history_lines),
+                        modifier = Modifier.searchRowAnchor(
+                            SearchRowKeys.APPEARANCE_MULTI_LINE_HISTORY_LINES
+                        ),
+                        summary = stringResource(R.string.summary_multi_line_history_lines),
+                        valueText = selectedProfile.multiLineHistoryLines.toString(),
+                        valueRange = 0f..MULTI_LINE_HISTORY_LINES_MAX.toFloat(),
+                        steps = MULTI_LINE_HISTORY_LINES_MAX - 1
+                    )
+                    SliderPreference(
+                        value = selectedProfile.multiLineNextLines.toFloat(),
+                        onValueChange = { count ->
+                            updateSelected {
+                                it.copy(multiLineNextLines = count.roundToInt())
+                            }
+                        },
+                        title = stringResource(R.string.setting_multi_line_next_lines),
+                        modifier = Modifier.searchRowAnchor(
+                            SearchRowKeys.APPEARANCE_MULTI_LINE_NEXT_LINES
+                        ),
+                        summary = stringResource(R.string.summary_multi_line_next_lines),
+                        valueText = selectedProfile.multiLineNextLines.toString(),
+                        valueRange = 0f..MULTI_LINE_NEXT_LINES_MAX.toFloat(),
+                        steps = MULTI_LINE_NEXT_LINES_MAX - 1
+                    )
+                    SliderPreference(
+                        value = selectedProfile.multiLineActiveYPercent.toFloat(),
+                        onValueChange = { percent ->
+                            updateSelected {
+                                it.copy(multiLineActiveYPercent = percent.roundToInt())
+                            }
+                        },
+                        title = stringResource(R.string.setting_multi_line_active_y),
+                        modifier = Modifier.searchRowAnchor(
+                            SearchRowKeys.APPEARANCE_MULTI_LINE_ACTIVE_Y
+                        ),
+                        summary = stringResource(R.string.summary_multi_line_active_y),
+                        valueText = "${selectedProfile.multiLineActiveYPercent}%",
+                        valueRange = MULTI_LINE_ACTIVE_Y_PERCENT_MIN.toFloat()..
+                            MULTI_LINE_ACTIVE_Y_PERCENT_MAX.toFloat(),
+                        steps = MULTI_LINE_ACTIVE_Y_PERCENT_MAX -
+                            MULTI_LINE_ACTIVE_Y_PERCENT_MIN - 1
+                    )
+                    SliderPreference(
+                        value = selectedProfile.multiLineLineSpacing.toFloat(),
+                        onValueChange = { spacing ->
+                            updateSelected {
+                                it.copy(multiLineLineSpacing = spacing.roundToInt())
+                            }
+                        },
+                        title = stringResource(R.string.setting_multi_line_line_spacing),
+                        modifier = Modifier.searchRowAnchor(
+                            SearchRowKeys.APPEARANCE_MULTI_LINE_LINE_SPACING
+                        ),
+                        summary = stringResource(R.string.summary_multi_line_line_spacing),
+                        valueText = "${selectedProfile.multiLineLineSpacing}dp",
+                        valueRange = MULTI_LINE_LINE_SPACING_MIN.toFloat()..
+                            MULTI_LINE_LINE_SPACING_MAX.toFloat(),
+                        steps = MULTI_LINE_LINE_SPACING_MAX -
+                            MULTI_LINE_LINE_SPACING_MIN - 1
+                    )
+                    // 其他歌词随距离虚化:非当前行离当前行越远,文字模糊越强。
+                    SwitchPreference(
+                        selectedProfile.multiLineDistanceBlur,
+                        { enabled ->
+                            updateSelected { it.copy(multiLineDistanceBlur = enabled) }
+                        },
+                        stringResource(R.string.setting_multi_line_distance_blur),
+                        modifier = Modifier.searchRowAnchor(
+                            SearchRowKeys.APPEARANCE_MULTI_LINE_DISTANCE_BLUR
+                        ),
+                        summary = stringResource(R.string.summary_multi_line_distance_blur)
+                    )
+                    SliderPreference(
+                        value = selectedProfile.multiLineDistanceBlurStartLine.toFloat(),
+                        onValueChange = { line ->
+                            updateSelected {
+                                it.copy(multiLineDistanceBlurStartLine = line.roundToInt())
+                            }
+                        },
+                        title = stringResource(R.string.setting_multi_line_distance_blur_start),
+                        modifier = Modifier.searchRowAnchor(
+                            SearchRowKeys.APPEARANCE_MULTI_LINE_DISTANCE_BLUR_START
+                        ),
+                        summary = stringResource(R.string.summary_multi_line_distance_blur_start),
+                        valueText = stringResource(
+                            R.string.value_multi_line_distance_blur_start,
+                            selectedProfile.multiLineDistanceBlurStartLine
+                        ),
+                        valueRange = MULTI_LINE_DISTANCE_BLUR_START_MIN.toFloat()..
+                            MULTI_LINE_DISTANCE_BLUR_START_MAX.toFloat(),
+                        steps = MULTI_LINE_DISTANCE_BLUR_START_MAX -
+                            MULTI_LINE_DISTANCE_BLUR_START_MIN - 1
+                    )
+                    // API 37 背景虚化:整屏或只垫在歌词行后面。低版本系统没有该能力,
+                    // 设置项本身也不展示,避免出现拨了没反应的开关。
+                    if (android.os.Build.VERSION.SDK_INT >= 37) {
+                        AodChoiceRow(
+                            AodChoiceKind.MULTI_LINE_BLUR,
+                            selectedProfile.multiLineBlur
+                        ) {
+                            openChoice(
+                                AodChoiceKind.MULTI_LINE_BLUR,
+                                listOf("off", "fullscreen", "lyrics"),
+                                selectedProfile.multiLineBlur
+                            ) { value ->
+                                updateSelected { it.copy(multiLineBlur = value) }
+                            }
+                        }
+                    }
+                    SliderPreference(
+                        value = selectedProfile.multiLineBlurScalePercent.toFloat(),
+                        onValueChange = { percent ->
+                            updateSelected {
+                                it.copy(multiLineBlurScalePercent = percent.roundToInt())
+                            }
+                        },
+                        title = stringResource(R.string.setting_multi_line_blur_scale),
+                        modifier = Modifier.searchRowAnchor(
+                            SearchRowKeys.APPEARANCE_MULTI_LINE_BLUR_SCALE
+                        ),
+                        summary = stringResource(R.string.summary_multi_line_blur_scale),
+                        valueText = "${selectedProfile.multiLineBlurScalePercent}%",
+                        valueRange = MULTI_LINE_BLUR_SCALE_MIN.toFloat()..
+                            MULTI_LINE_BLUR_SCALE_MAX.toFloat(),
+                        steps = MULTI_LINE_BLUR_SCALE_MAX - MULTI_LINE_BLUR_SCALE_MIN - 1
+                    )
+                    SliderPreference(
+                        value = selectedProfile.multiLineDarkenPercent.toFloat(),
+                        onValueChange = { percent ->
+                            updateSelected {
+                                it.copy(multiLineDarkenPercent = percent.roundToInt())
+                            }
+                        },
+                        title = stringResource(R.string.setting_multi_line_darken_percent),
+                        modifier = Modifier.searchRowAnchor(
+                            SearchRowKeys.APPEARANCE_MULTI_LINE_DARKEN_PERCENT
+                        ),
+                        summary = stringResource(R.string.summary_multi_line_darken_percent),
+                        valueText = "${selectedProfile.multiLineDarkenPercent}%",
+                        valueRange = MULTI_LINE_DARKEN_PERCENT_MIN.toFloat()..
+                            MULTI_LINE_DARKEN_PERCENT_MAX.toFloat(),
+                        steps = MULTI_LINE_DARKEN_PERCENT_MAX -
+                            MULTI_LINE_DARKEN_PERCENT_MIN - 1
+                    )
+                    SliderPreference(
+                        value = selectedProfile.multiLineTextSizePercent.toFloat(),
+                        onValueChange = { percent ->
+                            updateSelected {
+                                it.copy(multiLineTextSizePercent = percent.roundToInt())
+                            }
+                        },
+                        title = stringResource(R.string.setting_multi_line_text_size),
+                        modifier = Modifier.searchRowAnchor(
+                            SearchRowKeys.APPEARANCE_MULTI_LINE_TEXT_SIZE
+                        ),
+                        summary = stringResource(R.string.summary_multi_line_text_size),
+                        valueText = "${selectedProfile.multiLineTextSizePercent}%",
+                        valueRange = MULTI_LINE_TEXT_SIZE_PERCENT_MIN.toFloat()..
+                            MULTI_LINE_TEXT_SIZE_PERCENT_MAX.toFloat(),
+                        steps = MULTI_LINE_TEXT_SIZE_PERCENT_MAX -
+                            MULTI_LINE_TEXT_SIZE_PERCENT_MIN - 1
+                    )
+                    SliderPreference(
+                        value = selectedProfile.multiLineActiveTextSizePercent.toFloat(),
+                        onValueChange = { percent ->
+                            updateSelected {
+                                it.copy(multiLineActiveTextSizePercent = percent.roundToInt())
+                            }
+                        },
+                        title = stringResource(R.string.setting_multi_line_active_text_size),
+                        modifier = Modifier.searchRowAnchor(
+                            SearchRowKeys.APPEARANCE_MULTI_LINE_ACTIVE_TEXT_SIZE
+                        ),
+                        summary = stringResource(R.string.summary_multi_line_active_text_size),
+                        valueText = "${selectedProfile.multiLineActiveTextSizePercent}%",
+                        valueRange = MULTI_LINE_TEXT_SIZE_PERCENT_MIN.toFloat()..
+                            MULTI_LINE_TEXT_SIZE_PERCENT_MAX.toFloat(),
+                        steps = MULTI_LINE_TEXT_SIZE_PERCENT_MAX -
+                            MULTI_LINE_TEXT_SIZE_PERCENT_MIN - 1
+                    )
+                    SliderPreference(
+                        value = selectedProfile.multiLineInactiveTextSizePercent.toFloat(),
+                        onValueChange = { percent ->
+                            updateSelected {
+                                it.copy(multiLineInactiveTextSizePercent = percent.roundToInt())
+                            }
+                        },
+                        title = stringResource(R.string.setting_multi_line_inactive_text_size),
+                        modifier = Modifier.searchRowAnchor(
+                            SearchRowKeys.APPEARANCE_MULTI_LINE_INACTIVE_TEXT_SIZE
+                        ),
+                        summary = stringResource(R.string.summary_multi_line_inactive_text_size),
+                        valueText = "${selectedProfile.multiLineInactiveTextSizePercent}%",
+                        valueRange = MULTI_LINE_TEXT_SIZE_PERCENT_MIN.toFloat()..
+                            MULTI_LINE_TEXT_SIZE_PERCENT_MAX.toFloat(),
+                        steps = MULTI_LINE_TEXT_SIZE_PERCENT_MAX -
+                            MULTI_LINE_TEXT_SIZE_PERCENT_MIN - 1
+                    )
+                    SwitchPreference(
+                        selectedProfile.multiLineTextShadow,
+                        { enabled ->
+                            updateSelected { it.copy(multiLineTextShadow = enabled) }
+                        },
+                        stringResource(R.string.setting_multi_line_text_shadow),
+                        modifier = Modifier.searchRowAnchor(
+                            SearchRowKeys.APPEARANCE_MULTI_LINE_TEXT_SHADOW
+                        ),
+                        summary = stringResource(R.string.summary_multi_line_text_shadow)
+                    )
+                }
+            }
+        }
         // 多行栈的位置由栈自己的锚点决定,锁屏「位置」组对它无效,从多行页整组移除。
         if (!multiLineStyle) {
         trackedItem(GlobalSearchAnchor.APPEARANCE_PLACEMENT) { SmallTitle(text = stringResource(R.string.section_placement)) }
@@ -816,6 +1071,9 @@ internal fun LyricAppearanceSection(
                 // 会漏掉和声场景(见 SurfaceProfile.secondaryTextSizePercent)。
                 TextSizePreference(
                     title = stringResource(R.string.setting_secondary_text_size),
+                    modifier = Modifier.searchRowAnchor(
+                        SearchRowKeys.APPEARANCE_SECONDARY_TEXT_SIZE
+                    ),
                     percent = selectedProfile.secondaryTextSizePercent.coerceIn(
                         SECONDARY_TEXT_SIZE_PERCENT_MIN,
                         SECONDARY_TEXT_SIZE_PERCENT_MAX
@@ -1207,6 +1465,85 @@ internal fun LyricAppearanceSection(
                         }
                     }
                 )
+                // 主歌词自适应大小(per-surface):按字数/宽度缩放以适配「歌词行数」/Clip 单行,
+                // 允许范围可调(下限 50-100,上限 100-200);「不限制」行数时不介入。
+                SwitchPreference(
+                    selectedProfile.lyricAutoSize,
+                    { enabled -> updateSelected { it.copy(lyricAutoSize = enabled) } },
+                    stringResource(R.string.setting_lyric_auto_size),
+                    modifier = Modifier.searchRowAnchor(SearchRowKeys.APPEARANCE_LYRIC_AUTO_SIZE),
+                    summary = stringResource(R.string.summary_lyric_auto_size)
+                )
+                if (selectedProfile.lyricAutoSize) {
+                    TextSizePreference(
+                        title = stringResource(R.string.setting_lyric_auto_size_min),
+                        modifier = Modifier.searchRowAnchor(
+                            SearchRowKeys.APPEARANCE_LYRIC_AUTO_SIZE_MIN
+                        ),
+                        percent = normalizeLyricAutoSizeMinPercent(
+                            selectedProfile.lyricAutoSizeMinPercent
+                        ),
+                        minPercent = LYRIC_AUTO_SIZE_MIN_PERCENT_MIN,
+                        maxPercent = LYRIC_AUTO_SIZE_MIN_PERCENT_MAX,
+                        onDecrease = {
+                            updateSelected {
+                                it.copy(
+                                    lyricAutoSizeMinPercent = normalizeLyricAutoSizeMinPercent(
+                                        it.lyricAutoSizeMinPercent - 5
+                                    )
+                                )
+                            }
+                        },
+                        onIncrease = {
+                            updateSelected {
+                                val next = normalizeLyricAutoSizeMinPercent(
+                                    it.lyricAutoSizeMinPercent + 5
+                                )
+                                it.copy(
+                                    lyricAutoSizeMinPercent = next,
+                                    lyricAutoSizeMaxPercent = maxOf(
+                                        it.lyricAutoSizeMaxPercent,
+                                        next
+                                    )
+                                )
+                            }
+                        }
+                    )
+                    TextSizePreference(
+                        title = stringResource(R.string.setting_lyric_auto_size_max),
+                        modifier = Modifier.searchRowAnchor(
+                            SearchRowKeys.APPEARANCE_LYRIC_AUTO_SIZE_MAX
+                        ),
+                        percent = normalizeLyricAutoSizeMaxPercent(
+                            selectedProfile.lyricAutoSizeMaxPercent
+                        ),
+                        minPercent = LYRIC_AUTO_SIZE_MAX_PERCENT_MIN,
+                        maxPercent = LYRIC_AUTO_SIZE_MAX_PERCENT_MAX,
+                        onDecrease = {
+                            updateSelected {
+                                val next = normalizeLyricAutoSizeMaxPercent(
+                                    it.lyricAutoSizeMaxPercent - 5
+                                )
+                                it.copy(
+                                    lyricAutoSizeMaxPercent = next,
+                                    lyricAutoSizeMinPercent = minOf(
+                                        it.lyricAutoSizeMinPercent,
+                                        next
+                                    )
+                                )
+                            }
+                        },
+                        onIncrease = {
+                            updateSelected {
+                                it.copy(
+                                    lyricAutoSizeMaxPercent = normalizeLyricAutoSizeMaxPercent(
+                                        it.lyricAutoSizeMaxPercent + 5
+                                    )
+                                )
+                            }
+                        }
+                    )
+                }
                 AodChoiceRow(AodChoiceKind.FONT, selectedProfile.fontFamily, customFontNames) {
                     openChoice(
                         AodChoiceKind.FONT,
@@ -2882,6 +3219,11 @@ private fun choiceDisplayLabel(
     } else {
         value
     }
+    AodChoiceKind.MULTI_LINE_BLUR -> context.getString(when (value) {
+        "fullscreen" -> R.string.option_blur_fullscreen
+        "lyrics" -> R.string.option_blur_lyrics
+        else -> R.string.option_blur_off
+    })
     AodChoiceKind.FONT -> CustomFontContract.fontIdOf(value)
         ?.let { id ->
             customFontNames[id]?.takeIf { it.isNotBlank() }
@@ -3106,7 +3448,8 @@ internal enum class AodChoiceKind(@param:StringRes val titleRes: Int) {
     CARD_MATERIAL(R.string.choice_card_material),
     SPECTRUM_SOURCE(R.string.choice_spectrum_source),
     SPECTRUM_STYLE(R.string.choice_spectrum_style),
-    SPECTRUM_COLOR(R.string.choice_spectrum_color)
+    SPECTRUM_COLOR(R.string.choice_spectrum_color),
+    MULTI_LINE_BLUR(R.string.choice_multi_line_blur)
 }
 
 private data class AodChoice(
@@ -3356,5 +3699,6 @@ private fun appearanceSectionIcon(anchor: String): VariableSymbol = when (anchor
     GlobalSearchAnchor.APPEARANCE_SPRITES -> AppSymbols.Layers
     GlobalSearchAnchor.APPEARANCE_COLORS -> AppSymbols.Photos
     GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_CARD -> AppSymbols.Lock
+    GlobalSearchAnchor.APPEARANCE_MULTI_LINE_LAYOUT -> AppSymbols.Layers
     else -> AppSymbols.Sidebar
 }

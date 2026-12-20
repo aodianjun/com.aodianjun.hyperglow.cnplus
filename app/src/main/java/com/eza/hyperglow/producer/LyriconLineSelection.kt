@@ -2,6 +2,7 @@ package com.eza.hyperglow.producer
 
 import com.eza.hyperglow.AppLog
 import com.eza.hyperglow.customization.LyricTimeOffset
+import com.eza.hyperglow.customization.MULTI_LINE_NEXT_LINES_MAX
 import io.github.proify.lyricon.lyric.model.RichLyricLine
 
 /**
@@ -370,7 +371,20 @@ internal fun LyriconLyricProducer.emit(force: Boolean = true) {
     val nextLineRomanizedText = nextLyricLine?.roma.orEmpty()
     // 翻译冗余对兜底:与主行同源走 effectiveTranslation(只带 translationWords 的源不丢译文)。
     val nextLineTranslatedText = nextLyricLine?.effectiveTranslation().orEmpty()
-    val duetLine = duetLineCandidate(displayPos)
+    // 多行栈的「未唱几行」:从下一行起连续取非空行,最多 MULTI_LINE_NEXT_LINES_MAX 条。
+    // 第 1 条与 nextLine 同源(含同一时间偏移语义),供栈统一从本列表装配未唱行。
+    val upcomingLineTexts = buildList {
+        var upcomingIndex = nextLineIndex
+        while (upcomingIndex in lines.indices && size < MULTI_LINE_NEXT_LINES_MAX) {
+            val text = lines[upcomingIndex].text.orEmpty()
+            if (text.isNotBlank()) add(text)
+            upcomingIndex++
+        }
+    }
+    // duetLineCandidate 内部拿 raw 窗口与传入位置比较,这里传原始位置(displayPos 经过
+    // 歌词时间偏移换算,offset 非 0 时会让并发识别错行/漏识别)。
+    val duetLine = duetLineCandidate(currentPositionMs)
+    val harmonyLines = harmonyLinesCandidate()
     mutableState.value = LyricProducerState(
         producerId = LyriconLyricProducer.PRODUCER_ID,
         generation = generation.get(),
@@ -412,7 +426,9 @@ internal fun LyriconLyricProducer.emit(force: Boolean = true) {
         nextLine = nextLineText,
         nextLineRomanized = nextLineRomanizedText,
         nextLineTranslated = nextLineTranslatedText,
-        duetLine = duetLine
+        upcomingLines = upcomingLineTexts,
+        duetLine = duetLine,
+        harmonyLines = harmonyLines
     )
 }
 
@@ -448,37 +464,69 @@ internal fun firstLyricLineIndexAfter(lines: List<RichLyricLine>, positionMs: Lo
  * 对唱并发行候选(见 [selectDuetLineIndex],上游 99ba119d4 同语义):从整首行表选与主行
  * 播放窗口重叠 ≥1s 的另一唱词行。Lyricon 行表无间奏角色,全部行参与;时间窗按行表引用
  * 缓存、词级按行下标缓存,60Hz emit 不重扫不重排。无歌/未选中行返回 null。
+ *
+ * 优先级:活动行自带的 `secondary`/`secondaryWords` 伴唱(和声车道)先行——它是同一句
+ * 主行上叠唱的并发声部,无需找另一行;没有时才在整首行表里找重叠的另一唱词行(对唱)。
  */
-internal fun LyriconLyricProducer.duetLineCandidate(displayPositionMs: Long): LyricDuetLine? {
+internal fun LyriconLyricProducer.duetLineCandidate(rawPositionMs: Long): LyricDuetLine? {
     val offset = lyricTimeOffsetMs
     val source = navigator?.source ?: return null
     if (currentLineIndex !in source.indices) return null
+    val activeLine = source[currentLineIndex]
+    val activeText = activeLine.text.orEmpty()
+    // ① 另一唱词行真正并发且文本不同:优先于行内 secondary 伴唱(否则真并发行被吞)。
     var windows = duetWindowsCache
     if (windows == null || duetWindowsCacheSource !== source) {
         windows = source.map { DuetLineWindow(it.begin, it.end, false) }
         duetWindowsCache = windows
         duetWindowsCacheSource = source
     }
-    val companionIndex = selectDuetLineIndex(windows, currentLineIndex, displayPositionMs)
-    if (companionIndex !in source.indices || companionIndex == currentLineIndex) return null
-    val second = source[companionIndex]
-    val words = if (companionIndex == duetWordsCacheIndex) {
-        duetWordsCache
-    } else {
-        second.toLyricWords().also {
-            duetWordsCache = it
-            duetWordsCacheIndex = companionIndex
+    val companionIndex = selectDuetLineIndex(windows, currentLineIndex, rawPositionMs) { index ->
+        !sameDuetLyricText(source[index].text.orEmpty(), activeText)
+    }
+    if (companionIndex in source.indices && companionIndex != currentLineIndex) {
+        val second = source[companionIndex]
+        val text = second.text.orEmpty()
+        if (text.isNotBlank() && !sameDuetLyricText(text, activeText)) {
+            val words = if (companionIndex == duetWordsCacheIndex) {
+                duetWordsCache
+            } else {
+                second.toLyricWords().also {
+                    duetWordsCache = it
+                    duetWordsCacheIndex = companionIndex
+                }
+            }
+            return LyricDuetLine(
+                text = text,
+                romanized = second.roma.orEmpty(),
+                translated = second.translation.orEmpty(),
+                // 分侧快照按行下标取值(与主行同一套:元数据身份版 + 标记识别版)。
+                alignedRight = identityAlignedRight(companionIndex),
+                alignedRightMarkers = markerAlignedRight(companionIndex),
+                lineStartMs = LyricTimeOffset.displayMs(second.begin, offset),
+                lineEndMs = LyricTimeOffset.displayMs(second.end, offset),
+                words = words.orEmpty().shiftedByOffset(offset)
+            )
         }
     }
-    return LyricDuetLine(
-        text = second.text.orEmpty(),
-        romanized = second.roma.orEmpty(),
-        translated = second.translation.orEmpty(),
-        // 分侧快照按行下标取值(与主行同一套:元数据身份版 + 标记识别版)。
-        alignedRight = identityAlignedRight(companionIndex),
-        alignedRightMarkers = markerAlignedRight(companionIndex),
-        lineStartMs = LyricTimeOffset.displayMs(second.begin, offset),
-        lineEndMs = LyricTimeOffset.displayMs(second.end, offset),
-        words = words.orEmpty().shiftedByOffset(offset)
-    )
+    return null
+}
+
+/**
+ * 当前行的和声/伴唱辅助文字行(Lyricon secondary/secondaryWords):独立于 [duetLineCandidate],
+ * 走辅助文字车道;与主行同文的回声(去括号/空白后相同)不再重复显示。
+ */
+internal fun LyriconLyricProducer.harmonyLinesCandidate(): List<LyricDuetLine> {
+    val offset = lyricTimeOffsetMs
+    val source = navigator?.source ?: return emptyList()
+    if (currentLineIndex !in source.indices) return emptyList()
+    val activeLine = source[currentLineIndex]
+    val activeText = activeLine.text.orEmpty()
+    val line = activeLine.toBackgroundDuetLine(
+        offsetMs = offset,
+        alignedRight = identityAlignedRight(currentLineIndex),
+        alignedRightMarkers = markerAlignedRight(currentLineIndex)
+    ) ?: return emptyList()
+    if (sameDuetLyricText(line.text, activeText)) return emptyList()
+    return listOf(line)
 }

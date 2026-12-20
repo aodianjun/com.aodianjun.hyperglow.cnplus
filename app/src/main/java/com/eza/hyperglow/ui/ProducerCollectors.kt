@@ -20,6 +20,7 @@ import com.eza.hyperglow.producer.classifyCreditLines
 import com.eza.hyperglow.producer.isSameTrackIdentity
 import com.eza.hyperglow.producer.stripDuetMarker
 import com.eza.hyperglow.producer.stripDuetMarkerWords
+import com.eza.hyperglow.producer.withInlineHarmony
 import com.eza.hyperglow.root.projection.LyricDuetLine
 import com.eza.hyperglow.root.projection.LyricLayoutGroup
 import com.eza.hyperglow.root.projection.LyricRuby
@@ -140,6 +141,22 @@ internal fun LyricProducerState.toPreviewSnapshot(
     hideAlbumWhenSameAsTitle: Boolean,
     artworkFrame: ArtworkFrame?,
     hideCreditLines: Boolean = false
+): LyricSnapshot = withInlineHarmony().toPreviewSnapshotNormalized(
+    metadataParts,
+    metadataSeparators,
+    duetMarkers,
+    hideAlbumWhenSameAsTitle,
+    artworkFrame,
+    hideCreditLines
+)
+
+private fun LyricProducerState.toPreviewSnapshotNormalized(
+    metadataParts: String,
+    metadataSeparators: String,
+    duetMarkers: Boolean,
+    hideAlbumWhenSameAsTitle: Boolean,
+    artworkFrame: ArtworkFrame?,
+    hideCreditLines: Boolean = false
 ): LyricSnapshot {
     val frame = artworkFrame?.takeIf {
         isSameTrackIdentity(title, artist, it.title, it.artist)
@@ -229,41 +246,73 @@ internal fun LyricProducerState.toPreviewSnapshot(
     // 对唱并发行:与主行同口径按本面「识别对唱标记」剥离文本/词表并选分侧,剥空(纯标记行)
     // 整条丢弃;是否上屏由渲染侧按本面「显示并发歌词(对唱)」门控(与实机 LyricCanvasMapper 同源)。
     duetLine = if (!effectiveHasActiveLine) null else toPreviewDuetLine(duetMarkers),
+    harmonyLines = if (!effectiveHasActiveLine) {
+        emptyList()
+    } else {
+        toPreviewHarmonyLines(duetMarkers)
+    },
     interludeStartMs = interlude?.first ?: 0L,
     interludeEndMs = interlude?.last ?: 0L
     )
 }
 
 internal fun LyricProducerState.toPreviewDuetLine(duetMarkers: Boolean): LyricDuetLine? =
-    duetLine?.let { line ->
-        val duetText = if (duetMarkers) stripDuetMarker(line.text) else line.text
-        if (duetText.isBlank()) {
-            null
-        } else {
-            LyricDuetLine(
-                text = duetText,
-                romanized = line.romanized,
-                translated = line.translated,
-                alignedRight = if (duetMarkers) line.alignedRightMarkers else line.alignedRight,
-                alignedRightMarkers = line.alignedRightMarkers,
-                harmony = line.harmony,
-                lineStartMs = line.lineStartMs,
-                lineEndMs = line.lineEndMs,
-                // 逐字卡拉OK按词绘制,标记剥离必须与并发行文本同源,否则标记残留/错位。
-                words = (if (duetMarkers) stripDuetMarkerWords(line.words) else line.words).map {
-                    LyricWord(
-                        text = it.text,
-                        romanized = it.romanized,
-                        startMs = it.startMs,
-                        endMs = it.endMs,
-                        boundaryAfter = it.boundaryAfter,
-                        sourceStart = it.sourceStart,
-                        sourceEnd = it.sourceEnd
-                    )
-                }
+    duetLine?.takeIf { !it.harmony }?.let { toPreviewAuxiliaryLine(it, duetMarkers) }
+
+/** 和声/伴唱辅助文字行(独立于对唱并发行):新通道 + 兼容旧生产者塞在 duetLine 的和声。 */
+internal fun LyricProducerState.toPreviewHarmonyLines(duetMarkers: Boolean): List<LyricDuetLine> {
+    val incoming = buildList {
+        addAll(harmonyLines)
+        duetLine?.takeIf { it.harmony }?.let(::add)
+    }
+    val seen = ArrayList<String>(4)
+    return incoming.asSequence()
+        .take(com.eza.hyperglow.aod.AodStateWireLimits.MAX_HARMONY_LINES)
+        .mapNotNull { line ->
+            val mapped = toPreviewAuxiliaryLine(line, duetMarkers) ?: return@mapNotNull null
+            if (mapped.text.isEmpty() ||
+                com.eza.hyperglow.producer.sameDuetLyricText(mapped.text, this.line)
+            ) {
+                return@mapNotNull null
+            }
+            if (seen.any { com.eza.hyperglow.producer.sameDuetLyricText(it, mapped.text) }) {
+                return@mapNotNull null
+            }
+            seen += mapped.text
+            mapped
+        }
+        .toList()
+}
+
+private fun LyricProducerState.toPreviewAuxiliaryLine(
+    line: com.eza.hyperglow.producer.LyricDuetLine,
+    duetMarkers: Boolean
+): LyricDuetLine? {
+    val text = if (duetMarkers) stripDuetMarker(line.text) else line.text
+    if (text.isBlank()) return null
+    return LyricDuetLine(
+        text = text,
+        romanized = line.romanized,
+        translated = line.translated,
+        alignedRight = if (duetMarkers) line.alignedRightMarkers else line.alignedRight,
+        alignedRightMarkers = line.alignedRightMarkers,
+        harmony = line.harmony,
+        lineStartMs = line.lineStartMs,
+        lineEndMs = line.lineEndMs,
+        // 逐字卡拉OK按词绘制,标记剥离必须与并发行文本同源,否则标记残留/错位。
+        words = (if (duetMarkers) stripDuetMarkerWords(line.words) else line.words).map {
+            LyricWord(
+                text = it.text,
+                romanized = it.romanized,
+                startMs = it.startMs,
+                endMs = it.endMs,
+                boundaryAfter = it.boundaryAfter,
+                sourceStart = it.sourceStart,
+                sourceEnd = it.sourceEnd
             )
         }
-    }
+    )
+}
 
 // 判断模块当前是否处于可用的运行状态(与 runtimeProfileAvailable 一致)。
 internal fun resolveModuleWorking(state: XiaomiRuntimeSupportState): Boolean =

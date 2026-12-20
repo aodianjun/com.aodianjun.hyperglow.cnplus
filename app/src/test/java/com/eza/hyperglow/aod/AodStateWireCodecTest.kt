@@ -1,5 +1,6 @@
 package com.eza.hyperglow.aod
 
+import com.eza.hyperglow.customization.MULTI_LINE_NEXT_LINES_MAX
 import java.nio.ByteBuffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -466,12 +467,30 @@ class AodStateWireCodecTest {
         value = value
     )
 
+    @Test
+    fun upcomingLinesRoundTripAndOverLimitFailsClosed() {
+        val snapshot = snapshotMessage(
+            value = snapshotValue(
+                upcomingLines = List(MULTI_LINE_NEXT_LINES_MAX) { "line$it" }
+            )
+        )
+        assertEquals(snapshot, AodStateWireCodec.encode(snapshot)?.let(AodStateWireCodec::decode))
+
+        val overLimit = snapshotMessage(
+            value = snapshotValue(
+                upcomingLines = List(MULTI_LINE_NEXT_LINES_MAX + 1) { "line$it" }
+            )
+        )
+        assertNull(AodStateWireCodec.encode(overLimit))
+    }
+
     private fun snapshotValue(
         original: String = "line",
         romanized: String = "",
         translated: String = "",
         nextLine: String = "nextline",
         nextLineRomanized: String = "",
+        upcomingLines: List<String> = emptyList(),
         nextLineTranslated: String = "",
         metadata: String = "track",
         speed: Float = 1f,
@@ -507,6 +526,7 @@ class AodStateWireCodecTest {
         nextLine = nextLine,
         nextLineRomanized = nextLineRomanized,
         nextLineTranslated = nextLineTranslated,
+        upcomingLines = upcomingLines,
         metadata = metadata,
         alignedRight = true,
         lineLevelSync = true,
@@ -557,6 +577,64 @@ class AodStateWireCodecTest {
             )
         )
         assertEquals(message, AodStateWireCodec.encode(message)?.let(AodStateWireCodec::decode))
+    }
+
+    @Test
+    fun harmonyLinesRoundTripThroughWireBody() {
+        val message = snapshotMessage(
+            value = snapshotValue().copy(
+                harmonyLines = listOf(
+                    AodStateWireDuetLine(
+                        text = "echo 1",
+                        harmony = true,
+                        lineStartMs = 40L,
+                        lineEndMs = 900L,
+                        words = listOf(AodStateWireWord("echo", "", 40L, 500L, true, -1, -1))
+                    ),
+                    AodStateWireDuetLine(
+                        text = "echo 2",
+                        romanized = "ro",
+                        translated = "tr",
+                        alignedRight = true,
+                        alignedRightMarkers = true,
+                        harmony = true,
+                        lineStartMs = 200L,
+                        lineEndMs = 800L
+                    )
+                )
+            )
+        )
+        val decoded = AodStateWireCodec.encode(message)?.let(AodStateWireCodec::decode)
+        assertEquals(message, decoded)
+        val lines = (decoded as AodStateWireMessage.Snapshot).value.harmonyLines
+        assertEquals(listOf("echo 1", "echo 2"), lines.map { it.text })
+        assertEquals(1, lines[0].words.size)
+        assertTrue(lines.all { it.harmony })
+    }
+
+    @Test
+    fun harmonyLinesCountAndWordBudgetAreBoundedOnWire() {
+        val baseLine = AodStateWireDuetLine(
+            text = "echo",
+            harmony = true,
+            lineStartMs = 0L,
+            lineEndMs = 100L
+        )
+        // 超过 MAX_HARMONY_LINES(4):整包拒收。
+        val tooMany = snapshotMessage(
+            value = snapshotValue().copy(harmonyLines = List(5) { baseLine })
+        )
+        assertNull(AodStateWireCodec.encode(tooMany))
+
+        // 与主行/d标共享 MAX_WORDS。
+        val word = AodStateWireWord("w", "", 0L, 1L, false, -1, -1)
+        val tooManyWords = snapshotMessage(
+            value = snapshotValue().copy(
+                words = List(100) { word },
+                harmonyLines = listOf(baseLine.copy(words = List(29) { word }))
+            )
+        )
+        assertNull(AodStateWireCodec.encode(tooManyWords))
     }
 
     @Test

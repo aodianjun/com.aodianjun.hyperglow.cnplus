@@ -304,6 +304,36 @@
     <string name="summary_hide_fingerprint">隱藏鎖屏與息屏的螢幕下指紋圖案與呼吸動畫；應用程式自己的指紋彈窗不受影響。</string>
     <string name="section_hmc_features">HyperMusicCover 鎖屏增強</string>
     <string name="setting_multi_line_lyrics">多行歌詞棧</string>
+    <string name="section_multi_line_layout">堆疊佈局</string>
+    <string name="setting_multi_line_history_lines">上方已唱行數</string>
+    <string name="setting_multi_line_line_spacing">行間距</string>
+    <string name="summary_multi_line_line_spacing">歌詞行與行之間額外增加的距離（0-40dp）。</string>
+    <string name="setting_multi_line_active_y">在唱歌詞縱向位置</string>
+    <string name="summary_multi_line_active_y">當前演唱行在鎖屏歌詞區域中的縱向位置（10-90%），數值越大越靠下。</string>
+    <string name="setting_multi_line_distance_blur">遠處歌詞虛化</string>
+    <string name="summary_multi_line_distance_blur">離當前演唱行越遠的歌詞，文字虛化越強。</string>
+    <string name="setting_multi_line_distance_blur_start">距離虛化開始行</string>
+    <string name="summary_multi_line_distance_blur_start">離當前行達到第幾行才開始虛化（1=緊鄰當前行的已唱/未唱行）。</string>
+    <string name="value_multi_line_distance_blur_start">第%1$d行</string>
+    <string name="setting_multi_line_blur_scale">虛化比例</string>
+    <string name="summary_multi_line_blur_scale">按比例縮放背景虛化與遠處歌詞虛化的強度（50-200%）。</string>
+    <string name="setting_multi_line_darken_percent">壓暗比例</string>
+    <string name="summary_multi_line_darken_percent">在背景自動壓暗結果上再乘的比例，0=關閉壓暗（0-200%）。</string>
+    <string name="setting_multi_line_text_size">整體字號</string>
+    <string name="summary_multi_line_text_size">同時縮放多行歌詞的全部文字（50-200%）。</string>
+    <string name="setting_multi_line_active_text_size">在唱行字號</string>
+    <string name="summary_multi_line_active_text_size">當前演唱行在整體字號上額外縮放（50-200%）。</string>
+    <string name="setting_multi_line_inactive_text_size">已唱/未唱行字號</string>
+    <string name="summary_multi_line_inactive_text_size">上方已唱與下方未唱行在整體字號上額外縮放（50-200%）。</string>
+    <string name="setting_multi_line_text_shadow">文字投影</string>
+    <string name="summary_multi_line_text_shadow">為歌詞文字添加柔和投影，亮色壁紙下更清晰。</string>
+    <string name="choice_multi_line_blur">背景虛化</string>
+    <string name="option_blur_off">關閉</string>
+    <string name="option_blur_fullscreen">全螢幕</string>
+    <string name="option_blur_lyrics">歌詞後方</string>
+    <string name="summary_multi_line_history_lines">當前行上方保留幾句已唱歌詞（0-5）。</string>
+    <string name="setting_multi_line_next_lines">下方未唱行數</string>
+    <string name="summary_multi_line_next_lines">當前行下方顯示幾句未唱歌詞（0-5）。歌詞來源只提供一行前瞻時按實際條數顯示。</string>
     <string name="summary_multi_line_lyrics">在當前歌詞行上方顯示前幾句，AMLL 風格多行堆疊。</string>
     <string name="option_lyric_style_original">原版歌詞（單行焦點）</string>
     <string name="option_lyric_style_multi_line">多行歌詞（HyperMusicCover）</string>
@@ -637,6 +667,10 @@
     <string name="choice_text_weight">文字粗細</string>
     <string name="choice_text_size">字號</string>
     <string name="setting_lyric_size">歌詞大小</string>
+    <string name="setting_lyric_auto_size">主歌詞自適應大小</string>
+    <string name="summary_lyric_auto_size">依歌詞字數與寬度自動縮放主歌詞，使其適配「歌詞行數」設定（Clip 固定為一行），並儘量避免一行排滿而下一行只剩一個字；剛好佔滿整行時也能在下方字號範圍內調整。選擇「不限制」行數時不生效。</string>
+    <string name="setting_lyric_auto_size_min">自適應最小字號</string>
+    <string name="setting_lyric_auto_size_max">自適應最大字號</string>
     <string name="choice_font">字體</string>
     <string name="section_effects">效果</string>
     <string name="choice_word_animation">單詞動畫</string>

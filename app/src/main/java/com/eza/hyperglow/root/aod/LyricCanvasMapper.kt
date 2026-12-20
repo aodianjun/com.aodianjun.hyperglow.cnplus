@@ -16,6 +16,7 @@ import com.eza.hyperglow.customization.TAIL_TIMEOUT_BEHAVIOR_MUSIC_INFO
 import com.eza.hyperglow.customization.TAIL_TIMEOUT_BEHAVIOR_RESTORE_DEFAULT
 import com.eza.hyperglow.customization.TAIL_TIMEOUT_DELAY_SECONDS_DEFAULT
 import com.eza.hyperglow.customization.artworkDisplayConfig
+import com.eza.hyperglow.customization.auxHarmonyShown
 import com.eza.hyperglow.customization.composeSongMetadata
 import com.eza.hyperglow.customization.normalizeMetadataLayout
 import com.eza.hyperglow.customization.resolveLineTransition
@@ -174,6 +175,11 @@ internal fun LyricSnapshot.toAodCanvasContent(
     secondaryTextSizePercent = profile?.secondaryTextSizePercent
         ?: SECONDARY_TEXT_SIZE_PERCENT_DEFAULT,
     secondaryAutoSize = profile?.secondaryAutoSize ?: true,
+    lyricAutoSize = profile?.lyricAutoSize ?: false,
+    lyricAutoSizeMinPercent = profile?.lyricAutoSizeMinPercent
+        ?: com.eza.hyperglow.customization.LYRIC_AUTO_SIZE_MIN_PERCENT_DEFAULT,
+    lyricAutoSizeMaxPercent = profile?.lyricAutoSizeMaxPercent
+        ?: com.eza.hyperglow.customization.LYRIC_AUTO_SIZE_MAX_PERCENT_DEFAULT,
     lyricLineLimit = profile?.lyricLineLimit ?: 3,
     animationMode = profile?.animation ?: animationMode,
     // 自定义效果随 per-surface 编译档进入画布内容;null = 内置档,行为不变。
@@ -264,6 +270,45 @@ internal fun LyricSnapshot.toAodCanvasContent(
     } else {
         null
     },
+    // 和声/伴唱辅助文字行:与翻译/转写同一辅助文字车道,按本面辅助文字模式独立门控
+    // (不依赖对唱开关);文本/词表按本面「识别对唱标记」同源剥离。
+    harmonyLines = if (auxHarmonyShown(profile?.secondaryMode ?: secondaryMode)) {
+        harmonyLines.asSequence()
+            .take(com.eza.hyperglow.aod.AodStateWireLimits.MAX_HARMONY_LINES)
+            .mapNotNull { line ->
+                val harmonyText = if (duetMarkers) stripDuetMarker(line.text) else line.text
+                if (harmonyText.isBlank()) {
+                    null
+                } else {
+                    AodCanvasDuetLine(
+                        text = harmonyText,
+                        romanized = line.romanized,
+                        translated = line.translated,
+                        alignedRight = duetAlignedRight(
+                            if (duetMarkers) line.alignedRightMarkers else line.alignedRight,
+                            profile?.duetAlignment ?: true
+                        ),
+                        harmony = true,
+                        lineStartMs = line.lineStartMs,
+                        lineEndMs = line.lineEndMs,
+                        words = (if (duetMarkers) stripSurfaceDuetMarkerWords(line.words) else line.words).map {
+                            AodCanvasWord(
+                                it.text,
+                                it.romanized,
+                                it.startMs,
+                                it.endMs,
+                                it.boundaryAfter,
+                                it.sourceStart,
+                                it.sourceEnd
+                            )
+                        }
+                    )
+                }
+            }
+            .toList()
+    } else {
+        emptyList()
+    },
     spectrum = profile?.let { compiled ->
         val spec = compiled.spectrum
         AodCanvasSpectrum(
@@ -313,6 +358,7 @@ private fun AodCanvasContent.blankTailEnhancements(): AodCanvasContent = copy(
     alignedRight = false,
     lineLevelSync = false,
     duetLine = null,
+    harmonyLines = emptyList(),
     interludeDotsStartMs = 0L,
     interludeDotsEndMs = 0L
 )

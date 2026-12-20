@@ -472,12 +472,14 @@ class SpicyLyricProducerTest {
             )
         )
         val out = producer.toProducerState(spicyState(positionMs = 15_000L), doc)
-        val duet = out.duetLine
-        assertNotNull(duet)
-        assertEquals("second", duet!!.text)
-        assertEquals(12_000L, duet.lineStartMs)
-        assertEquals(28_000L, duet.lineEndMs)
-        assertTrue(duet.alignedRight)
+        // BACKGROUND 角色是和声/伴唱辅助文字行,走独立辅助车道而非对唱并发行。
+        assertNull(out.duetLine)
+        val harmony = out.harmonyLines.single()
+        assertEquals("second", harmony.text)
+        assertEquals(12_000L, harmony.lineStartMs)
+        assertEquals(28_000L, harmony.lineEndMs)
+        assertTrue(harmony.alignedRight)
+        assertTrue(harmony.harmony)
     }
 
     @Test
@@ -507,7 +509,8 @@ class SpicyLyricProducerTest {
             )
         )
         val out = producer.toProducerState(spicyState(positionMs = 15_000L), doc)
-        assertEquals("backing", out.duetLine?.text)
+        assertNull(out.duetLine)
+        assertEquals("backing", out.harmonyLines.single().text)
     }
 
     @Test

@@ -168,6 +168,64 @@ class GlobalSearchTest {
     }
 
     @Test
+    fun indexCoversAdaptiveLyricMultiLineAndLockscreenPages() {
+        // 主歌词自适应大小:开关与字号范围行级锚点,通用(不强制切换锁屏样式)。
+        val autoSize = GLOBAL_SEARCH_ENTRIES.first {
+            it.titleRes == R.string.setting_lyric_auto_size
+        }
+        assertEquals(SearchRowKeys.APPEARANCE_LYRIC_AUTO_SIZE, autoSize.rowAnchor)
+        assertEquals(GlobalSearchAnchor.APPEARANCE_TEXT_STYLE, autoSize.anchor)
+        assertEquals(
+            SearchRowKeys.APPEARANCE_LYRIC_AUTO_SIZE_MIN,
+            GLOBAL_SEARCH_ENTRIES.first {
+                it.titleRes == R.string.setting_lyric_auto_size_min
+            }.rowAnchor
+        )
+        assertEquals(
+            SearchRowKeys.APPEARANCE_LYRIC_AUTO_SIZE_MAX,
+            GLOBAL_SEARCH_ENTRIES.first {
+                it.titleRes == R.string.setting_lyric_auto_size_max
+            }.rowAnchor
+        )
+        // 多行栈页专属条目:锁屏第二页 + 堆叠布局锚点 + 行级锚点。
+        val activeY = GLOBAL_SEARCH_ENTRIES.first {
+            it.titleRes == R.string.setting_multi_line_active_y
+        }
+        assertEquals(1, activeY.appearanceSection)
+        assertEquals(true, activeY.lockscreenMultiLine)
+        assertEquals(GlobalSearchAnchor.APPEARANCE_MULTI_LINE_LAYOUT, activeY.anchor)
+        assertEquals(SearchRowKeys.APPEARANCE_MULTI_LINE_ACTIVE_Y, activeY.rowAnchor)
+        assertTrue(GlobalSearchAnchor.isAppearanceAnchor(GlobalSearchAnchor.APPEARANCE_MULTI_LINE_LAYOUT))
+        // 原版锁屏专属条目:命中时切回原版页,避免在多行页找不到卡片/歌曲信息分组。
+        val card = GLOBAL_SEARCH_ENTRIES.first {
+            it.titleRes == R.string.setting_show_lyric_card
+        }
+        assertEquals(false, card.lockscreenMultiLine)
+        val songInfo = GLOBAL_SEARCH_ENTRIES.first {
+            it.titleRes == R.string.setting_show_song_info
+        }
+        assertEquals(false, songInfo.lockscreenMultiLine)
+        // 辅助文字大小与锁屏增强开关补齐索引。
+        assertEquals(
+            SearchRowKeys.APPEARANCE_SECONDARY_TEXT_SIZE,
+            GLOBAL_SEARCH_ENTRIES.first {
+                it.titleRes == R.string.setting_secondary_text_size
+            }.rowAnchor
+        )
+        assertEquals(
+            SearchRowKeys.APPEARANCE_CLOCK_COLLAPSE,
+            GLOBAL_SEARCH_ENTRIES.first { it.titleRes == R.string.setting_clock_collapse }.rowAnchor
+        )
+        // 锁屏样式两个页面选项可被搜索命中并切换对应页。
+        val styleEntries = GLOBAL_SEARCH_ENTRIES.filter {
+            it.rowAnchor == SearchRowKeys.APPEARANCE_LYRIC_STYLE
+        }
+        assertEquals(2, styleEntries.size)
+        assertTrue(styleEntries.any { it.lockscreenMultiLine == false })
+        assertTrue(styleEntries.any { it.lockscreenMultiLine == true })
+    }
+
+    @Test
     fun appearanceAnchorsAreClassifiedExplicitly() {
         assertTrue(GlobalSearchAnchor.isAppearanceAnchor(GlobalSearchAnchor.APPEARANCE_COLORS))
         assertFalse(GlobalSearchAnchor.isAppearanceAnchor(GlobalSearchAnchor.STATUS_SOURCE))

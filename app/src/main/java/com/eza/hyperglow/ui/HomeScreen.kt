@@ -766,7 +766,8 @@ internal fun HomeScreen(
                                                 start = 12.dp,
                                                 end = 12.dp,
                                                 bottom = 4.dp
-                                            ),
+                                            )
+                                            .searchRowAnchor(SearchRowKeys.APPEARANCE_LYRIC_STYLE),
                                         material = styleGlassStyle.material,
                                         stroke = styleGlassStyle.stroke,
                                         trackColor = Color.Transparent,
@@ -803,7 +804,7 @@ internal fun HomeScreen(
                                             start = 12.dp,
                                             end = 12.dp,
                                             bottom = 4.dp
-                                        )
+                                        ).searchRowAnchor(SearchRowKeys.APPEARANCE_LYRIC_STYLE)
                                     )
                                 }
                             }
@@ -866,6 +867,9 @@ internal fun HomeScreen(
                                                 }
                                             },
                                             stringResource(R.string.setting_hide_fingerprint),
+                                            modifier = Modifier.searchRowAnchor(
+                                                SearchRowKeys.APPEARANCE_HIDE_FINGERPRINT
+                                            ),
                                             summary = stringResource(R.string.summary_hide_fingerprint)
                                         )
                                         SwitchPreference(
@@ -902,6 +906,9 @@ internal fun HomeScreen(
                                                 }
                                             },
                                             stringResource(R.string.setting_clock_collapse),
+                                            modifier = Modifier.searchRowAnchor(
+                                                SearchRowKeys.APPEARANCE_CLOCK_COLLAPSE
+                                            ),
                                             summary = stringResource(R.string.summary_clock_collapse),
                                             enabled = hmcMultiLineChecked
                                         )
@@ -918,6 +925,9 @@ internal fun HomeScreen(
                                                 }
                                             },
                                             stringResource(R.string.setting_music_island),
+                                            modifier = Modifier.searchRowAnchor(
+                                                SearchRowKeys.APPEARANCE_MUSIC_ISLAND
+                                            ),
                                             summary = stringResource(R.string.summary_music_island)
                                         )
                                         SwitchPreference(
@@ -933,6 +943,9 @@ internal fun HomeScreen(
                                                 }
                                             },
                                             stringResource(R.string.setting_island_gestures),
+                                            modifier = Modifier.searchRowAnchor(
+                                                SearchRowKeys.APPEARANCE_ISLAND_GESTURES
+                                            ),
                                             summary = stringResource(R.string.summary_island_gestures),
                                             enabled = hmcMusicIslandChecked
                                         )
@@ -949,6 +962,9 @@ internal fun HomeScreen(
                                                 }
                                             },
                                             stringResource(R.string.setting_media_card_title_tap),
+                                            modifier = Modifier.searchRowAnchor(
+                                                SearchRowKeys.APPEARANCE_MEDIA_CARD_TAP
+                                            ),
                                             summary = stringResource(R.string.summary_media_card_title_tap),
                                             enabled = hmcMusicIslandChecked
                                         )
@@ -1499,12 +1515,29 @@ internal fun HomeScreen(
                         if (entry.tab == SettingsTab.SETTINGS) {
                             // 外观通用项保持当前曲面(在其他设置时回落到息屏);锁屏专属项固定 1;
                             // 其他设置固定 2。这样在锁屏外观里搜索不会莫名跳回息屏。
-                            settingsSectionIndex = when {
+                            val targetSection = when {
                                 entry.appearanceSection != null -> entry.appearanceSection
                                 GlobalSearchAnchor.isAppearanceAnchor(entry.anchor) ->
                                     if (settingsSectionIndex == 2) 0 else settingsSectionIndex
                                 else -> 2
                             }
+                            // 锁屏有原版歌词/多行歌词两页:命中只属于其中一页的条目时先切到
+                            // 对应页面,否则目标分组/行不会渲染。息屏只有单页,不受影响。
+                            entry.lockscreenMultiLine?.let { wantMultiLine ->
+                                if (targetSection == 1 &&
+                                    hmcMultiLineChecked != wantMultiLine &&
+                                    updateLockscreenFeature(
+                                        context,
+                                        LockscreenFeature.MULTI_LINE,
+                                        wantMultiLine
+                                    )
+                                ) {
+                                    hmcMultiLineChecked = wantMultiLine
+                                    customizationDocument =
+                                        CustomizationRepository.loadDocument(context)
+                                }
+                            }
+                            settingsSectionIndex = targetSection
                         }
                         entry.anchor?.let {
                             pendingSearchScroll = PendingSearchScroll(

@@ -6,6 +6,7 @@ import com.eza.hyperglow.hmc.MiniPlayerRuntime
 
 import android.content.Context
 import android.graphics.Rect
+import android.graphics.RectF
 import android.media.AudioManager
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -122,6 +123,14 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
     private var lyricCanvas: AodLyricCanvasView? = null
     /** AMLL 多行歌词栈;仅 profile.multiLineLyrics 时可见,canvas 同时隐藏(仍用于测量)。 */
     private var stackView: HmcLyricStackView? = null
+    /** API 37 背景虚化层(多行栈):全屏壁纸虚化或仅歌词行后方,见 LyricBlurSurfaceView。 */
+    private var lyricBlurView: LyricBlurSurfaceView? = null
+    /**
+     * 挂在锁屏时钟窗口里的虚化层:SurfaceView 的 layer 位于该窗口内容之后,
+     * 时钟画在窗口内容层上,因此时钟天然保持清晰(挂在 shade 窗口里会糊掉时钟)。
+     */
+    private var clockBlurView: LyricBlurSurfaceView? = null
+    private var lastBlurMode = "off"
 
     private var lastFocusFoldKey = ""
     private var lastNotificationBottomPx = 0
@@ -745,6 +754,38 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
             directSurface.visibility = targetVisibility
         }
         val stackActive = layoutResult?.profile?.multiLineLyrics == true
+        // 背景虚化只在多行栈真正上屏时挂载;全屏/歌词区域两档由 profile 决定。
+        val blurMode = if (stackActive && targetVisibility == View.VISIBLE &&
+            !com.eza.hyperglow.hmc.MiniPlayerScene.aodActive
+        ) {
+            layoutResult?.profile?.multiLineBlur ?: "off"
+        } else {
+            "off"
+        }
+        if (blurMode != lastBlurMode) {
+            lastBlurMode = blurMode
+            // 暂停态没有帧循环;切到「歌词区域」时补一次绘制,让行包围盒立刻上报。
+            stackView?.invalidate()
+        }
+        if (blurMode == "off") {
+            // 关键:off 时必须把已经挂在时钟窗口里的那层也关掉,否则它会带着旧的
+            // blurRegions 一直留在 AOD/锁屏窗口里(息屏卡顿、一闪一跳的根因)。
+            lyricBlurView?.setMode("off")
+            clockBlurView?.setMode("off")
+        } else {
+            val blurTarget = ensureClockBlurView(host.context) ?: lyricBlurView
+            // 时钟窗口里的虚化层在场时,shade 里的那层必须关掉,避免双重模糊。
+            if (blurTarget !== lyricBlurView) lyricBlurView?.setMode("off")
+            val blurProfile = layoutResult?.profile
+            blurTarget?.setBlurScalePercent(blurProfile?.multiLineBlurScalePercent ?: 100)
+            blurTarget?.setMode(blurMode)
+            // 背景虚化叠加材质自动压暗(壁纸越亮压得越深),系数走材质页既有曲线与参数,
+            // 再乘多行设置里的「压暗比例」。
+            val darkenScale = (blurProfile?.multiLineDarkenPercent ?: 100) / 100f
+            blurTarget?.setAutoDimAlpha(
+                (cardBackgroundView?.autoDarkenAlpha() ?: 0f) * darkenScale
+            )
+        }
         // The multi-line stack is a full-band text layer; the single-line card's glass is not
         // part of it (it stayed on behind the stack, "多行歌词还有歌词材质").
         val cardTarget = if (stackActive) View.GONE else targetVisibility
@@ -1447,24 +1488,10 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         // 自定义锁屏时钟量到整屏/0 时,时钟锚点不可信;这时不要用估算高度上移媒体卡,
         // 否则会把媒体卡和通知栈整体顶飞。可用区仍以媒体卡顶边为底,卡片贴底生长。
         val clockAnchorValid = mediaHeaderTop == null || clockBottom in 1 until mediaHeaderTop
-        val aboveShiftPx = if (clockAnchorValid && !notificationAdjusted && aboveMedia &&
-            mediaHeaderTop != null
-        ) {
-            val requested = sceneHeightPx + mediaCardGap
-            val available = (mediaHeaderTop - (clockBottom + margin) -
-                mediaCardGap - sceneHeightPx).coerceAtLeast(0)
-            minOf(requested, available)
-        } else {
-            0
-        }
-        // 下方模式:媒体卡上移量跟随本帧真实歌词卡高度,行数变化时卡片让出对应空间。
-        val belowShiftPx = if (pinnedBelowMediaHeader && mediaHeaderTop != null) {
-            val requested = sceneHeightPx + mediaCardGap
-            val available = (mediaHeaderTop - (clockBottom + margin)).coerceAtLeast(0)
-            minOf(requested, available)
-        } else {
-            0
-        }
+        // 媒体卡保持原厂位置:上方/下方两种位置模式都不再给卡片让位,只让歌词块避让
+        // 固定卡片。之前按歌词高度上移卡片,表现就是显示歌词时媒体卡往歌词靠。
+        val aboveShiftPx = 0
+        val belowShiftPx = 0
         val shiftedMediaTop = if (!notificationAdjusted && aboveMedia &&
             mediaHeaderTop != null
         ) {
@@ -1646,28 +1673,15 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
             layoutDiagnostic = "invalid-rect=$rect"
             return null
         }
-        // 只有歌词真的放在媒体卡下方(pinned 分支)时,才用「卡上移腾空间」的让位。
-        // 歌词被放到媒体卡上方(通知/焦点障碍把可用区切到上方)时,按「卡片原厂顶边 -
-        // 歌词底边 - 间距」收拢距离:让位量跟随歌词实际高度,最低一行也不会离得太远。
+        // 卡片固定:headerOffset 恒为 0。歌词在卡片下方时,只把卡片之后的子视图(通知行)
+        // 下移,给歌词让出空间;卡片本身不动。
         val usedPinnedBelowRegion = pinnedBelowMediaHeader && !hmcReachBottom &&
             aboveRegion == null && belowFallbackRegion == null && obstacleTop == null &&
             !(islandReplacesCard && hmcPillTop != null)
-        val gapCloseShiftPx = if (pinnedBelowMediaHeader && !usedPinnedBelowRegion) {
-            val stockTop = mediaCardTopRaw ?: mediaHeaderTop
-            stockTop?.let { (it - (rect.bottom + mediaCardGap)).coerceAtLeast(0) } ?: 0
-        } else {
-            0
-        }
-        val mediaHeaderOffsetPx = when {
-            usesAboveMediaAnchor -> -aboveShiftPx
-            usedPinnedBelowRegion -> -belowShiftPx
-            pinnedBelowMediaHeader -> -gapCloseShiftPx
-            else -> 0
-        }
+        val mediaHeaderOffsetPx = 0
         val notificationOffsetPx = when {
-            usesAboveMediaAnchor -> -aboveShiftPx
             usedPinnedBelowRegion ->
-                -belowShiftPx + mediaCardGap + rect.height + notificationGap
+                mediaCardGap + rect.height + notificationGap
             else -> 0
         }
         layoutDiagnostic =
@@ -1817,12 +1831,14 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         if (overlayId == 0) return null
         val overlay = runCatching { host.findViewById<View>(overlayId) }.getOrNull() ?: return null
         if (!overlay.isShown) return null
+        // 焦点“卡片”才避让;底部焦点胶囊高度很小,按卡片处理会把歌词永远顶在胶囊上方。
+        val minHeight = (96f * resources.displayMetrics.density).toInt()
         val hostLocation = IntArray(2).also(host::getLocationOnScreen)
         for (name in listOf("focused_notif_content_remote", "focus_pager", "focus_status")) {
             val id = idOf(name)
             if (id == 0) continue
             val view = runCatching { overlay.findViewById<View>(id) }.getOrNull() ?: continue
-            if (!view.isShown || view.width <= 0 || view.height <= 0) continue
+            if (!view.isShown || view.width <= 0 || view.height < minHeight) continue
             val location = IntArray(2)
             view.getLocationOnScreen(location)
             val top = location[1] - hostLocation[1]
@@ -1831,7 +1847,9 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         val location = IntArray(2)
         overlay.getLocationOnScreen(location)
         val top = location[1] - hostLocation[1]
-        return top.takeIf { it >= minTop && overlay.height < host.height / 2 }
+        return top.takeIf {
+            it >= minTop && overlay.height in minHeight until host.height / 2
+        }
     }
 
     /**
@@ -1845,7 +1863,9 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
     private fun resolveVisibleNotificationCardTop(host: ViewGroup, stack: ViewGroup?): Int? {
         if (stack == null || !stack.isShown) return null
         val hostLocation = IntArray(2).also(host::getLocationOnScreen)
-        val minHeight = (32f * host.resources.displayMetrics.density).toInt()
+        // 只有真正的通知卡才挡歌词;底部岛行里的小胶囊/折叠行(约 150-200px)不算,
+        // 否则锁屏常驻态歌词会被永远顶在胶囊上方,沉不到底(2026-12-09)。
+        val minHeight = (96f * host.resources.displayMetrics.density).toInt()
         var top: Int? = null
         for (index in 0 until stack.childCount) {
             val child = stack.getChildAt(index)
@@ -2225,16 +2245,72 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         return null
     }
 
+    /**
+     * 虚化层优先挂进锁屏时钟窗口(KeyguardClockContainer):
+     * 该窗口在 shade 窗口之下、壁纸之上,SurfaceView 又位于窗口内容之后,所以
+     * 模糊只作用于壁纸,时钟(窗口内容)始终保持清晰。
+     * 容器不可用时回退到 shade 里的 lyricBlurView(时钟会被模糊,已是旧行为)。
+     */
+    private fun ensureClockBlurView(context: android.content.Context): LyricBlurSurfaceView? {
+        val container = ClockCollapseHook.clockContainerView() as? ViewGroup ?: return null
+        // A detached container (stale captured clock view during a keyguard transition) must
+        // not receive a new surface; fall back to the shade layer until the new clock window
+        // attaches.
+        if (!container.isAttachedToWindow) return null
+        clockBlurView?.let { existing ->
+            if (existing.parent === container) return existing
+        }
+        clockBlurView?.let { stale ->
+            (stale.parent as? ViewGroup)?.removeView(stale)
+        }
+        val blur = LyricBlurSurfaceView(context)
+        return runCatching {
+            container.addView(
+                blur,
+                0,
+                ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+            clockBlurView = blur
+            HookLogger.w(TAG, "blur attached to clock window")
+            blur
+        }.onFailure {
+            HookLogger.w(TAG, "clock blur attach failed", it)
+            clockBlurView = null
+        }.getOrNull()
+    }
+
+    private fun activeBlurView(): LyricBlurSurfaceView? = clockBlurView ?: lyricBlurView
+
     private fun buildSurface(host: FrameLayout): FrameLayout {
         val density = host.resources.displayMetrics.density
         return FrameLayout(host.context).apply {
             tag = SURFACE_TAG
             visibility = View.GONE
+            // 多行栈在换行滚动动画里会把下一行从栈下沿带进来。默认 clipChildren=true
+            // 会把超出栈 View 边界的这一行裁掉(“字因为过低被裁切”);surface 本身是全屏的,
+            // 放开子视图裁剪即可让动画过程完整绘制。
+            clipChildren = false
+            clipToPadding = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             isClickable = false
             isLongClickable = false
             isFocusable = false
             isFocusableInTouchMode = false
+            // API 37 背景虚化层:SurfaceView 的 layer 位于窗口内容之后、壁纸之前,
+            // 虚化区域由 setBlurRegions 交给合成器;歌词/时钟仍画在窗口层上保持清晰。
+            lyricBlurView = LyricBlurSurfaceView(context).also { blur ->
+                blur.visibility = View.GONE
+                addView(
+                    blur,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                )
+            }
             sceneCard = FrameLayout(context).also { card ->
                 card.visibility = View.GONE
                 card.isClickable = false
@@ -2274,6 +2350,9 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
                     stack.setPadding(
                         (8f * density).roundToInt(), 0, (8f * density).roundToInt(), 0
                     )
+                    stack.onBlurLineBounds = { bounds ->
+                        activeBlurView()?.setLineRegions(bounds)
+                    }
                     // The stack is a full-band layer, not a card: it covers the area between
                     // the clock and the shortcut row and must not inherit the small card rect.
                     addView(stack, FrameLayout.LayoutParams(0, 0))
@@ -2311,7 +2390,9 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
                 lastCardMaterialAlpha != materialAlpha ||
                 lastCardMaterialTuning != tuning
             )
-        if (!styleChanged && !appearanceChanged) return
+        // 多行模式下卡片本体隐藏,但背景虚化还要复用材质自动压暗的参数/采样间隔。
+        val tuningChanged = lastCardMaterialTuning != tuning
+        if (!styleChanged && !appearanceChanged && !tuningChanged) return
         HookLogger.w(
             "LyricCard",
             "apply style=$style material=$material hdr=$hdrHighlight strength=$materialAlpha " +
@@ -2327,6 +2408,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         sceneCard?.background = null
         cardBackgroundView?.let { view ->
             view.setCardEnabled(enabled)
+            view.setDarkenTuning(tuning)
             if (enabled) {
                 view.setCardAppearance(
                     alpha,
@@ -2471,6 +2553,12 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         cardBackgroundView = null
         lyricCanvas = null
         stackView = null
+        lyricBlurView = null
+        clockBlurView?.let { blur ->
+            blur.setMode("off")
+            (blur.parent as? ViewGroup)?.removeView(blur)
+        }
+        clockBlurView = null
         progressView = null
         latestSnapshot = null
         lastVisibleSnapshot = null

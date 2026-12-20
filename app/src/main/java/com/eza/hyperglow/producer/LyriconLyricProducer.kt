@@ -210,6 +210,8 @@ class LyriconLyricProducer(
     private val watchdogScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     /** 看门狗心跳节流(诊断用,默认 1 分钟一条)。 */
     private var lastWatchdogHeartbeatAtMs = 0L
+    /** 冻结快拍推进日志节流：快拍 1s,日志维持 5s 一条。 */
+    private var lastStalledAdvanceLogMs = 0L
 
     // --- Song-feed watchdog (issue #64) ---
     // 位置通道活跃(回调持续、值在推进)但歌曲通道已丢(onSongChanged 不再到达,
@@ -725,6 +727,29 @@ class LyriconLyricProducer(
     }
 
     /**
+     * True when some playing MediaSession's title matches [title] with the shared tolerant
+     * title comparison (punctuation/case/suffix insensitive). Used to reject MediaSession
+     * position recovery for a stale track when the provider is stuck on the previous song
+     * while the player has already moved on (otherwise the old song's lyrics keep advancing
+     * on the new song's timeline and loop).
+     */
+    private fun anySessionActiveForTolerantTitle(title: String?): Boolean {
+        val manager = mediaSessionManager ?: return false
+        val component = notificationListenerComponent ?: return false
+        if (title.isNullOrBlank()) return false
+        return runCatching {
+            manager.getActiveSessions(component).any { controller ->
+                classifyActivePlayerPlayback(controller.playbackState?.state) ==
+                    ActivePlayerPlayback.PLAYING &&
+                    trackTitlesMatch(
+                        controller.metadata?.description?.title?.toString().orEmpty(),
+                        title
+                    )
+            }
+        }.getOrDefault(false)
+    }
+
+    /**
      * Read the active player's MediaSession [android.media.session.PlaybackState.getState].
      * Requires notification access so [MediaSessionManager.getActiveSessions] can see cross-app
      * sessions; returns null when unavailable (no match / no permission / query error) so the
@@ -773,6 +798,13 @@ class LyriconLyricProducer(
         lastMediaSessionProbeMs = now
         val pkg = sessionQueryPackage(activePlayerPackage, activeProviderPackage) ?: return null
         val sample = mediaSessionPositionReader(pkg) ?: return null
+        // 曲目标识校验:播放器 MediaSession 当前歌名与本生产者手里的歌不一致时,不能用它的
+        // 位置给旧歌「续命」(否则 provider 卡在上一首时,旧歌词会跟着新歌进度循环播放);
+        // 该位置的权威恢复交给跟踪 MediaSession 的 LyricInfo 回退源。
+        val songName = currentSong?.name
+        if (mediaSessionManager != null && notificationListenerComponent != null &&
+            !songName.isNullOrBlank() && !anySessionActiveForTolerantTitle(songName)
+        ) return null
         val duration = currentSong?.duration ?: 0L
         // playbackState.position 是 lastPositionUpdateTime 那一刻的值，播放器常隔几秒才
         // 更新一次；按倍速推算到当前时刻再比较/重锚。
@@ -818,7 +850,13 @@ class LyriconLyricProducer(
      */
     private suspend fun positionWatchdogLoop() {
         while (watchdogScope.isActive) {
-            delay(POSITION_WATCHDOG_POLL_MS)
+            // 播放中固定 1s 一拍：息屏/AOD 时写入端冻结/回调链停发，若按 5s 一拍,Lyricon
+            // 状态的 age 会在 3s 后越过仲裁层 STALE_AFTER_MS=3s,被临时切到备用歌词源;
+            // 备用源与 Lyricon 的 trackGeneration 不同,同一句就会被反复当成"换行"重播
+            // 过渡(像是计时器)。不能在冻结后才降间隔——进入冻结的那一拍可能正睡在 5s
+            // 里,第一次重发就晚了。暂停/空闲时维持 5s 常规节拍（见 [watchdogNeedsFastPoll]
+            // 控制冻结期的外推/重发频率）。
+            delay(if (isPlayingState) POSITION_WATCHDOG_FAST_POLL_MS else POSITION_WATCHDOG_POLL_MS)
             // 非音乐源(视频等)期间看门狗静默:此时「位置在推、歌曲缺失」是预期状态,
             // 重建订阅只会拿到同一首被忽略的「歌」,白耗 IPC。
             if (!activeSourceEligible()) continue
@@ -966,13 +1004,18 @@ class LyriconLyricProducer(
      *
      * 回调链静默、回调被残留/冲刷判定吞掉、或写端冻结时，唯一会推进位置的
      * [advanceExtrapolation] 只在回调到达时执行；一旦回调本身停了，歌词行就会停在
-     * 半句上（真机「播放一半卡住」）。看门狗每 5s 检查：在播 + 已锚定 + 最后真实位置
+     * 半句上（真机「播放一半卡住」）。看门狗检查：在播 + 已锚定 + 最后真实位置
      * 已过期时，主动按挂钟推进并重发行。advanceExtrapolation 每次都从
      * lastReal + sinceReal 重算，幂等，与回调路径重复执行不会多推。
+     *
+     * 冻结期间（[watchdogNeedsFastPoll]）看门狗按 1s 一拍，即使刚被 MediaSession 恢复
+     * 刷新了 lastReal 也要继续推进并重发——否则恢复后的下一拍又退回 5s 间隔，3s 后
+     * 仲裁层仍会判 stale 切源。
      */
     private fun maybeAdvanceStalledPosition() {
         val now = clock()
-        if (!shouldAdvanceStalledPosition(
+        val fast = watchdogNeedsFastPoll(now)
+        if (!fast && !shouldAdvanceStalledPosition(
                 playing = isPlayingState,
                 anchored = positionAnchored,
                 lastRealClockMs = lastRealPositionClockMs,
@@ -981,12 +1024,27 @@ class LyriconLyricProducer(
         ) return
         advanceExtrapolation(now, "watchdog stalled position")
         recomputeAndEmit(force = true)
+        if (now - lastStalledAdvanceLogMs < POSITION_WATCHDOG_POLL_MS) return
+        lastStalledAdvanceLogMs = now
         AppLog.w(
             "LyriconLyricProducer",
             "watchdog advanced stalled position to ${currentPositionMs}ms " +
                 "(stale=${(now - lastRealPositionClockMs) / 1000}s)"
         )
     }
+
+    /**
+     * 冻结期是否需要每拍强制推进并重发（见 [shouldFastPollWatchdog]）。正常播放回调 60Hz
+     * 到达，不触发，维持常规节拍。
+     */
+    private fun watchdogNeedsFastPoll(now: Long): Boolean = shouldFastPollWatchdog(
+        playing = isPlayingState,
+        anchored = positionAnchored,
+        extrapolating = extrapolating,
+        lastCallbackMs = lastPositionCallbackElapsedMs,
+        lastRealClockMs = lastRealPositionClockMs,
+        now = now
+    )
 
     /**
      * 连续重订阅无效后，重建整个 subscriber 实例（不只是 subscribeActivePlayer）：
@@ -1289,8 +1347,11 @@ class LyriconLyricProducer(
          */
         internal const val MAX_EXTRAPOLATION_MS = 45_000L
 
-        /** Poll interval for the position-silence watchdog. */
+        /** Poll interval for the position-silence watchdog when idle/paused. */
         private const val POSITION_WATCHDOG_POLL_MS = 5_000L
+
+        /** 播放中(AOD/写入端冻结时)的看门狗快拍间隔,必须小于仲裁层 3s stale 阈值。 */
+        private const val POSITION_WATCHDOG_FAST_POLL_MS = 1_000L
         /** 看门狗心跳日志周期。 */
         private const val WATCHDOG_HEARTBEAT_MS = 60_000L
         /** 切歌后超过该时长仍锚不住 → 用 MediaSession 位置锚定。 */
@@ -1477,3 +1538,34 @@ internal fun shouldAdvanceStalledPosition(
 
 /** 看门狗兜底推进的停更阈值：正常回调每 ~17ms 一次，2s 不动即视为停更。 */
 internal const val WATCHDOG_STALLED_POSITION_MS = 2_000L
+
+/**
+ * 冻结期强制外推/重发的停更阈值：比 [WATCHDOG_STALLED_POSITION_MS] 早半拍，留出 1s 快拍
+ * 的调度抖动余量，保证冻结后最迟 ~2s 重发一次，始终早于仲裁层 3s stale 阈值。
+ */
+internal const val WATCHDOG_FAST_POLL_STALE_MS = 1_500L
+
+/**
+ * 冻结期快拍判定：播放中 + 已锚定，且位置源冻结/静默（正在外推，或真实位置停更、
+ * 回调静默 ≥ [WATCHDOG_FAST_POLL_STALE_MS]）。
+ *
+ * 不能只看真实位置停更：AOD 下看门狗会用 MediaSession 位置恢复并刷新 lastRealClockMs，
+ * 若恢复后立刻退回 5s 节拍，下一发就晚于 3s stale 阈值，仲裁层会把正在播的同一句切到
+ * 备用源，AOD 画布因 trackGeneration 变化反复播换行过渡（"像是计时器"）。回调静默或
+ * 外推中任一条件成立都应继续每拍心跳重发。
+ */
+internal fun shouldFastPollWatchdog(
+    playing: Boolean,
+    anchored: Boolean,
+    extrapolating: Boolean,
+    lastCallbackMs: Long,
+    lastRealClockMs: Long,
+    now: Long,
+    staleMs: Long = WATCHDOG_FAST_POLL_STALE_MS
+): Boolean {
+    if (!playing || !anchored) return false
+    if (extrapolating) return true
+    val callbackSilent = lastCallbackMs >= 0L && now - lastCallbackMs >= staleMs
+    val realStale = lastRealClockMs >= 0L && now - lastRealClockMs >= staleMs
+    return callbackSilent || realStale
+}
