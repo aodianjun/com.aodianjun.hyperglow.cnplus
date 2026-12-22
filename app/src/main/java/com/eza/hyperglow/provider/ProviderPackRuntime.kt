@@ -12,6 +12,7 @@ import java.lang.reflect.Executable
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 模块侧 Provider Pack 运行时：在已授权作用域的目标音乐 App 进程里，由 `onPackageLoaded`
@@ -23,6 +24,8 @@ internal object ProviderPackRuntime {
 
     private val loadedPackages = ConcurrentHashMap.newKeySet<String>()
     private val allHooks = CopyOnWriteArrayList<XposedInterface.HookHandle>()
+    private val hleFilterHooks = CopyOnWriteArrayList<XposedInterface.HookHandle>()
+    private val hleControlFilterInstalled = AtomicBoolean(false)
 
     /** HookEntry 用：当前包名是否属于 Provider 目录（避免为无关包读偏好）。 */
     fun isProviderTarget(packageName: String): Boolean =
@@ -63,6 +66,9 @@ internal object ProviderPackRuntime {
             }
             require(manifest.versionCode == expectedVersion) {
                 "Provider Pack 版本与已安装记录不一致: expected=$expectedVersion actual=${manifest.versionCode}"
+            }
+            if (verified.flavor == ProviderPackFlavor.HLE) {
+                installHleControlFrameFilter(module)
             }
 
             val parent = ProviderPackRuntime::class.java.classLoader ?: targetClassLoader
@@ -109,10 +115,65 @@ internal object ProviderPackRuntime {
         }
     }
 
+    /**
+     * HLE 官方包用 Lyricon Provider SDK 的 sendText 传输下一首/动态封面控制帧（以
+     * `HLE_OFFICIAL_*` 开头的保留文本）。HLE 自家 Central 的 PlayerBinder 会吞掉这些帧，
+     * 但 CN+ 内嵌 Central 与独立 Lyricon Central（0.1.x）没有这段逻辑，帧会被当成歌词文本
+     * 显示成乱码。这里在 Provider SDK 的 sendText 出口（ReplayingPlayer 与 AidlRemotePlayer）
+     * 拦截保留帧，返回 true 让 Pack 认为已发送，不把控制帧发往任何 Central（CN+ 暂不使用下一首预览）。
+     */
+    private fun installHleControlFrameFilter(module: XposedModule) {
+        if (!hleControlFilterInstalled.compareAndSet(false, true)) return
+        val targets = listOf(
+            "io.github.proify.lyricon.provider.internal.player.ReplayingPlayer",
+            "io.github.proify.lyricon.provider.internal.player.AidlRemotePlayer",
+        )
+        var installed = 0
+        targets.forEach { className ->
+            val simpleName = className.substringAfterLast('.')
+            runCatching {
+                val clazz = Class.forName(
+                    className,
+                    false,
+                    ProviderPackRuntime::class.java.classLoader,
+                )
+                val method = clazz.getDeclaredMethod("sendText", String::class.java)
+                runCatching { module.deoptimize(method) }
+                val handle = module.hook(method)
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(object : XposedInterface.Hooker {
+                        override fun intercept(chain: XposedInterface.Chain): Any? {
+                            val text = chain.args.firstOrNull() as? String
+                            if (
+                                text != null &&
+                                com.juren233.hyperlyricsenhanced.provider.OfficialProviderControlProtocol
+                                    .isReservedFrame(text)
+                            ) {
+                                HookLogger.w(TAG, "suppressed HLE control frame via $simpleName len=${text.length}")
+                                return true
+                            }
+                            return chain.proceed()
+                        }
+                    })
+                hleFilterHooks.add(handle)
+                installed++
+                HookLogger.bootstrap(TAG, "hle_control_frame_hook_installed class=$simpleName")
+            }.onFailure { error ->
+                HookLogger.w(TAG, "hle_control_frame_hook_failed class=$simpleName", error)
+            }
+        }
+        if (installed == 0) {
+            hleControlFilterInstalled.set(false)
+            HookLogger.w(TAG, "hle_control_frame_filter_failed all_targets")
+        }
+    }
+
     /** 热重载前释放本进程里由 Pack 安装的全部 Hook。 */
     fun releaseAll() {
-        val hooks = allHooks.toList()
+        val hooks = (allHooks.toList() + hleFilterHooks.toList())
         allHooks.clear()
+        hleFilterHooks.clear()
+        hleControlFilterInstalled.set(false)
         var unhooked = 0
         hooks.forEach { handle ->
             runCatching { handle.unhook() }.onSuccess { unhooked++ }

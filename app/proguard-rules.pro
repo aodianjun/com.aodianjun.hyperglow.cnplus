@@ -17,3 +17,7 @@
 # DexKit — the bridge, query DSL, and matchers are invoked through the module's own code;
 # keep their public surface unobfuscated so signatures match the upstream 2.2.0 artifact.
 -keep class org.luckypray.dexkit.** { *; }
+
+# HLE official Provider Pack compatibility: pack DEX links against these fixed FQCNs at runtime.
+-keep class com.juren233.hyperlyricsenhanced.** { *; }
+-keep class io.github.proify.lyricon.** { *; }

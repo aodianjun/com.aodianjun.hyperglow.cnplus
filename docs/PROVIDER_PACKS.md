@@ -120,6 +120,10 @@ openssl pkeyutl -sign -rawin -inkey provider-pack-signing.pem -in payload.bin -o
 - 兼容层实现 HLE 8.5.0 的 API v3 宿主（含 DexKit 解析/缓存、MediaSession、Hook 生命周期）；
   CN+ 的 `libdexkit.so` 不从 APK 解压到 `nativeLibraryDir`，兼容层复用
   `DexKitRuntime` 的 APK 提取路径加载原生库。
+- HLE 通过 `RemotePlayer.sendText` 发送的保留控制帧（下一首 / 动态封面，`HLE_OFFICIAL_*`
+  前缀）在 Pack 运行时的出口 Hook 中拦截：同时 Hook SDK 的 `ReplayingPlayer.sendText`
+  与 `AidlRemotePlayer.sendText`，命中保留帧时直接返回成功而不写入歌词通道，避免旧版
+  Lyricon Central 把控制帧当作纯文本歌词显示成乱码。
 - 暂未覆盖：`qishui`（HLE 的 `systemMediaRuntime` 是 SystemUI 侧运行时，CN+ 尚未移植，
   因此不在官方下载列表展示，即使安装也不会加载）；Apple Music 等其它 HLE 官方 Pack
   按普通目标 App Provider 加载。
