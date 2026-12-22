@@ -73,19 +73,35 @@ internal object ProviderPackRuntime {
             val entryClass = loader.loadClass(manifest.entryClass)
             val plugin = runCatching { entryClass.getField("INSTANCE").get(null) }
                 .getOrElse { entryClass.getDeclaredConstructor().newInstance() }
-            require(plugin is ProviderPackPlugin) { "Provider 入口未实现 ProviderPackPlugin" }
-
-            val host = ProviderPackHostImpl(
-                module = module,
-                targetClassLoader = targetClassLoader,
-                packageName = packageName,
-                processName = processName,
-                pluginVersionCode = expectedVersion,
-            )
-            plugin.install(host)
+            when (plugin) {
+                is com.juren233.hyperlyricsenhanced.provider.OfficialProviderPlugin -> {
+                    // Official HLE-Providers .hlp packs: API v3 host implemented by the ported
+                    // HLE compatibility layer (same interface FQCNs and hook/dex behaviour).
+                    plugin.install(
+                        com.juren233.hyperlyricsenhanced.provider.OfficialProviderHookHost(
+                            module = module,
+                            targetClassLoader = targetClassLoader,
+                            packageName = packageName,
+                            processName = processName,
+                            pluginVersionCode = expectedVersion,
+                        )
+                    )
+                }
+                is ProviderPackPlugin -> {
+                    val host = ProviderPackHostImpl(
+                        module = module,
+                        targetClassLoader = targetClassLoader,
+                        packageName = packageName,
+                        processName = processName,
+                        pluginVersionCode = expectedVersion,
+                    )
+                    plugin.install(host)
+                }
+                else -> error("Provider 入口未实现受支持的 Provider 插件 API")
+            }
             loadedPackages.add(packageName)
             TargetCrashRecorder.install(packageName, processName)
-            log(module, "loaded $pluginId ${manifest.versionName} ($expectedVersion) for $packageName/$processName")
+            log(module, "loaded $pluginId ${manifest.versionName} ($expectedVersion) flavor=${verified.flavor} for $packageName/$processName")
             true
         } catch (error: Throwable) {
             HookLogger.e(TAG, "provider pack load failed: id=$pluginId package=$packageName file=$remoteName", error)

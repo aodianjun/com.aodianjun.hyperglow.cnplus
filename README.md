@@ -46,7 +46,7 @@ Requires root and LSPosed, plus a lyrics source (the built-in HMC online lookup 
 - Lyrics on the HyperOS lock screen and AOD from multiple sources:
   - **Spicy EX** (Spotify, international).
   - **Lyricon** (popular Chinese music apps — QQ Music, NetEase Cloud Music, Kugou, etc.): standalone Central is optional; CN+ embeds Lyricon Central and yields to an active standalone Central when present, so existing Lyricon Provider modules keep working without installing the standalone Central app.
-  - **Official Provider Packs**: signed ZIP packs (Ed25519 signature plus per-DEX SHA-256 manifest checks) loaded into target music-app processes through LSPosed `onPackageLoaded`; install, enable/disable or delete them in **Settings → Other settings → Official Provider Packs**, with LSPosed scope diagnostics and requests. Pack hooks are owned by the module host and uncaught exceptions in the target process are recorded in the module log. Packs are distributed separately and are not bundled in this repository; see [`docs/PROVIDER_PACKS.md`](docs/PROVIDER_PACKS.md).
+  - **Official Provider Packs**: signed ZIP packs (Ed25519 signature plus per-DEX SHA-256 manifest checks) loaded into target music-app processes through LSPosed `onPackageLoaded`; install, enable/disable or delete them in **Settings → Other settings → Official Provider Packs**, with LSPosed scope diagnostics and requests. Pack hooks are owned by the module host and uncaught exceptions in the target process are recorded in the module log. Official HLE-Providers packs (`.hlp`) are compatible and can be downloaded or updated in-app under **Official Provider Packs (HLE)** (or installed from a local `.hlp`/`.zip`); packs stay distributed separately by their publisher. See [`docs/PROVIDER_PACKS.md`](docs/PROVIDER_PACKS.md).
   - **SuperLyric** (active-line push via Binder, works with many music apps).
   - **LyricInfo** (injects elrc/lrc lyrics into the media session metadata of supported apps).
   - **Built-in HMC source** (HyperMusicCover's online lookup chain — NetEase, QQ Music, Kuwo, KuGou, LRCLIB, AMLL/TTML Hub and local files; requires notification access). Lookup results are persisted in a SQLite cache (7-day TTL, default limit 100 entries, configurable 10–1000, LRU eviction); **Settings → Other settings → Online lyric cache** shows entries, usage and hit counts, supports single-entry deletion, clear-all and limit selection (20/50/100/200/500). The first two catalogues in the player-specific order are queried in parallel; a word-timed answer beats a line-timed one and same-kind results prefer the earlier catalogue in that order.
@@ -184,7 +184,7 @@ renders the real lyrics preview plus a per-key change list before applying.
 - [LSPosed](https://github.com/LSPosed/LSPosed).
 - At least one lyrics source:
   - Built-in HMC online lookup (enable HyperGlow's notification access; no external provider module needed).
-  - A signed Official Provider Pack installed in **Settings → Other settings → Official Provider Packs** (packs are distributed separately; see [`docs/PROVIDER_PACKS.md`](docs/PROVIDER_PACKS.md)).
+  - A signed Official Provider Pack: download HLE-compatible packs in **Settings → Other settings → Official Provider Packs**, or install a local `.hlp`/`.zip` (packs are distributed separately; see [`docs/PROVIDER_PACKS.md`](docs/PROVIDER_PACKS.md)).
   - Spotify with Spicy EX Lite or Full (**Publish lyrics to HyperGlow** enabled).
   - A Chinese music app with Lyricon. A standalone [Lyricon](https://github.com/tomakino/lyricon) Central is optional: CN+ embeds Lyricon Central and yields to an active standalone Central; existing Lyricon Provider modules work either way.
   - [SuperLyric](https://github.com/HChenX/SuperLyric) active in the system service.
@@ -214,7 +214,7 @@ APK from [Releases](https://github.com/aodianjun/com.aodianjun.hyperglow.cnplus/
 1. Enable HyperGlow in LSPosed.
 2. Enable your lyrics source:
    - **Built-in HMC source**: grant HyperGlow notification access; choose HMC as the lyric source in HyperGlow. Manage the persistent lookup cache in **Settings → Other settings → Online lyric cache**.
-   - **Official Provider Pack**: open **Settings → Other settings → Official Provider Packs**, install a signed ZIP, enable it, and confirm the requested LSPosed scope for the target music app (restart that music app after enabling).
+   - **Official Provider Pack**: open **Settings → Other settings → Official Provider Packs**, download a pack from the HLE-compatible catalog (or install a local `.hlp`/`.zip`), enable it, and confirm the requested LSPosed scope for the target music app (restart that music app after enabling).
    - **Spotify**: enable Spicy EX for Spotify in LSPosed, then enable **Publish lyrics to HyperGlow** in Spicy EX.
    - **Chinese music apps**: enable your Lyricon Provider for the music app in LSPosed. A standalone [Lyricon](https://github.com/tomakino/lyricon) Central is optional — CN+ embeds Central and yields to an active standalone Central.
    - **SuperLyric**: enable [SuperLyric](https://github.com/HChenX/SuperLyric) in LSPosed.
@@ -325,7 +325,7 @@ before opening a pull request:
 - 通过多种来源在 HyperOS 锁屏与 AOD 上显示歌词：
   - **Spicy EX**（国际版，Spotify）。
   - **Lyricon**（热门国内音乐软件 —— QQ音乐、网易云音乐、酷狗音乐等）：独立 Central 可选；CN+ 已内嵌 Lyricon Central，检测到活跃的独立 Central 时会退让，现有 Lyricon Provider 模块无需另装独立 Central 即可使用。
-  - **官方 Provider Pack**：已签名 ZIP 包（Ed25519 签名 + 逐 DEX SHA-256 清单校验），经 LSPosed `onPackageLoaded` 载入目标音乐软件进程；可在 **设置 → 其他设置 → 官方 Provider 插件** 中安装、启停或删除，并查看/请求缺失的 LSPosed 作用域。Pack 的 Hook 全部由模块宿主代理，目标进程未捕获异常会记入模块日志。官方 Pack 单独分发，不随本仓库/安装包附带；详见 [`docs/PROVIDER_PACKS.md`](docs/PROVIDER_PACKS.md)。
+  - **官方 Provider Pack**：已签名 ZIP 包（Ed25519 签名 + 逐 DEX SHA-256 清单校验），经 LSPosed `onPackageLoaded` 载入目标音乐软件进程；可在 **设置 → 其他设置 → 官方 Provider 插件** 中安装、启停或删除，并查看/请求缺失的 LSPosed 作用域。Pack 的 Hook 全部由模块宿主代理，目标进程未捕获异常会记入模块日志。兼容 HLE-Providers 官方签名目录：在 **官方 Provider Pack（HLE 兼容）** 中可直接下载/更新（也可安装本地 `.hlp`/`.zip`）；Pack 仍由发布方单独分发，不随本仓库/安装包附带。详见 [`docs/PROVIDER_PACKS.md`](docs/PROVIDER_PACKS.md)。
   - **SuperLyric**（通过 Binder 实时推送当前歌词行，支持众多音乐软件）。
   - **LyricInfo**（向受支持应用的媒体会话元数据注入 elrc/lrc 歌词）。
   - **内置 HMC 在线取词**（HyperMusicCover 的在线歌词链路 —— 网易云、QQ 音乐、酷我、酷狗、LRCLIB、AMLL/TTML Hub 与本地歌词文件；需要通知使用权）。取词结果持久化到 SQLite 缓存（7 天过期、默认上限 100 条、可调 10–1000 条、按最久未用淘汰）；**设置 → 其他设置 → 在线歌词缓存** 可查看条目、占用与命中次数，支持单条删除、清空全部及选择上限（20/50/100/200/500）。按播放器专属顺序的前两个来源会并行探测，逐字歌词优先于逐行，同为逐字或同为逐行时优先顺序靠前的来源。
@@ -379,7 +379,7 @@ before opening a pull request:
 - [LSPosed](https://github.com/LSPosed/LSPosed)。
 - 至少一个歌词源：
   - 内置 HMC 在线取词（授予 HyperGlow 通知使用权即可，无需额外歌词提供者模块）。
-  - 在 **设置 → 其他设置 → 官方 Provider 插件** 中安装的已签名 Official Provider Pack（官方 Pack 单独分发，见 [`docs/PROVIDER_PACKS.md`](docs/PROVIDER_PACKS.md)）。
+  - 在 **设置 → 其他设置 → 官方 Provider 插件** 中下载 HLE 兼容官方 Pack，或安装本地已签名 `.hlp`/`.zip`（官方 Pack 单独分发，见 [`docs/PROVIDER_PACKS.md`](docs/PROVIDER_PACKS.md)）。
   - Spotify + Spicy EX Lite 或 Full（需开启 **将歌词发布到 HyperGlow**）。
   - 国内音乐软件 + Lyricon。独立 [Lyricon](https://github.com/tomakino/lyricon) Central 为可选项：CN+ 已内嵌 Lyricon Central，检测到活跃的独立 Central 时会退让；现有 Lyricon Provider 模块两种方式都能工作。
   - [SuperLyric](https://github.com/HChenX/SuperLyric)（在系统服务中启用）。
@@ -406,7 +406,7 @@ before opening a pull request:
 1. 在 LSPosed 中启用 HyperGlow。
 2. 启用你的歌词源：
    - **内置 HMC 源**：为 HyperGlow 授予通知使用权，并在 HyperGlow 中把歌词源选为 HMC。可在 **设置 → 其他设置 → 在线歌词缓存** 管理持久缓存、上限与条目。
-   - **官方 Provider Pack**：打开 **设置 → 其他设置 → 官方 Provider 插件**，安装已签名 ZIP 并启用，按提示确认目标音乐软件的 LSPosed 作用域（启用后重启该音乐软件）。
+   - **官方 Provider Pack**：打开 **设置 → 其他设置 → 官方 Provider 插件**，在 HLE 兼容目录中下载（或安装本地 `.hlp`/`.zip`）并启用，按提示确认目标音乐软件的 LSPosed 作用域（启用后重启该音乐软件）。
    - **Spotify**：在 LSPosed 中为 Spotify 启用 Spicy EX，然后在 Spicy EX 中开启 **将歌词发布到 HyperGlow**。
    - **国内音乐软件**：在 LSPosed 中为音乐软件启用对应的 Lyricon Provider，独立 [Lyricon](https://github.com/tomakino/lyricon) Central 为可选项 —— CN+ 已内嵌 Central，检测到活跃的独立 Central 时会自动退让。
    - **SuperLyric**：在 LSPosed 中启用 [SuperLyric](https://github.com/HChenX/SuperLyric)。

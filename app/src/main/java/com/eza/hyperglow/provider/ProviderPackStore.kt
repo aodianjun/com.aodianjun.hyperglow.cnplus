@@ -42,7 +42,7 @@ object ProviderPackStore {
     fun install(
         context: Context,
         packBytes: ByteArray,
-        publicKeyDerBase64: String = ProviderPackPolicy.PUBLIC_KEY_DER_BASE64,
+        publicKeyDerBase64: String? = null,
     ): ProviderPackManifest {
         val verified = ProviderPackVerifier.verify(
             packBytes = packBytes,
@@ -72,7 +72,7 @@ object ProviderPackStore {
         previous?.targetPackages
             ?.filterNot { it in manifest.targetPackages }
             ?.forEach { pkg -> edit.remove(OfficialProviderCatalog.activeFileKey(pkg)) }
-        edit.apply()
+        edit.commit()
 
         if (previous != null && previous.versionCode != manifest.versionCode) {
             val oldName = ProviderPackFiles.remoteFileName(previous.pluginId, previous.versionCode)
@@ -94,7 +94,7 @@ object ProviderPackStore {
         val app = context.applicationContext ?: context
         prefs(app).edit()
             .putBoolean(OfficialProviderCatalog.enabledKey(pluginId), enabled)
-            .apply()
+            .commit()
         runCatching { syncPrefsToRemote(app) }
             .onFailure { AppLog.w(TAG, "sync prefs after toggle failed", it) }
         if (enabled) {
@@ -115,7 +115,7 @@ object ProviderPackStore {
             .remove(OfficialProviderCatalog.manifestJsonKey(pluginId))
         (manifest?.targetPackages ?: OfficialProviderCatalog.definitionForId(pluginId)?.targetPackages.orEmpty())
             .forEach { pkg -> edit.remove(OfficialProviderCatalog.activeFileKey(pkg)) }
-        edit.apply()
+        edit.commit()
 
         if (manifest != null) {
             val remoteName = ProviderPackFiles.remoteFileName(manifest.pluginId, manifest.versionCode)

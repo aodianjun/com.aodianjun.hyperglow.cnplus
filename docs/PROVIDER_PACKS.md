@@ -107,9 +107,27 @@ openssl pkeyutl -sign -rawin -inkey provider-pack-signing.pem -in payload.bin -o
 通过 `XposedService.requestScope` 请求；用户需要在 LSPosed 中确认。目标 App 首次加载或升级后
 需重启对应 App 进程。
 
+## 官方 HLE Provider Pack（兼容下载）
+
+- CN+ 兼容 HyperLyrics Enhanced 官方 Provider Pack（`.hlp`）：沿用
+  [HLE-Providers](https://github.com/juren233/HLE-Providers) 的 Ed25519 签名公钥、
+  Provider API v3 宿主接口与目标 App 进程加载链路；内置
+  `com.juren233.hyperlyricsenhanced.provider` 兼容层（Apache-2.0 源码移植）。
+- 管理页「官方 Provider Pack（HLE 兼容）」读取 HLE-Providers 公开目录（优先
+  `https://hleplugins.juren233.top/catalog/`，含 `catalog.json` + `catalog.sig`），
+  验目录签名后列出各播放器版本；点击下载 `.hlp`，先校验目录 SHA-256，再走
+  `ProviderPackVerifier`（HLE 公钥 + API v3 + `minCoreVersionCode`）安装到 Remote Files。
+- 兼容层实现 HLE 8.5.0 的 API v3 宿主（含 DexKit 解析/缓存、MediaSession、Hook 生命周期）；
+  CN+ 的 `libdexkit.so` 不从 APK 解压到 `nativeLibraryDir`，兼容层复用
+  `DexKitRuntime` 的 APK 提取路径加载原生库。
+- 暂未覆盖：`qishui`（HLE 的 `systemMediaRuntime` 是 SystemUI 侧运行时，CN+ 尚未移植，
+  因此不在官方下载列表展示，即使安装也不会加载）；Apple Music 等其它 HLE 官方 Pack
+  按普通目标 App Provider 加载。
+- CN+ 原生格式（`com.eza.hyperglow.providers.*`）仍接受本地签名 ZIP，其公钥常量
+  （`ProviderPackPolicy.PUBLIC_KEY_DER_BASE64`）是开发占位值，正式发原生包前必须替换。
+
 ## 当前边界
 
-- 目前仓库只提供 Provider Pack 运行时与验签安装框架，尚未随包发布第一批官方 Pack；
-  没有 Pack 时不会影响现有 Lyricon / SuperLyric / LyricInfo / Spicy / HMC 源。
-- 本版本只保留当前已安装版本；崩溃回滚上一版、自动更新 Worker 与远端目录 feed 尚未移植。
+- 没有 Pack 时不会影响现有 Lyricon / SuperLyric / LyricInfo / Spicy / HMC 源。
+- 本版本只保留当前已安装版本；崩溃回滚上一版、HLE 的自动更新 Worker 与后台检查尚未移植。
 - 目标 App 的 Hook 适配属于各 Pack 自己的实现，升级音乐 App 后需要 Pack 侧跟进。

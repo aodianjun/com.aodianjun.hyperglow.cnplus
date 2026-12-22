@@ -38,11 +38,34 @@ object ProviderPackPolicy {
      */
     const val PUBLIC_KEY_DER_BASE64 =
         "MCowBQYDK2VwAyEA3QzLIwvv9FZ3Kc9140uNzciZ+Q7mA4Hi/dpybWxMYRY="
+
+    // ---- HyperLyrics Enhanced official Provider Pack compatibility ----
+    // 官方 HLE-Providers 发布的 .hlp 包沿用同一容器格式，但使用 HLE 的包名/入口命名空间、
+    // API v3 宿主接口与 HLE-Providers 的签名公钥（keys/provider-signing-public.pem）。
+    const val HLE_PLUGIN_API_VERSION = 3
+    const val HLE_ENTRY_CLASS_PREFIX = "com.juren233.hle.providers."
+    const val HLE_PROVIDER_PACKAGE_PREFIX = "com.juren233.hyperlyricsenhanced.provider."
+    const val HLE_PUBLIC_KEY_DER_BASE64 =
+        "MCowBQYDK2VwAyEAUQ05FgAS98xeNOtYppCBq1BUjEhwdxrChjwpK5sRgQU="
+    /** 兼容层实现了 HLE 8.5.0 的 Provider API v3 宿主接口。 */
+    const val HLE_CORE_COMPAT_VERSION_CODE = 250280
+
+    /** HLE-Providers 官方目录/分发的 R2 公开基址。 */
+    const val HLE_PROVIDERS_PUBLIC_BASE = "https://hleplugins.juren233.top/"
 }
+
+enum class ProviderPackFlavor { CNPLUS, HLE }
 
 internal object ProviderPackFiles {
     fun remoteFileName(pluginId: String, versionCode: Int): String =
         "provider-$pluginId-$versionCode.pack"
+
+    fun flavorOf(manifest: ProviderPackManifest): ProviderPackFlavor = when {
+        manifest.entryClass.startsWith(ProviderPackPolicy.HLE_ENTRY_CLASS_PREFIX) ||
+            manifest.providerPackageName.startsWith(ProviderPackPolicy.HLE_PROVIDER_PACKAGE_PREFIX) ->
+            ProviderPackFlavor.HLE
+        else -> ProviderPackFlavor.CNPLUS
+    }
 }
 
 @Serializable
@@ -66,6 +89,7 @@ data class VerifiedProviderPack(
     val manifest: ProviderPackManifest,
     val dexFiles: List<ByteArray>,
     val packSha256: String,
+    val flavor: ProviderPackFlavor = ProviderPackFlavor.CNPLUS,
 )
 
 object ProviderPackVerifier {
@@ -91,7 +115,7 @@ object ProviderPackVerifier {
         packBytes: ByteArray,
         expectedTargetPackage: String? = null,
         coreVersionCode: Int = BuildConfig.VERSION_CODE,
-        publicKeyDerBase64: String = ProviderPackPolicy.PUBLIC_KEY_DER_BASE64,
+        publicKeyDerBase64: String? = null,
     ): VerifiedProviderPack {
         require(packBytes.size <= MAX_PACK_BYTES) { "Provider Pack 超过大小限制" }
         val packSha256 = sha256(packBytes)
@@ -106,12 +130,17 @@ object ProviderPackVerifier {
         }
         val dexFiles = dexEntries.map { it.bytes }
         val manifest = decodeManifest(manifestBytes)
-        validateManifest(manifest, expectedTargetPackage, coreVersionCode)
+        val flavor = ProviderPackFiles.flavorOf(manifest)
+        validateManifest(manifest, expectedTargetPackage, coreVersionCode, flavor)
         verifyDexDigests(manifest, dexEntries)
-        require(verifyDetachedSignature(signaturePayload(manifestBytes, dexFiles), signatureBytes, publicKeyDerBase64)) {
+        val verificationKey = publicKeyDerBase64 ?: when (flavor) {
+            ProviderPackFlavor.HLE -> ProviderPackPolicy.HLE_PUBLIC_KEY_DER_BASE64
+            ProviderPackFlavor.CNPLUS -> ProviderPackPolicy.PUBLIC_KEY_DER_BASE64
+        }
+        require(verifyDetachedSignature(signaturePayload(manifestBytes, dexFiles), signatureBytes, verificationKey)) {
             "Provider Pack 签名无效"
         }
-        return VerifiedProviderPack(manifest, dexFiles, packSha256)
+        return VerifiedProviderPack(manifest, dexFiles, packSha256, flavor)
     }
 
     /** 仅解析 manifest（不验签、不读 DEX），供列表/安装前预检；真正加载必须走 [verify]。 */
@@ -132,24 +161,44 @@ object ProviderPackVerifier {
         manifest: ProviderPackManifest,
         expectedTargetPackage: String?,
         coreVersionCode: Int,
+        flavor: ProviderPackFlavor,
     ) {
         require(manifest.schemaVersion == 1) { "不支持的 Provider Pack 格式" }
-        require(manifest.pluginApiVersion in ProviderPackPolicy.PLUGIN_API_SUPPORTED_RANGE) {
-            "Provider 插件 API 不兼容"
-        }
-        require(manifest.minCoreVersionCode <= coreVersionCode) {
-            "Provider 需要更新版本的 HyperGlow CN+"
-        }
         require(manifest.pluginId.matches(Regex("[a-z0-9][a-z0-9-]{1,47}"))) {
             "Provider 插件 ID 无效"
         }
-        require(manifest.entryClass.startsWith(ProviderPackPolicy.ENTRY_CLASS_PREFIX)) {
-            "Provider 入口类不在允许命名空间"
+        when (flavor) {
+            ProviderPackFlavor.HLE -> {
+                require(manifest.pluginApiVersion == ProviderPackPolicy.HLE_PLUGIN_API_VERSION) {
+                    "Provider 插件 API 不兼容"
+                }
+                require(manifest.minCoreVersionCode <= ProviderPackPolicy.HLE_CORE_COMPAT_VERSION_CODE) {
+                    "Provider 需要更新版本的 HLE 兼容宿主"
+                }
+                require(manifest.entryClass.startsWith(ProviderPackPolicy.HLE_ENTRY_CLASS_PREFIX)) {
+                    "Provider 入口类不在允许命名空间"
+                }
+                require(
+                    manifest.providerPackageName ==
+                        ProviderPackPolicy.HLE_PROVIDER_PACKAGE_PREFIX + manifest.pluginId
+                ) { "Provider 来源标识无效" }
+            }
+            ProviderPackFlavor.CNPLUS -> {
+                require(manifest.pluginApiVersion in ProviderPackPolicy.PLUGIN_API_SUPPORTED_RANGE) {
+                    "Provider 插件 API 不兼容"
+                }
+                require(manifest.minCoreVersionCode <= coreVersionCode) {
+                    "Provider 需要更新版本的 HyperGlow CN+"
+                }
+                require(manifest.entryClass.startsWith(ProviderPackPolicy.ENTRY_CLASS_PREFIX)) {
+                    "Provider 入口类不在允许命名空间"
+                }
+                require(
+                    manifest.providerPackageName ==
+                        ProviderPackPolicy.OFFICIAL_PROVIDER_PACKAGE_PREFIX + manifest.pluginId
+                ) { "Provider 来源标识无效" }
+            }
         }
-        require(
-            manifest.providerPackageName ==
-                ProviderPackPolicy.OFFICIAL_PROVIDER_PACKAGE_PREFIX + manifest.pluginId
-        ) { "Provider 来源标识无效" }
         requireNotNull(OfficialProviderCatalog.definitionForId(manifest.pluginId)) {
             "Provider 不在内置允许列表"
         }

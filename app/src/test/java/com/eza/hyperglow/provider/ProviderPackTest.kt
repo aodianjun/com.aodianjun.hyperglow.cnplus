@@ -43,16 +43,25 @@ class ProviderPackTest {
         dexFiles: List<ByteArray>,
         classesSha256: String,
         dexSha256: Map<String, String>,
+        hle: Boolean = false,
     ) = ProviderPackManifest(
         schemaVersion = 1,
-        pluginApiVersion = ProviderPackPolicy.PLUGIN_API_VERSION,
+        pluginApiVersion = if (hle) ProviderPackPolicy.HLE_PLUGIN_API_VERSION else ProviderPackPolicy.PLUGIN_API_VERSION,
         pluginId = pluginId,
-        displayName = "QQ Music Provider",
+        displayName = if (hle) "QQ 音乐" else "QQ Music Provider",
         versionName = "1.0.$versionCode",
         versionCode = versionCode,
-        minCoreVersionCode = 1,
-        entryClass = "com.eza.hyperglow.providers.$pluginId.ProviderEntry",
-        providerPackageName = ProviderPackPolicy.OFFICIAL_PROVIDER_PACKAGE_PREFIX + pluginId,
+        minCoreVersionCode = if (hle) 240050 else 1,
+        entryClass = if (hle) {
+            "${ProviderPackPolicy.HLE_ENTRY_CLASS_PREFIX}$pluginId.QQMusicPluginEntry"
+        } else {
+            "com.eza.hyperglow.providers.$pluginId.ProviderEntry"
+        },
+        providerPackageName = if (hle) {
+            ProviderPackPolicy.HLE_PROVIDER_PACKAGE_PREFIX + pluginId
+        } else {
+            ProviderPackPolicy.OFFICIAL_PROVIDER_PACKAGE_PREFIX + pluginId
+        },
         targetPackages = targetPackages,
         classesSha256 = classesSha256,
         dexSha256 = dexSha256,
@@ -65,6 +74,7 @@ class ProviderPackTest {
         targetPackages: List<String> = listOf("com.tencent.qqmusic"),
         dexFiles: List<ByteArray> = listOf("dex-one".toByteArray()),
         signWith: PrivateKey = privateKey,
+        hle: Boolean = false,
     ): ByteArray {
         val names = dexFiles.indices.map { index ->
             if (index == 0) "classes.dex" else "classes${index + 1}.dex"
@@ -79,6 +89,7 @@ class ProviderPackTest {
             dexFiles = dexFiles,
             classesSha256 = dexSha.getValue("classes.dex"),
             dexSha256 = dexSha,
+            hle = hle,
         )
         val manifestBytes = json.encodeToString(ProviderPackManifest.serializer(), m).toByteArray()
         val payload = ProviderPackVerifier.signaturePayload(manifestBytes, dexFiles)
@@ -142,6 +153,25 @@ class ProviderPackTest {
         ProviderPackStore.delete(context(), "qqmusic")
         assertTrue(ProviderPackStore.listInstalled(context()).isEmpty())
         assertTrue(File(context().filesDir, "provider_packs/provider-qqmusic-3.pack").exists().not())
+    }
+
+    @Test
+    fun hleCompatiblePackVerifiesAndInstalls() {
+        val pair = newKeyPair()
+        val publicKey = Base64.getEncoder().encodeToString(pair.public.encoded)
+        val pack = buildPack(pair.private, hle = true)
+        val verified = ProviderPackVerifier.verify(
+            packBytes = pack,
+            expectedTargetPackage = "com.tencent.qqmusic",
+            coreVersionCode = 302,
+            publicKeyDerBase64 = publicKey,
+        )
+        assertEquals(ProviderPackFlavor.HLE, verified.flavor)
+        assertEquals(ProviderPackPolicy.HLE_PLUGIN_API_VERSION, verified.manifest.pluginApiVersion)
+        val manifest = ProviderPackStore.install(context(), pack, publicKey)
+        assertEquals("qqmusic", manifest.pluginId)
+        assertEquals(ProviderPackFlavor.HLE, ProviderPackFiles.flavorOf(manifest))
+        assertEquals(1, ProviderPackStore.listInstalled(context()).size)
     }
 
     @Test
