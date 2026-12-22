@@ -32,8 +32,8 @@ HyperOS 3 / 4 的锁屏与息屏（AOD）歌词动画，支持国内音乐软件
 </p>
 
 
-Requires root and LSPosed, plus a lyrics source (the built-in HMC online lookup with notification access, or [Spicy EX](https://github.com/amarinne/spicy-ex), [Lyricon](https://github.com/tomakino/lyricon), [SuperLyric](https://github.com/HChenX/SuperLyric) or [LyricInfo](https://github.com/limczhh/LyricInfo)).
-需要 root 与 LSPosed，并准备一个歌词源（内置 HMC 在线取词并授予通知使用权，或 [Spicy EX](https://github.com/amarinne/spicy-ex)、[Lyricon](https://github.com/tomakino/lyricon)、[SuperLyric](https://github.com/HChenX/SuperLyric)、[LyricInfo](https://github.com/limczhh/LyricInfo)）。
+Requires root and LSPosed, plus a lyrics source (the built-in HMC online lookup with notification access, a signed Official Provider Pack, [Spicy EX](https://github.com/amarinne/spicy-ex), [Lyricon](https://github.com/tomakino/lyricon) — standalone Central optional, CN+ embeds Central — [SuperLyric](https://github.com/HChenX/SuperLyric) or [LyricInfo](https://github.com/limczhh/LyricInfo)).
+需要 root 与 LSPosed，并准备一个歌词源（内置 HMC 在线取词并授予通知使用权、已签名的官方 Provider Pack、[Spicy EX](https://github.com/amarinne/spicy-ex)、[Lyricon](https://github.com/tomakino/lyricon)（独立 Central 可选，CN+ 已内嵌 Central）、[SuperLyric](https://github.com/HChenX/SuperLyric) 或 [LyricInfo](https://github.com/limczhh/LyricInfo)）。
 
 </div>
 
@@ -45,10 +45,11 @@ Requires root and LSPosed, plus a lyrics source (the built-in HMC online lookup 
 
 - Lyrics on the HyperOS lock screen and AOD from multiple sources:
   - **Spicy EX** (Spotify, international).
-  - **Lyricon** (popular Chinese music apps — QQ Music, NetEase Cloud Music, Kugou, etc.).
+  - **Lyricon** (popular Chinese music apps — QQ Music, NetEase Cloud Music, Kugou, etc.): standalone Central is optional; CN+ embeds Lyricon Central and yields to an active standalone Central when present, so existing Lyricon Provider modules keep working without installing the standalone Central app.
+  - **Official Provider Packs**: signed ZIP packs (Ed25519 signature plus per-DEX SHA-256 manifest checks) loaded into target music-app processes through LSPosed `onPackageLoaded`; install, enable/disable or delete them in **Settings → Other settings → Official Provider Packs**, with LSPosed scope diagnostics and requests. Pack hooks are owned by the module host and uncaught exceptions in the target process are recorded in the module log. Packs are distributed separately and are not bundled in this repository; see [`docs/PROVIDER_PACKS.md`](docs/PROVIDER_PACKS.md).
   - **SuperLyric** (active-line push via Binder, works with many music apps).
   - **LyricInfo** (injects elrc/lrc lyrics into the media session metadata of supported apps).
-  - **Built-in HMC source** (HyperMusicCover's online lookup chain — NetEase, QQ Music, Kuwo, KuGou, LRCLIB, AMLL/TTML Hub and local files; requires notification access).
+  - **Built-in HMC source** (HyperMusicCover's online lookup chain — NetEase, QQ Music, Kuwo, KuGou, LRCLIB, AMLL/TTML Hub and local files; requires notification access). Lookup results are persisted in a SQLite cache (7-day TTL, default limit 100 entries, configurable 10–1000, LRU eviction); **Settings → Other settings → Online lyric cache** shows entries, usage and hit counts, supports single-entry deletion, clear-all and limit selection (20/50/100/200/500). The first two catalogues in the player-specific order are queried in parallel; a word-timed answer beats a line-timed one and same-kind results prefer the earlier catalogue in that order.
 - Line-, word- and syllable-synchronized karaoke, including the **BetterLyrics** word animation
   preset (long syllables light up and scale up with a glow, unplayed syllables sink and rise as
   they are sung) and per-word karaoke for the auxiliary line.
@@ -183,8 +184,9 @@ renders the real lyrics preview plus a per-key change list before applying.
 - [LSPosed](https://github.com/LSPosed/LSPosed).
 - At least one lyrics source:
   - Built-in HMC online lookup (enable HyperGlow's notification access; no external provider module needed).
+  - A signed Official Provider Pack installed in **Settings → Other settings → Official Provider Packs** (packs are distributed separately; see [`docs/PROVIDER_PACKS.md`](docs/PROVIDER_PACKS.md)).
   - Spotify with Spicy EX Lite or Full (**Publish lyrics to HyperGlow** enabled).
-  - A Chinese music app with [Lyricon](https://github.com/tomakino/lyricon) active in SystemUI.
+  - A Chinese music app with Lyricon. A standalone [Lyricon](https://github.com/tomakino/lyricon) Central is optional: CN+ embeds Lyricon Central and yields to an active standalone Central; existing Lyricon Provider modules work either way.
   - [SuperLyric](https://github.com/HChenX/SuperLyric) active in the system service.
   - [LyricInfo](https://github.com/limczhh/LyricInfo) active in the music app, plus notification access for HyperGlow.
 
@@ -211,9 +213,10 @@ APK from [Releases](https://github.com/aodianjun/com.aodianjun.hyperglow.cnplus/
 
 1. Enable HyperGlow in LSPosed.
 2. Enable your lyrics source:
-   - **Built-in HMC source**: grant HyperGlow notification access; choose HMC as the lyric source in HyperGlow.
+   - **Built-in HMC source**: grant HyperGlow notification access; choose HMC as the lyric source in HyperGlow. Manage the persistent lookup cache in **Settings → Other settings → Online lyric cache**.
+   - **Official Provider Pack**: open **Settings → Other settings → Official Provider Packs**, install a signed ZIP, enable it, and confirm the requested LSPosed scope for the target music app (restart that music app after enabling).
    - **Spotify**: enable Spicy EX for Spotify in LSPosed, then enable **Publish lyrics to HyperGlow** in Spicy EX.
-   - **Chinese music apps**: enable [Lyricon](https://github.com/tomakino/lyricon) for SystemUI in LSPosed.
+   - **Chinese music apps**: enable your Lyricon Provider for the music app in LSPosed. A standalone [Lyricon](https://github.com/tomakino/lyricon) Central is optional — CN+ embeds Central and yields to an active standalone Central.
    - **SuperLyric**: enable [SuperLyric](https://github.com/HChenX/SuperLyric) in LSPosed.
    - **LyricInfo**: enable [LyricInfo](https://github.com/limczhh/LyricInfo) for the music app in LSPosed, and grant HyperGlow notification access.
 3. Set HyperGlow battery usage to **No restrictions**.
@@ -247,7 +250,8 @@ uninstalling first, and the LSPosed module has to be re-enabled afterwards.
 
 Read the specs in [`docs/`](docs/) before changing behavior — `ARCHITECTURE.md` for process
 boundaries and trust, `LOCKSCREEN_AOD_BEHAVIOR_SPEC.md` for lockscreen/AOD visibility, lifetime, and
-power rules, `WORD_EFFECT_PACKS.md` / `WORD_EFFECT_PROGRAM_API.md` for effect packs, `MOTION_EDITOR.md`
+power rules, `PROVIDER_PACKS.md` for signed provider packs and target-process loading,
+`WORD_EFFECT_PACKS.md` / `WORD_EFFECT_PROGRAM_API.md` for effect packs, `MOTION_EDITOR.md`
 for the editor, `SPECTRUM_CONTRACT.md` for the spectrum pipeline, and `STYLE_GUIDE.md` for conventions.
 They are the contract; code that contradicts them is a bug even when it works.
 
@@ -273,6 +277,9 @@ before opening a pull request:
   enhancements ported into the HMC package (AGPL-3.0; see [NOTICE](NOTICE)).
 - [limczhh/HyperLyric](https://github.com/limczhh/HyperLyric) — the referenced project HyperGlow
   adapts code from, which this fork inherits.
+- [juren233/HyperLyrics-Enhanced](https://github.com/juren233/HyperLyrics-Enhanced) — Provider Pack
+  format/host boundary, embedded-Central host pattern and cross-source race selection reference and
+  adaptation (GPL-3.0; adapted files retain their original Apache-2.0 notices where applicable).
 - [1812z/HyperIsland](https://github.com/1812z/HyperIsland) — the configuration-preset data model
   (per-section snapshots, local/cloud presets, upload/review flow), the anonymous-hub concept
   referenced by HyperGlow's preset page, and the material edge shader / material-tuning parameter
@@ -317,10 +324,11 @@ before opening a pull request:
 
 - 通过多种来源在 HyperOS 锁屏与 AOD 上显示歌词：
   - **Spicy EX**（国际版，Spotify）。
-  - **Lyricon**（热门国内音乐软件 —— QQ音乐、网易云音乐、酷狗音乐等）。
+  - **Lyricon**（热门国内音乐软件 —— QQ音乐、网易云音乐、酷狗音乐等）：独立 Central 可选；CN+ 已内嵌 Lyricon Central，检测到活跃的独立 Central 时会退让，现有 Lyricon Provider 模块无需另装独立 Central 即可使用。
+  - **官方 Provider Pack**：已签名 ZIP 包（Ed25519 签名 + 逐 DEX SHA-256 清单校验），经 LSPosed `onPackageLoaded` 载入目标音乐软件进程；可在 **设置 → 其他设置 → 官方 Provider 插件** 中安装、启停或删除，并查看/请求缺失的 LSPosed 作用域。Pack 的 Hook 全部由模块宿主代理，目标进程未捕获异常会记入模块日志。官方 Pack 单独分发，不随本仓库/安装包附带；详见 [`docs/PROVIDER_PACKS.md`](docs/PROVIDER_PACKS.md)。
   - **SuperLyric**（通过 Binder 实时推送当前歌词行，支持众多音乐软件）。
   - **LyricInfo**（向受支持应用的媒体会话元数据注入 elrc/lrc 歌词）。
-  - **内置 HMC 在线取词**（HyperMusicCover 的在线歌词链路 —— 网易云、QQ 音乐、酷我、酷狗、LRCLIB、AMLL/TTML Hub 与本地歌词文件；需要通知使用权）。
+  - **内置 HMC 在线取词**（HyperMusicCover 的在线歌词链路 —— 网易云、QQ 音乐、酷我、酷狗、LRCLIB、AMLL/TTML Hub 与本地歌词文件；需要通知使用权）。取词结果持久化到 SQLite 缓存（7 天过期、默认上限 100 条、可调 10–1000 条、按最久未用淘汰）；**设置 → 其他设置 → 在线歌词缓存** 可查看条目、占用与命中次数，支持单条删除、清空全部及选择上限（20/50/100/200/500）。按播放器专属顺序的前两个来源会并行探测，逐字歌词优先于逐行，同为逐字或同为逐行时优先顺序靠前的来源。
 - 支持逐行、逐词、逐音节同步的卡拉OK，含 **BetterLyrics** 逐字动画档（长音节整块亮起并放大、带辉光；未唱字下沉、唱到后上浮）与辅助行的逐字效果。
 - 首选歌词源与自动换源：可指定由哪个源供词；该源播放位置连续 10 秒不动，或与播放器推算位置偏差 ≥5 秒且持续 5 秒时，自动切换到另一个已连接、健康且在播的源并降级原源 60 秒。开发者选项可改为强制只用指定源。
 - 纯音乐识别：纯音乐（含歌词源报告零行的歌曲）在歌词位置显示占位文案，文案可自定义，锁屏与息屏各自独立开关。
@@ -371,8 +379,9 @@ before opening a pull request:
 - [LSPosed](https://github.com/LSPosed/LSPosed)。
 - 至少一个歌词源：
   - 内置 HMC 在线取词（授予 HyperGlow 通知使用权即可，无需额外歌词提供者模块）。
+  - 在 **设置 → 其他设置 → 官方 Provider 插件** 中安装的已签名 Official Provider Pack（官方 Pack 单独分发，见 [`docs/PROVIDER_PACKS.md`](docs/PROVIDER_PACKS.md)）。
   - Spotify + Spicy EX Lite 或 Full（需开启 **将歌词发布到 HyperGlow**）。
-  - 国内音乐软件 + [Lyricon](https://github.com/tomakino/lyricon)（在 SystemUI 作用域启用）。
+  - 国内音乐软件 + Lyricon。独立 [Lyricon](https://github.com/tomakino/lyricon) Central 为可选项：CN+ 已内嵌 Lyricon Central，检测到活跃的独立 Central 时会退让；现有 Lyricon Provider 模块两种方式都能工作。
   - [SuperLyric](https://github.com/HChenX/SuperLyric)（在系统服务中启用）。
   - [LyricInfo](https://github.com/limczhh/LyricInfo)（在音乐软件中启用，并为 HyperGlow 授予通知使用权）。
 
@@ -396,9 +405,10 @@ before opening a pull request:
 
 1. 在 LSPosed 中启用 HyperGlow。
 2. 启用你的歌词源：
-   - **内置 HMC 源**：为 HyperGlow 授予通知使用权，并在 HyperGlow 中把歌词源选为 HMC。
+   - **内置 HMC 源**：为 HyperGlow 授予通知使用权，并在 HyperGlow 中把歌词源选为 HMC。可在 **设置 → 其他设置 → 在线歌词缓存** 管理持久缓存、上限与条目。
+   - **官方 Provider Pack**：打开 **设置 → 其他设置 → 官方 Provider 插件**，安装已签名 ZIP 并启用，按提示确认目标音乐软件的 LSPosed 作用域（启用后重启该音乐软件）。
    - **Spotify**：在 LSPosed 中为 Spotify 启用 Spicy EX，然后在 Spicy EX 中开启 **将歌词发布到 HyperGlow**。
-   - **国内音乐软件**：在 LSPosed 中为 SystemUI 启用 [Lyricon](https://github.com/tomakino/lyricon)。
+   - **国内音乐软件**：在 LSPosed 中为音乐软件启用对应的 Lyricon Provider，独立 [Lyricon](https://github.com/tomakino/lyricon) Central 为可选项 —— CN+ 已内嵌 Central，检测到活跃的独立 Central 时会自动退让。
    - **SuperLyric**：在 LSPosed 中启用 [SuperLyric](https://github.com/HChenX/SuperLyric)。
    - **LyricInfo**：在 LSPosed 中为音乐软件启用 [LyricInfo](https://github.com/limczhh/LyricInfo)，并为 HyperGlow 授予通知使用权。
 3. 将 HyperGlow 的电池使用设置为 **无限制**。
@@ -425,7 +435,7 @@ JAVA_HOME=/path/to/jdk21 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 
 ## 参与贡献
 
-在改动行为之前，请阅读 [`docs/`](docs/) 中的规范 —— `ARCHITECTURE.md` 说明进程边界与信任、`LOCKSCREEN_AOD_BEHAVIOR_SPEC.md` 说明锁屏/AOD 的可见性、生命周期与电源规则、`WORD_EFFECT_PACKS.md` / `WORD_EFFECT_PROGRAM_API.md` 说明效果包、`MOTION_EDITOR.md` 说明编辑器、`SPECTRUM_CONTRACT.md` 说明频谱管线、`STYLE_GUIDE.md` 说明代码约定。它们是约定；与它们相矛盾的代码即使能用也是 bug。
+在改动行为之前，请阅读 [`docs/`](docs/) 中的规范 —— `ARCHITECTURE.md` 说明进程边界与信任、`LOCKSCREEN_AOD_BEHAVIOR_SPEC.md` 说明锁屏/AOD 的可见性、生命周期与电源规则、`PROVIDER_PACKS.md` 说明已签名 Provider Pack 与目标进程加载、`WORD_EFFECT_PACKS.md` / `WORD_EFFECT_PROGRAM_API.md` 说明效果包、`MOTION_EDITOR.md` 说明编辑器、`SPECTRUM_CONTRACT.md` 说明频谱管线、`STYLE_GUIDE.md` 说明代码约定。它们是约定；与它们相矛盾的代码即使能用也是 bug。
 
 本仓库由私有工作仓库生成，提交 Pull Request 前有几件事值得了解：
 
@@ -439,6 +449,7 @@ JAVA_HOME=/path/to/jdk21 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 - [amarinne/hyperglow](https://github.com/amarinne/hyperglow) —— 本 CN+ 重打包版所基于的上游项目。
 - [zyl6932/HyperMusicCover](https://github.com/zyl6932/HyperMusicCover) —— 移植到 HMC 包中的锁屏岛运行时、多行歌词栈、在线取词/歌词解析链路及相关锁屏增强（AGPL-3.0，见 [NOTICE](NOTICE)）。
 - [limczhh/HyperLyric](https://github.com/limczhh/HyperLyric) —— HyperGlow 改编借鉴其代码的参考项目，本 fork 沿用了该代码。
+- [juren233/HyperLyrics-Enhanced](https://github.com/juren233/HyperLyrics-Enhanced) —— Provider Pack 格式/宿主边界、内嵌 Central 宿主模式与跨来源竞争选择的参考与改编（GPL-3.0；改编文件在适用处保留原 Apache-2.0 声明）。
 - [1812z/HyperIsland](https://github.com/1812z/HyperIsland) —— HyperGlow 的配置预设页参考了其配置预设数据模型（分节快照、本地/云端预设、上传/审核流程）与匿名 Hub 思路；锁屏卡片的材质边缘 shader 与材质调节参数集改编自其实现（MIT）。参见 [NOTICE](NOTICE)。
 - [Andrea-lyz/ColorOS-Live-Lyrics-Bridge](https://github.com/Andrea-lyz/ColorOS-Live-Lyrics-Bridge) —— 歌词摄取路径的多项加固（翻译 lane 对齐、词级时间轴修复、文本清洗、开头元数据清理）改编自其实现。
 - [amll-dev/applemusic-like-lyrics](https://github.com/amll-dev/applemusic-like-lyrics) —— 歌词时间轴规整（词级对齐、重叠仲裁）借鉴了 AMLL 公开的思路与阈值；仅借鉴思路与阈值，未使用其（AGPL）代码。
