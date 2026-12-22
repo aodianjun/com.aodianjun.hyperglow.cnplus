@@ -436,57 +436,64 @@ class LyricInfoLyricProducer(
      */
     private fun emit() {
         val c = controller ?: run { mutableState.value = null; return }
-        if (timedLines.isEmpty()) {
+        // timedLines/translationLines/romaLines 是 @Volatile 多线程写入的不可变列表引用。
+        // 一次 emit 必须固定在同一个快照上：中途 metadata 更新换掉行表会让 windows 与
+        // eligible(index) 的 timedLines[index] 指向不同长度（IndexOutOfBoundsException），
+        // 也可能让 active 脱离当前行表。
+        val lines = timedLines
+        if (lines.isEmpty()) {
             // Connected session but no parseable lyrics yet: emit track-level state,
             // falling back to standard MediaSession lyrics (UNSYNCED) when present.
             emitTrack(null, unsyncedLyrics)
             return
         }
+        val translations = translationLines
+        val romas = romaLines
         // 最后一句歌词唱完后（position 越过其 end，歌曲进入尾奏/纯器乐段落），清空活动行
         // 让投影显示 🎶 占位。activeLineAt 返回「最后一条 start <= pos」的行，不检查 end，
         // 这里显式兜住结尾，避免最后一句在尾奏期间长期滞留。
         // 「歌词时间偏移」:选行与发射坐标走显示时间轴(播放位置 − 偏移);外推/seek 判定
         // 等机制层保持原始坐标(currentPositionMs),跨源 seek 转发的仍是原始位置。
         val displayPos = LyricTimeOffset.displayPositionMs(currentPositionMs, lyricTimeOffsetMs)
-        val active = activeLinePastEndOrNull(timedLines, displayPos)
+        val active = activeLinePastEndOrNull(lines, displayPos)
         val translationText = active
-            ?.let { matchSupplementalLine(it, timedLines, translationLines)?.text }
+            ?.let { matchSupplementalLine(it, lines, translations)?.text }
             .orEmpty()
         val romanizedText = active
-            ?.let { matchSupplementalLine(it, timedLines, romaLines)?.text }
+            ?.let { matchSupplementalLine(it, lines, romas)?.text }
             .orEmpty()
         val words = active?.words?.takeIf { it.isNotEmpty() }?.shiftedByOffset(lyricTimeOffsetMs)
         // 有 timedLines 就说明整首是行级/词级歌词;尾奏清行(active==null)只是此刻无活动行,
         // 不能报 NONE(投影层会把 NONE 当「真无歌词/纯音乐」,在尾奏里闪纯音乐占位)。
         val lyricKind = when {
             words != null -> LyricKind.SYLLABLE
-            timedLines.isNotEmpty() -> LyricKind.LINE
+            lines.isNotEmpty() -> LyricKind.LINE
             else -> LyricKind.NONE
         }
-        val nextTimedLine = timedLines
+        val nextTimedLine = lines
             .firstOrNull { it.startMs > currentPositionMs }
         val nextLine = nextTimedLine?.text.orEmpty()
         // 下一行的辅助文字 lane(与主行同一 ±120ms 最近行匹配,见 matchSupplementalLine)。
         val nextLineRomanized = nextTimedLine
-            ?.let { matchSupplementalLine(it, timedLines, romaLines)?.text }
+            ?.let { matchSupplementalLine(it, lines, romas)?.text }
             .orEmpty()
         val nextLineTranslated = nextTimedLine
-            ?.let { matchSupplementalLine(it, timedLines, translationLines)?.text }
+            ?.let { matchSupplementalLine(it, lines, translations)?.text }
             .orEmpty()
         // 多行栈「未唱几行」:从下一行起连续取非空行(上限与 wire 一致)。
         val upcomingLines = run {
-            val start = timedLines.indexOf(nextTimedLine)
+            val start = lines.indexOf(nextTimedLine)
             if (start < 0) emptyList() else buildList {
                 var index = start
-                while (index < timedLines.size && size < com.eza.hyperglow.customization.MULTI_LINE_NEXT_LINES_MAX) {
-                    val text = timedLines[index].text
+                while (index < lines.size && size < com.eza.hyperglow.customization.MULTI_LINE_NEXT_LINES_MAX) {
+                    val text = lines[index].text
                     if (text.isNotBlank()) add(text)
                     index++
                 }
             }
         }
         // nextLine 的选取比较保持原始坐标(与 Lyricon 路径同语义);仅发射值换算到显示时间轴。
-        val nextLineStartMs = timedLines
+        val nextLineStartMs = lines
             .asSequence()
             .map { it.startMs }
             .filter { it > currentPositionMs }
@@ -495,23 +502,23 @@ class LyricInfoLyricProducer(
         // 对唱并发行候选(见 [selectDuetLineIndex]):timedLines 全部行参与时间窗重叠判定;
         // 翻译/roma lane 与活动行同一匹配规则(±120ms 最近行,见 matchSupplementalLine)。
         val duetLine = run {
-            val primaryIndex = active?.let { a -> timedLines.indexOf(a) } ?: -1
+            val primaryIndex = active?.let { a -> lines.indexOf(a) } ?: -1
             val companionIndex = if (primaryIndex < 0) {
                 -1
             } else {
                 selectDuetLineIndex(
-                    timedLines.map { DuetLineWindow(it.startMs, it.endMs, false) },
+                    lines.map { DuetLineWindow(it.startMs, it.endMs, false) },
                     primaryIndex,
                     displayPos
                 ) { index ->
-                    !sameDuetLyricText(timedLines[index].text, active?.text.orEmpty())
+                    !sameDuetLyricText(lines[index].text, active?.text.orEmpty())
                 }
             }
-            timedLines.getOrNull(companionIndex)?.let { second ->
+            lines.getOrNull(companionIndex)?.let { second ->
                 LyricDuetLine(
                     text = second.text,
-                    romanized = matchSupplementalLine(second, timedLines, romaLines)?.text.orEmpty(),
-                    translated = matchSupplementalLine(second, timedLines, translationLines)?.text.orEmpty(),
+                    romanized = matchSupplementalLine(second, lines, romas)?.text.orEmpty(),
+                    translated = matchSupplementalLine(second, lines, translations)?.text.orEmpty(),
                     alignedRight = false,
                     lineStartMs = LyricTimeOffset.displayMs(second.startMs, lyricTimeOffsetMs),
                     lineEndMs = LyricTimeOffset.displayMs(second.endMs, lyricTimeOffsetMs),
@@ -534,7 +541,7 @@ class LyricInfoLyricProducer(
             line = active?.text.orEmpty(),
             romanizedLine = romanizedText,
             translatedLine = translationText,
-            lineIndex = active?.let { a -> timedLines.indexOf(a) } ?: -1,
+            lineIndex = active?.let { a -> lines.indexOf(a) } ?: -1,
             positionMs = displayPos,
             durationMs = durationMs,
             sampledAtElapsedMs = now,
@@ -549,7 +556,7 @@ class LyricInfoLyricProducer(
             lineEndMs = active?.endMs?.let { LyricTimeOffset.displayMs(it, lyricTimeOffsetMs) } ?: 0L,
             ruby = emptyList(),
             layoutGroups = emptyList(),
-            hasTimedLyrics = timedLines.any { it.endMs > it.startMs },
+            hasTimedLyrics = lines.any { it.endMs > it.startMs },
             nextLineStartMs = nextLineStartMs,
             nextLine = nextLine,
             nextLineRomanized = nextLineRomanized,

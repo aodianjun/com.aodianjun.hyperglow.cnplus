@@ -17,11 +17,13 @@ import java.util.concurrent.TimeUnit;
  * Enhanced stops there. This goes on to Kuwo, KuGou and LrcLib, one after another, for a song
  * neither of the two had - with KuGou and Kuwo moved to the front for their own players.
  *
- * The first two are asked together and the earlier one in the order is preferred - an answer
- * from the second waits for the first to finish, so the choice is the order's and not the
- * network's - which costs one catalogue's latency rather than two. The rest are asked one at a
- * time: this is the path for a song the first two could not place, and it should not spend
- * five requests on every one that could.
+ * The first two are asked together. Both completions feed [LyricSourceRace]: a word-timed answer
+ * beats a line-timed one, and within the same kind the earlier catalogue in the order wins -
+ * its rank is the score. The earlier catalogue returning word-timed settles immediately; every
+ * other case waits for the second catalogue up to the budget, so "逐字优先" does not turn the
+ * pick into whichever server answered first. The rest are asked one at a time: this is the path
+ * for a song the first two could not place, and it should not spend five requests on every one
+ * that could.
  */
 public final class OnlineLyrics {
 
@@ -117,7 +119,12 @@ public final class OnlineLyrics {
         }
         long deadline = android.os.SystemClock.uptimeMillis() + BUDGET_MS;
         boolean[] finished = new boolean[2];
-        for (int n = 0; n < 2; n++) {
+        int finishedCount = 0;
+        // 来源顺序即同型分数的排名:靠前 2 分、靠后 1 分。
+        final LyricSourceRace<RankedFound> race = new LyricSourceRace<>(
+                candidate -> candidate.found.words,
+                candidate -> candidate.rank);
+        while (finishedCount < 2) {
             long left = deadline - android.os.SystemClock.uptimeMillis();
             if (left <= 0) break;
             Integer slot;
@@ -128,14 +135,30 @@ public final class OnlineLyrics {
                 break;
             }
             if (slot == null) break;
+            if (finished[slot]) continue;
             finished[slot] = true;
-            // The first in the order decides as soon as it has answered; the second only once
-            // the first has answered with nothing.
-            if (finished[0] && got[0] != null) return got[0];
-            if (finished[0] && finished[1]) break;
+            finishedCount++;
+            if (got[slot] != null) {
+                race.offer(new RankedFound(got[slot], 2 - slot));
+                RankedFound chosen = race.selected();
+                // 最高顺位的逐字结果不会被任何后继替换:提前结束等待。
+                if (chosen != null && chosen.found.words && chosen.rank == 2) break;
+            }
         }
-        // Out of time for the first, or both done: whichever has something.
+        RankedFound chosen = race.selected();
+        if (chosen != null) return chosen.found;
+        // 超时且没有任何答案(两个都失败/尚未返回):沿用旧兜底。
         return got[0] != null ? got[0] : got[1];
+    }
+
+    private static final class RankedFound {
+        final Found found;
+        final int rank;
+
+        RankedFound(Found found, int rank) {
+            this.found = found;
+            this.rank = rank;
+        }
     }
 
     /** The rest of the order, one at a time. Null when none of them had it. */

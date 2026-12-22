@@ -70,6 +70,14 @@ internal sealed interface AppRoute : NavKey {
     /** 歌词计算缓存(插件链结果)管理页。 */
     @Serializable
     data object PluginChainCache : AppRoute
+
+    /** 内置 HMC 在线取词的持久缓存管理页。 */
+    @Serializable
+    data object HmcLyricsCache : AppRoute
+
+    /** 官方 Provider Pack（音乐 App 进程内歌词接入包）管理页。 */
+    @Serializable
+    data object ProviderPacks : AppRoute
 }
 
 /**

@@ -122,6 +122,8 @@ internal fun HomeScreen(
     onOpenContributors: () -> Unit,
     onOpenLicenses: () -> Unit,
     onOpenLyricEnhancement: () -> Unit,
+    onOpenHmcLyricsCache: () -> Unit,
+    onOpenProviderPacks: () -> Unit,
     floatingNavBar: Boolean,
     predictiveBackEnabled: Boolean,
     onPredictiveBackChanged: (Boolean) -> Unit,
@@ -1147,6 +1149,16 @@ internal fun HomeScreen(
                                     title = stringResource(R.string.title_lyric_enhancement),
                                     summary = stringResource(R.string.summary_lyric_enhancement),
                                     onClick = onOpenLyricEnhancement
+                                )
+                                ArrowPreference(
+                                    title = stringResource(R.string.hmc_cache_title),
+                                    summary = stringResource(R.string.hmc_cache_entry_summary),
+                                    onClick = onOpenHmcLyricsCache
+                                )
+                                ArrowPreference(
+                                    title = stringResource(R.string.provider_pack_title),
+                                    summary = stringResource(R.string.provider_pack_entry_summary),
+                                    onClick = onOpenProviderPacks
                                 )
                             }
                         }

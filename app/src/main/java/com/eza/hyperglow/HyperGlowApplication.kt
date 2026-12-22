@@ -8,6 +8,7 @@ import com.eza.hyperglow.bridge.SpotifyBridgeAccess
 import com.eza.hyperglow.diagnostics.DiagnosticCaptureManager
 import com.eza.hyperglow.diagnostics.DiagnosticDraftStore
 import com.eza.hyperglow.producer.LyricProducers
+import com.eza.hyperglow.provider.ProviderServiceBridge
 
 class HyperGlowApplication : Application() {
     override fun onCreate() {
@@ -26,6 +27,9 @@ class HyperGlowApplication : Application() {
             "trace ready versionCode=${BuildConfig.VERSION_CODE} pid=${android.os.Process.myPid()}"
         )
         LyricProducers.start(this)
+        // Provider Pack：连接 LSPosed 服务，绑定后把已安装包同步到 Remote Preferences/Files，
+        // 并按需请求目标音乐 App 的模块作用域。
+        ProviderServiceBridge.init(this)
         AodProjectionEngine.start(this)
         // Spotify 的包可见性授权会随它自身更新失效(forceQueryable 只对系统应用生效),
         // 进程启动时补一次,并挂包变更监听在 Spotify 更新后自动重授。
