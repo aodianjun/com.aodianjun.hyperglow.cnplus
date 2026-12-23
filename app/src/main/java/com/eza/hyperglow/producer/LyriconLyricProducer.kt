@@ -2,6 +2,7 @@ package com.eza.hyperglow.producer
 
 import android.content.ComponentName
 import android.content.Context
+import android.media.AudioManager
 import android.media.session.MediaSessionManager
 import android.os.Build
 import android.os.SystemClock
@@ -212,6 +213,8 @@ class LyriconLyricProducer(
     private var lastWatchdogHeartbeatAtMs = 0L
     /** 冻结快拍推进日志节流：快拍 1s,日志维持 5s 一条。 */
     private var lastStalledAdvanceLogMs = 0L
+    /** 音频流活跃反证日志节流（不改变暂停判定，只留现场）。 */
+    @Volatile private var lastAudioActiveVetoLogMs = 0L
 
     // --- Song-feed watchdog (issue #64) ---
     // 位置通道活跃(回调持续、值在推进)但歌曲通道已丢(onSongChanged 不再到达,
@@ -248,7 +251,19 @@ class LyriconLyricProducer(
     @Volatile private var stopConverged = false
     @Volatile private var stoppedStreak = 0
     private var mediaSessionManager: MediaSessionManager? = null
+    private var audioManager: AudioManager? = null
     private var notificationListenerComponent: ComponentName? = null
+
+    /**
+     * 系统音乐流是否活跃（[AudioManager.isMusicActive]）。null = 不可读（单测/异常）。
+     *
+     * AOD/Doze 下 MediaSession 播放态本身可能停更并报「未播放」（实测网易云仍在播时
+     * `sessionPlayingObserved=false`），只看 MediaSession 会把正在播的歌词误标暂停；
+     * 这里作为独立反证：音频流仍活跃就不判暂停。单测可替换本缝直接验证两条分支。
+     */
+    internal var musicActiveReader: () -> Boolean? = {
+        runCatching { audioManager?.isMusicActive }.getOrNull()
+    }
 
     /**
      * MediaSession 播放态读取缝(2.11 单测):默认实现即 [readActivePlayerPlaybackState];
@@ -515,6 +530,7 @@ class LyriconLyricProducer(
         // Issue #27: cross-app MediaSession query needs notification access (granted → the
         // LyricInfoNotificationListener is bound). Best-effort: without it detection is skipped.
         mediaSessionManager = contextRef?.getSystemService(MediaSessionManager::class.java)
+        audioManager = contextRef?.getSystemService(AudioManager::class.java)
         notificationListenerComponent = contextRef?.let { ComponentName(it, LyricInfoNotificationListener::class.java) }
 
         AppLog.i("LyriconLyricProducer", "start: creating subscriber")
@@ -980,16 +996,22 @@ class LyriconLyricProducer(
      * AOD 常亮、位置钉死造成「卡在一个字内反复」。写入端死透（外推/歌尾保持中）且
      * MediaSession 明确报告未播放时，把生产者标记为暂停，交给既有暂停驻留/停止检测链路。
      */
-    private fun maybeMarkPausedWhenStaleExtrapolating() {
-        if (!isPlayingState) return
-        if (!extrapolating && !heldAtSongEndStale) return
-        if (sessionPlayingObserved != false) return
-        // 注意判据用「最后真实位置时刻」而不是「最后回调时刻」：写端停更后 SDK 仍以
-        // 60Hz 重发同一停更值，回调一直是新鲜的，只有真实位置时钟暴露停更。
+    internal fun maybeMarkPausedWhenStaleExtrapolating() {
         val now = clock()
-        if (lastRealPositionClockMs < 0L ||
-            now - lastRealPositionClockMs < STALE_POSITION_THRESHOLD_MS
-        ) return
+        val audioActive = musicActiveReader()
+        if (!shouldMarkPausedWhenStale(
+                playing = isPlayingState,
+                extrapolating = extrapolating,
+                heldAtSongEndStale = heldAtSongEndStale,
+                sessionPlaying = sessionPlayingObserved,
+                audioActive = audioActive,
+                lastRealClockMs = lastRealPositionClockMs,
+                now = now
+            )
+        ) {
+            maybeLogAudioActiveVeto(now, audioActive)
+            return
+        }
         isPlayingState = false
         AppLog.w(
             "LyriconLyricProducer",
@@ -997,6 +1019,28 @@ class LyriconLyricProducer(
                 "(pos=${currentPositionMs}ms staleForMs=${now - lastRealPositionClockMs})"
         )
         recomputeAndEmit(force = true)
+    }
+
+    /**
+     * 只留诊断：MediaSession 报未播放且位置陈旧，但音频流仍活跃，所以本轮不判暂停。
+     * 5s 限频，现场可直接区分「真暂停」与「AOD 下 MediaSession 陈旧」。
+     */
+    private fun maybeLogAudioActiveVeto(now: Long, audioActive: Boolean?) {
+        if (audioActive != true) return
+        if (!isPlayingState) return
+        if (!extrapolating && !heldAtSongEndStale) return
+        if (sessionPlayingObserved != false) return
+        if (lastRealPositionClockMs < 0L ||
+            now - lastRealPositionClockMs < STALE_POSITION_THRESHOLD_MS
+        ) return
+        if (now - lastAudioActiveVetoLogMs < POSITION_HEALTH_LOG_MS) return
+        lastAudioActiveVetoLogMs = now
+        AppLog.i(
+            "LyriconLyricProducer",
+            "stale MediaSession not-playing ignored: music stream still active " +
+                "(pos=${currentPositionMs}ms staleForMs=${now - lastRealPositionClockMs}); " +
+                "keeping extrapolation"
+        )
     }
 
     /**
@@ -1568,4 +1612,31 @@ internal fun shouldFastPollWatchdog(
     val callbackSilent = lastCallbackMs >= 0L && now - lastCallbackMs >= staleMs
     val realStale = lastRealClockMs >= 0L && now - lastRealClockMs >= staleMs
     return callbackSilent || realStale
+}
+
+/**
+ * 陈旧外推期是否应把生产者标成暂停（纯函数，单测钉住）。
+ *
+ * 只有「MediaSession 明确未播放 + 系统音频流不活跃 + 最后真实位置陈旧超过阈值 +
+ * 正在外推/歌尾保持」才判暂停。AOD/Doze 下 MediaSession 播放态会停更甚至误报未播放
+ * （实测网易云音频仍在播、外推 22.56s 后真实恢复位置 93071ms 仅差约 6ms），音频活跃
+ * 作为独立反证阻止误判，避免 frozen-paused → snapshot not-renderable → AOD 隐藏歌词。
+ */
+internal fun shouldMarkPausedWhenStale(
+    playing: Boolean,
+    extrapolating: Boolean,
+    heldAtSongEndStale: Boolean,
+    sessionPlaying: Boolean?,
+    audioActive: Boolean?,
+    lastRealClockMs: Long,
+    now: Long,
+    staleThresholdMs: Long = LyriconLyricProducer.STALE_POSITION_THRESHOLD_MS
+): Boolean {
+    if (!playing) return false
+    if (!extrapolating && !heldAtSongEndStale) return false
+    if (sessionPlaying != false) return false
+    if (audioActive == true) return false
+    // 注意判据用「最后真实位置时刻」而不是「最后回调时刻」：写端停更后 SDK 仍以
+    // 60Hz 重发同一停更值，回调一直是新鲜的，只有真实位置时钟暴露停更。
+    return lastRealClockMs >= 0L && now - lastRealClockMs >= staleThresholdMs
 }
