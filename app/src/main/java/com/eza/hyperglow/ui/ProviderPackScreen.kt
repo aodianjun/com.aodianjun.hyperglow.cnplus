@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.sp
 import com.eza.hyperglow.R
 import com.eza.hyperglow.provider.InstalledProviderPack
 import com.eza.hyperglow.provider.OfficialProviderCatalog
+import com.eza.hyperglow.provider.OfficialProviderDownloadItem
+import com.eza.hyperglow.provider.OfficialProviderDownloader
 import com.eza.hyperglow.provider.ProviderPackScopeManager
 import com.eza.hyperglow.provider.ProviderPackStore
 import com.eza.hyperglow.provider.ProviderScopeSnapshot
@@ -64,6 +66,24 @@ internal fun ProviderPackScreen(
     var serviceBound by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<InstalledProviderPack?>(null) }
+    var officialItems by remember { mutableStateOf<List<OfficialProviderDownloadItem>?>(null) }
+    var officialError by remember { mutableStateOf<String?>(null) }
+    var officialRevision by remember { mutableStateOf(0) }
+    var downloadingId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(officialRevision) {
+        officialError = null
+        val result = withContext(Dispatchers.IO) {
+            runCatching { OfficialProviderDownloader.load(context) }
+        }
+        result.onSuccess {
+            officialItems = it
+            officialError = null
+        }.onFailure {
+            officialItems = emptyList()
+            officialError = it.message ?: it.javaClass.simpleName
+        }
+    }
 
     LaunchedEffect(revision) {
         val snapshot = withContext(Dispatchers.IO) {
@@ -228,7 +248,7 @@ internal fun ProviderPackScreen(
                     }
                 }
                 else -> {
-                    items(current, key = { it.manifest.pluginId }) { pack ->
+                    items(current, key = { "installed:${it.manifest.pluginId}" }) { pack ->
                         SettingsCard {
                             val targets = pack.manifest.targetPackages.joinToString(", ") { pkg ->
                                 OfficialProviderCatalog.definitionForPackage(pkg)
@@ -268,6 +288,111 @@ internal fun ProviderPackScreen(
                                     pack.manifest.pluginId
                                 ),
                                 onClick = { pendingDelete = pack }
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                SmallTitle(text = stringResource(R.string.provider_pack_official_title))
+            }
+            val catalog = officialItems
+            when {
+                catalog == null -> {
+                    item {
+                        SettingsCard {
+                            BasicComponent(
+                                title = stringResource(R.string.provider_pack_official_loading),
+                                summary = stringResource(R.string.provider_pack_official_failed, officialError.orEmpty())
+                                    .takeIf { officialError != null }
+                            )
+                        }
+                    }
+                }
+                officialError != null -> {
+                    item {
+                        SettingsCard {
+                            BasicComponent(
+                                title = stringResource(R.string.provider_pack_official_failed, officialError.orEmpty()),
+                                summary = stringResource(R.string.provider_pack_official_failed_hint)
+                            )
+                            ArrowPreference(
+                                title = stringResource(R.string.action_retry),
+                                onClick = { officialRevision++ }
+                            )
+                        }
+                    }
+                }
+                catalog.isEmpty() -> {
+                    item {
+                        SettingsCard {
+                            BasicComponent(
+                                title = stringResource(R.string.provider_pack_official_empty),
+                                summary = stringResource(R.string.provider_pack_official_empty_summary)
+                            )
+                        }
+                    }
+                }
+                else -> {
+                    items(catalog, key = { "official:${it.pluginId}" }) { item ->
+                        SettingsCard {
+                            val installing = downloadingId == item.pluginId
+                            val summary = when {
+                                installing -> stringResource(R.string.provider_pack_downloading)
+                                item.updateAvailable -> stringResource(
+                                    R.string.provider_pack_download_update_summary,
+                                    item.installedVersionName ?: item.installedVersionCode.toString(),
+                                    "${item.versionName} (${item.versionCode})"
+                                )
+                                item.installed -> stringResource(
+                                    R.string.provider_pack_download_installed_summary,
+                                    item.installedVersionName ?: "${item.versionCode}"
+                                )
+                                else -> stringResource(
+                                    R.string.provider_pack_download_summary,
+                                    item.versionName,
+                                    item.versionCode
+                                )
+                            }
+                            ArrowPreference(
+                                title = item.displayName,
+                                summary = summary,
+                                onClick = {
+                                    if (downloadingId == null) {
+                                        scope.launch {
+                                            downloadingId = item.pluginId
+                                            val result = withContext(Dispatchers.IO) {
+                                                runCatching {
+                                                    OfficialProviderDownloader.downloadAndInstall(context, item)
+                                                }
+                                            }
+                                            downloadingId = null
+                                            result.onSuccess { manifest ->
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(
+                                                        R.string.provider_pack_download_success,
+                                                        manifest.displayName,
+                                                        manifest.versionName
+                                                    ),
+                                                    Toast.LENGTH_LONG
+                                                ).show()
+                                                officialRevision++
+                                                revision++
+                                            }.onFailure { error ->
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(
+                                                        R.string.provider_pack_download_failed,
+                                                        error.message ?: error.javaClass.simpleName
+                                                    ),
+                                                    Toast.LENGTH_LONG
+                                                ).show()
+                                            }
+                                        }
+                                    }
+                                }
                             )
                         }
                     }

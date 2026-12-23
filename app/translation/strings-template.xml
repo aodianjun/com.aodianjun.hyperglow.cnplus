@@ -1200,4 +1200,16 @@
     <string name="provider_pack_catalog_title">Supported players</string>
     <string name="provider_pack_catalog_item">Built-in allowlist</string>
     <string name="provider_pack_catalog_summary">Pack target packages must belong to: %1$s</string>
+    <string name="provider_pack_official_title">Official Provider Packs (HLE)</string>
+    <string name="provider_pack_official_loading">Loading official provider catalog…</string>
+    <string name="provider_pack_official_failed">Failed to load official catalog: %1$s</string>
+    <string name="provider_pack_official_failed_hint">Check network access and retry; already installed packs keep working offline.</string>
+    <string name="provider_pack_official_empty">No downloadable provider packs</string>
+    <string name="provider_pack_official_empty_summary">The catalog currently lists no compatible pack for this version.</string>
+    <string name="provider_pack_download_summary">v%1$s (%2$d) · tap to download and install</string>
+    <string name="provider_pack_download_update_summary">Installed v%1$s · update to v%2$s</string>
+    <string name="provider_pack_download_installed_summary">Installed v%1$s · tap to reinstall</string>
+    <string name="provider_pack_downloading">Downloading and installing…</string>
+    <string name="provider_pack_download_success">Installed %1$s v%2$s. Grant the LSPosed scope for the target music app.</string>
+    <string name="provider_pack_download_failed">Download/install failed: %1$s</string>
 </resources>

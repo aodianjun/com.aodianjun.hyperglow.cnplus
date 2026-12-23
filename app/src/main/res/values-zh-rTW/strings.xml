@@ -1178,4 +1178,16 @@
     <string name="provider_pack_catalog_title">支援的播放器</string>
     <string name="provider_pack_catalog_item">內建允許清單</string>
     <string name="provider_pack_catalog_summary">Provider Pack 的目標包名需屬於：%1$s</string>
+    <string name="provider_pack_official_title">官方 Provider Pack（HLE 相容）</string>
+    <string name="provider_pack_official_loading">正在取得官方 Provider 目錄…</string>
+    <string name="provider_pack_official_failed">取得官方 Provider 目錄失敗：%1$s</string>
+    <string name="provider_pack_official_failed_hint">請檢查網路後重試；已安裝的 Pack 離線仍可運作。</string>
+    <string name="provider_pack_official_empty">暫無可用官方 Provider Pack</string>
+    <string name="provider_pack_official_empty_summary">目前目錄沒有適配此版本的 Pack。</string>
+    <string name="provider_pack_download_summary">v%1$s (%2$d) · 點按下載並安裝</string>
+    <string name="provider_pack_download_update_summary">已安裝 v%1$s · 可更新到 v%2$s</string>
+    <string name="provider_pack_download_installed_summary">已安裝 v%1$s · 點按重新安裝</string>
+    <string name="provider_pack_downloading">正在下載並安裝…</string>
+    <string name="provider_pack_download_success">已安裝 %1$s v%2$s，請為目標音樂軟體勾選 LSPosed 作用域。</string>
+    <string name="provider_pack_download_failed">下載安裝失敗：%1$s</string>
 </resources>

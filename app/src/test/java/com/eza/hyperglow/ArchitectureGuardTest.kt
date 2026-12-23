@@ -20,7 +20,14 @@ class ArchitectureGuardTest {
         // 其余代码经 AppLog/HookLogger 输出(否则诊断开关/镜像/脱敏全部旁路)。
         assertOnlyInFiles(
             marker = Regex("""(^|[^.\w])Log\.[iedvw]\(|import android\.util\.Log"""),
-            allowedRelativePaths = setOf("Log.kt", "root/HookLogger.kt"),
+            allowedRelativePaths = setOf(
+                "Log.kt",
+                "root/HookLogger.kt",
+                // Ported HLE Provider API v3 host compatibility sources (Apache-2.0).
+                "com/juren233/hyperlyricsenhanced/provider/OfficialProviderDexResolution.kt",
+                "com/juren233/hyperlyricsenhanced/provider/OfficialProviderHookHost.kt",
+                "com/juren233/hyperlyricsenhanced/provider/OfficialProviderHookSupport.kt"
+            ),
             failureHint = "direct android.util.Log usage outside the logging facades"
         )
     }
@@ -35,7 +42,8 @@ class ArchitectureGuardTest {
                 "diagnostics/DiagnosticUploader.kt",
                 "ui/PresetHubClient.kt",
                 "ui/SettingsSupport.kt",
-                "ui/VersionCheck.kt"
+                "ui/VersionCheck.kt",
+                "provider/OfficialProviderDownloader.kt"
             ),
             failureHint = "network client outside the allowlisted files"
         )

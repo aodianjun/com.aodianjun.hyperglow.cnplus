@@ -1092,6 +1092,93 @@ class LyriconLyricProducerTest {
         assertEquals(3_050L, producer.state.value!!.positionMs)
     }
 
+    // --- AOD stale-pause guard: MediaSession not-playing alone is not enough ---
+
+    @Test
+    fun stalePauseDecision_requiresMediaSessionIdleAudioInactiveAndStaleExtrapolation() {
+        val lastReal = 10_000L
+        val now = 30_000L
+        // 真暂停：MediaSession 未播放 + 音频流不活跃 + 真实位置已陈旧 20s → 可以判暂停。
+        assertTrue(
+            shouldMarkPausedWhenStale(
+                playing = true,
+                extrapolating = true,
+                heldAtSongEndStale = false,
+                sessionPlaying = false,
+                audioActive = false,
+                lastRealClockMs = lastReal,
+                now = now
+            )
+        )
+        // AOD/Doze 实测：MediaSession 报未播放但系统音乐流仍活跃 → 不得判暂停，外推继续。
+        assertFalse(
+            shouldMarkPausedWhenStale(
+                playing = true,
+                extrapolating = true,
+                heldAtSongEndStale = false,
+                sessionPlaying = false,
+                audioActive = true,
+                lastRealClockMs = lastReal,
+                now = now
+            )
+        )
+        // 任一其它条件不满足也不得判暂停。
+        assertFalse(
+            shouldMarkPausedWhenStale(true, true, false, null, false, lastReal, now)
+        )
+        assertFalse(
+            shouldMarkPausedWhenStale(true, true, false, true, false, lastReal, now)
+        )
+        assertFalse(
+            shouldMarkPausedWhenStale(false, true, false, false, false, lastReal, now)
+        )
+        assertFalse(
+            shouldMarkPausedWhenStale(true, false, false, false, false, lastReal, now)
+        )
+        assertFalse(
+            shouldMarkPausedWhenStale(true, true, false, false, false, lastReal, 24_999L)
+        )
+        // 歌尾保持态同样受阈值与音频反证约束。
+        assertTrue(
+            shouldMarkPausedWhenStale(true, false, true, false, false, lastReal, now)
+        )
+        assertFalse(
+            shouldMarkPausedWhenStale(true, false, true, false, true, lastReal, now)
+        )
+    }
+
+    @Test
+    fun staleExtrapolation_keepsPlayingWhileAudioStreamStillActive() {
+        // 对应日志 17:19:33 起：息屏进入 AOD → 位置回调停止 → 外推；15.5s 后
+        // MediaSession 报未播放但音频实际仍在播（恢复位置 93071ms 与真实进度一致）。
+        // 音频流活跃时不得把 isPlayingState 置 false，否则仲裁进 frozen-paused、
+        // AOD 快照不可渲染并隐藏歌词。
+        var clockValue = 10_000L
+        val producer = LyriconLyricProducer { clockValue }
+        producer.playerListener.onSongChanged(threeLineSong().copy(duration = 180_000L))
+        producer.playerListener.onPlaybackStateChanged(true)
+        producer.playerListener.onPositionChanged(2_000L)
+
+        clockValue = 11_500L
+        producer.playerListener.onPositionChanged(2_000L) // stall → extrapolating
+        assertTrue(producer.extrapolating)
+
+        clockValue = 30_000L
+        producer.sessionPlayingObserved = false
+        producer.musicActiveReader = { true }
+        producer.maybeMarkPausedWhenStaleExtrapolating()
+
+        assertTrue(producer.isPlayingState)
+        assertTrue(producer.state.value!!.playing)
+        assertTrue(producer.extrapolating)
+
+        // 音频流恢复非活跃（真暂停）后同一判定才接管。
+        producer.musicActiveReader = { false }
+        producer.maybeMarkPausedWhenStaleExtrapolating()
+        assertFalse(producer.isPlayingState)
+        assertFalse(producer.state.value!!.playing)
+    }
+
     @Test
     fun stalledPositionWatchdog_onlyFiresWhilePlayingAndAnchored() {        // 在播 + 已锚定 + 超过 2s 没有真实位置 → 看门狗兜底推进（防「播放一半卡住」）。
         assertTrue(

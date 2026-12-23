@@ -130,6 +130,12 @@ object DexKitRuntime {
         return element.javaClass.simpleName
     }
 
+    /** Lets the ported HLE provider host reuse CN+'s APK-extraction native loader. */
+    internal fun ensureNativeLoaded(
+        module: XposedInterface,
+        hostContext: android.content.Context?
+    ): Boolean = loadNative(module, hostContext)
+
     private fun loadNative(
         module: XposedInterface,
         hostContext: android.content.Context?
