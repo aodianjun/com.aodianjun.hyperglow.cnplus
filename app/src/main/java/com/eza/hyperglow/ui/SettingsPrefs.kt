@@ -190,6 +190,21 @@ internal fun updateLockscreenFeature(
     return true
 }
 
+/** 更新锁屏 profile 任意字段(供边缘光效进度条等多字段设置使用)。 */
+internal fun updateLockscreenProfile(
+    context: android.content.Context,
+    transform: (com.eza.hyperglow.customization.SurfaceProfile) -> com.eza.hyperglow.customization.SurfaceProfile
+): Boolean {
+    val document = CustomizationRepository.loadDocument(context)
+    val profile = document.profiles[SceneCompiler.SURFACE_LOCKSCREEN] ?: return false
+    val next = document.copy(
+        profiles = document.profiles + (SceneCompiler.SURFACE_LOCKSCREEN to transform(profile))
+    )
+    if (!CustomizationRepository.saveDocument(context, next)) return false
+    syncCustomizationRuntime(context, CustomizationRepository.loadDocument(context))
+    return true
+}
+
 internal fun updateExperimentalMode(
     context: android.content.Context,
     enabled: Boolean

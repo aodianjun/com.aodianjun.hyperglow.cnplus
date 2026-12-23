@@ -18,6 +18,7 @@ import com.eza.hyperglow.customization.TAIL_TIMEOUT_DELAY_SECONDS_DEFAULT
 import com.eza.hyperglow.customization.artworkDisplayConfig
 import com.eza.hyperglow.customization.auxHarmonyShown
 import com.eza.hyperglow.customization.composeSongMetadata
+import com.eza.hyperglow.customization.effectiveLyricTextShadow
 import com.eza.hyperglow.customization.normalizeMetadataLayout
 import com.eza.hyperglow.customization.resolveLineTransition
 import com.eza.hyperglow.producer.stripDuetMarker
@@ -176,6 +177,18 @@ internal fun LyricSnapshot.toAodCanvasContent(
         ?: SECONDARY_TEXT_SIZE_PERCENT_DEFAULT,
     secondaryAutoSize = profile?.secondaryAutoSize ?: true,
     lyricAutoSize = profile?.lyricAutoSize ?: false,
+    lyricTextShadow = profile?.effectiveLyricTextShadow ?: false,
+    lyricTextShadowStyle = profile?.lyricTextShadowStyle()
+        ?: LyricTextEffects.TextShadowStyle(),
+    lyricActiveSungOpacityPercent = profile?.lyricActiveSungOpacityPercent
+        ?: com.eza.hyperglow.customization.LYRIC_ACTIVE_SUNG_OPACITY_DEFAULT,
+    lyricActiveUnsungOpacityPercent = profile?.lyricActiveUnsungOpacityPercent
+        ?: com.eza.hyperglow.customization.LYRIC_ACTIVE_UNSUNG_OPACITY_DEFAULT,
+    lyricUnsungOpacityPercent = profile?.lyricUnsungOpacityPercent
+        ?: com.eza.hyperglow.customization.LYRIC_UNSUNG_OPACITY_DEFAULT,
+    lyricSungOpacityPercent = profile?.lyricSungOpacityPercent
+        ?: com.eza.hyperglow.customization.LYRIC_SUNG_OPACITY_DEFAULT,
+    lyricGlassFont = profile?.lyricGlassFont ?: false,
     lyricAutoSizeMinPercent = profile?.lyricAutoSizeMinPercent
         ?: com.eza.hyperglow.customization.LYRIC_AUTO_SIZE_MIN_PERCENT_DEFAULT,
     lyricAutoSizeMaxPercent = profile?.lyricAutoSizeMaxPercent
@@ -311,21 +324,11 @@ internal fun LyricSnapshot.toAodCanvasContent(
     },
     spectrum = profile?.let { compiled ->
         val spec = compiled.spectrum
-        AodCanvasSpectrum(
-            // 背景层不占高度，不能因为 placement 隐藏了 0 高度的 spectrum widget 就整层不画；
-            // 条带模式仍要求 widget 可见（否则没有预留高度）。
-            enabled = spec.enabled &&
-                (spec.background || compiled.widgets.any { it.type == "spectrum" }),
-            style = spec.style,
-            barCount = spec.barCount,
-            heightPercent = spec.heightPercent,
-            sensitivity = spec.sensitivity,
-            color = spec.color,
-            source = spec.source,
-            background = spec.background,
-            opacity = spec.opacity,
-            yOffsetPercent = spec.yOffsetPercent,
-            customColor = spec.customColor
+        // 背景层不占高度，不能因为 placement 隐藏了 0 高度的 spectrum widget 就整层不画；
+        // 条带模式仍要求 widget 可见（否则没有预留高度）。
+        spec.toAodCanvasSpectrum(
+            enabledOverride = spec.enabled &&
+                (spec.background || compiled.widgets.any { it.type == "spectrum" })
         )
     } ?: AodCanvasSpectrum(),
     playbackActive = playbackActive

@@ -1,6 +1,7 @@
 package com.eza.hyperglow.root.aod
 
 import com.eza.hyperglow.customization.METADATA_LAYOUT_STACKED
+import com.eza.hyperglow.customization.SpectrumSpec
 
 internal data class AodCanvasLayoutGroup(
     val start: Int,
@@ -41,6 +42,21 @@ internal data class AodCanvasSpectrum(
     val yOffsetPercent: Int = 0,
     val customColor: String = ""
 )
+
+internal fun SpectrumSpec.toAodCanvasSpectrum(enabledOverride: Boolean = enabled): AodCanvasSpectrum =
+    AodCanvasSpectrum(
+        enabled = enabledOverride,
+        style = style,
+        barCount = barCount,
+        heightPercent = heightPercent,
+        sensitivity = sensitivity,
+        color = color,
+        source = source,
+        background = background,
+        opacity = opacity,
+        yOffsetPercent = yOffsetPercent,
+        customColor = customColor
+    )
 
 internal data class AodCanvasContent(
     val trackGeneration: Long,
@@ -122,6 +138,22 @@ internal data class AodCanvasContent(
     val secondaryAutoSize: Boolean = true,
     /** 主歌词自适应大小(按字数/宽度适配设定行数),见 SurfaceProfile.lyricAutoSize。 */
     val lyricAutoSize: Boolean = false,
+    /** 字体投影开关(编译后的本面有效值),见 SurfaceProfile.lyricTextShadow。 */
+    val lyricTextShadow: Boolean = false,
+    /** 字体投影参数(不透明度/模糊/偏移),见 SurfaceProfile.lyricTextShadow*。 */
+    val lyricTextShadowStyle: LyricTextEffects.TextShadowStyle =
+        LyricTextEffects.TextShadowStyle(),
+    /** 歌词分状态不透明度(0..100%),见 SurfaceProfile.lyric*OpacityPercent。 */
+    val lyricActiveSungOpacityPercent: Int =
+        com.eza.hyperglow.customization.LYRIC_ACTIVE_SUNG_OPACITY_DEFAULT,
+    val lyricActiveUnsungOpacityPercent: Int =
+        com.eza.hyperglow.customization.LYRIC_ACTIVE_UNSUNG_OPACITY_DEFAULT,
+    val lyricUnsungOpacityPercent: Int =
+        com.eza.hyperglow.customization.LYRIC_UNSUNG_OPACITY_DEFAULT,
+    val lyricSungOpacityPercent: Int =
+        com.eza.hyperglow.customization.LYRIC_SUNG_OPACITY_DEFAULT,
+    /** 玻璃字体开关,见 SurfaceProfile.lyricGlassFont。 */
+    val lyricGlassFont: Boolean = false,
     /** 主歌词自适应最小字号百分比(50..100),见 SurfaceProfile.lyricAutoSizeMinPercent。 */
     val lyricAutoSizeMinPercent: Int =
         com.eza.hyperglow.customization.LYRIC_AUTO_SIZE_MIN_PERCENT_DEFAULT,

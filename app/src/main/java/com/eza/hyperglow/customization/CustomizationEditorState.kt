@@ -25,7 +25,7 @@ data class CustomizationEditorState(
         val profiles = document.profiles.toMutableMap()
         val updated = transform(profiles[selectedSurface] ?: SurfaceProfile())
         profiles[selectedSurface] = updated
-        if (document.linkSurfaces) {
+        if (document.linkSurfaces && selectedSurface != SceneCompiler.SURFACE_LOCKSCREEN_MULTI) {
             val other = if (selectedSurface == SceneCompiler.SURFACE_AOD) {
                 SceneCompiler.SURFACE_LOCKSCREEN
             } else {

@@ -123,6 +123,8 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
     private var lyricCanvas: AodLyricCanvasView? = null
     /** AMLL 多行歌词栈;仅 profile.multiLineLyrics 时可见,canvas 同时隐藏(仍用于测量)。 */
     private var stackView: HmcLyricStackView? = null
+    /** 媒体胶囊边缘光效进度条当前是否已激活(只在状态切换时通知 HMC 清空)。 */
+    private var capsuleProgressActive = false
     /** API 37 背景虚化层(多行栈):全屏壁纸虚化或仅歌词行后方,见 LyricBlurSurfaceView。 */
     private var lyricBlurView: LyricBlurSurfaceView? = null
     /**
@@ -381,6 +383,37 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
 
     override fun onSpectrum(frame: SpectrumFrame) {
         lyricCanvas?.setSpectrum(frame)
+        stackView?.setSpectrum(frame)
+    }
+
+    private fun updateCapsuleEdgeProgress(profile: CompiledSurfaceProfile, snapshot: LyricSnapshot?) {
+        val active = profile.musicIsland == true && profile.islandProgressGlow &&
+            snapshot != null && snapshot.durationMs > 0L
+        if (!active) {
+            clearCapsuleEdgeProgress()
+            return
+        }
+        capsuleProgressActive = true
+        MiniPlayerRuntime.updateCapsuleProgress(
+            enabled = true,
+            coverColor = profile.islandGlowCoverColor,
+            gradient = profile.islandProgressGradient,
+            style = profile.islandProgressStyle,
+            durationMs = snapshot!!.durationMs,
+            positionMs = snapshot.positionMs,
+            sampledAtElapsedMs = snapshot.sampledAtElapsedMs,
+            speed = snapshot.speed,
+            playbackActive = snapshot.playbackActive,
+            artworkJpeg = snapshot.artworkJpeg,
+            artworkKey = snapshot.artworkKey,
+            customColor = profile.islandProgressColor
+        )
+    }
+
+    private fun clearCapsuleEdgeProgress() {
+        if (!capsuleProgressActive) return
+        capsuleProgressActive = false
+        MiniPlayerRuntime.clearCapsuleProgress()
     }
 
     override fun onLyricProjectionDisconnected() {
@@ -395,6 +428,8 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
             cancelFreshnessExpiry()
             lyricCanvas?.setPlaybackActive(false)
             lyricCanvas?.clearSpectrum()
+            stackView?.clearSpectrum()
+            clearCapsuleEdgeProgress()
             requestRefresh()
             return
         }
@@ -410,6 +445,8 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         cancelFreshnessExpiry()
         lyricCanvas?.setPlaybackActive(false)
         lyricCanvas?.clearSpectrum()
+        stackView?.clearSpectrum()
+        clearCapsuleEdgeProgress()
         hideSurface()
     }
 
@@ -422,6 +459,8 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         cancelFreshnessExpiry()
         lyricCanvas?.setPlaybackActive(false)
         lyricCanvas?.clearSpectrum()
+        stackView?.clearSpectrum()
+        clearCapsuleEdgeProgress()
         // Stale lyics are not a dead player: the island stays and the lyrics just stop.
         if (islandSnapshot != null && mediaSessionStillOn(islandSnapshot)) {
             requestRefresh()
@@ -603,6 +642,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
                 rect.height >= minHeight(host)
         )
         val lockscreenProfile = currentLockscreenProfile()
+        updateCapsuleEdgeProgress(lockscreenProfile, eligibleSnapshot)
         // 尾奏按锁屏自己的延迟算到点与否(与息屏各自独立);纯音乐/真无歌词仍优先。
         val tailActive = eligibleSnapshot != null && tailTimeoutActive(
             tailEligible = eligibleSnapshot.tailEligible,
@@ -2539,6 +2579,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         lyricCanvas?.setContentBoundsChangedListener(null)
         lyricCanvas?.stop()
         stackView?.stop()
+        clearCapsuleEdgeProgress()
         HmcMain.onIslandLayoutChanged = null
         stickyFocusRows.clear()
         lastFocusRowCount = 0
@@ -2606,7 +2647,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         val active = isSceneActive()
         lyricCanvas?.setSceneActive(active)
         progressView?.setSceneActive(active)
-        if (!active) hideSurface()
+        if (active) requestRefresh() else hideSurface()
     }
 
     override fun setHandoffActive(active: Boolean) {

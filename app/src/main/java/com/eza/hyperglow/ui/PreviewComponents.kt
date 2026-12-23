@@ -96,6 +96,7 @@ import com.eza.hyperglow.customization.NO_LYRICS_BEHAVIOR_RESTORE_DEFAULT
 import com.eza.hyperglow.customization.TAIL_TIMEOUT_BEHAVIOR_MUSIC_INFO
 import com.eza.hyperglow.customization.TAIL_TIMEOUT_BEHAVIOR_RESTORE_DEFAULT
 import com.eza.hyperglow.customization.resolveLineTransition
+import com.eza.hyperglow.customization.effectiveLyricTextShadow
 import com.eza.hyperglow.effect.EFFECT_OUTPUT_BOXES
 import com.eza.hyperglow.effect.EffectColors
 import com.eza.hyperglow.effect.EffectFrameContext
@@ -111,6 +112,8 @@ import com.eza.hyperglow.root.aod.alignMissingWordOffsets
 import com.eza.hyperglow.root.aod.edgeSafeAlignedStart
 import com.eza.hyperglow.root.aod.LineTransitionFrame
 import com.eza.hyperglow.root.aod.LyricGlowRenderer
+import com.eza.hyperglow.root.aod.LyricTextEffects
+import com.eza.hyperglow.root.aod.lyricTextShadowStyle
 import com.eza.hyperglow.root.aod.LyricGlowRow
 import com.eza.hyperglow.root.aod.LyricLayoutLine
 import com.eza.hyperglow.root.aod.LyricLayoutResult
@@ -604,7 +607,7 @@ private fun LyricPreviewSurface(
     val metadataColor = ComposeColor(resolvedColors.metadataText)
     val nextLineColor = ComposeColor(
         secondLineColorArgb(SecondLinePresentation.STANDALONE, resolvedColors)
-    ).copy(alpha = staticNextLineTextFactor())
+    ).copy(alpha = profile.lyricUnsungOpacityPercent.coerceIn(0, 100) / 100f)
     // 第二行歌词以辅助文字形态出现时,颜色仍走「下一行颜色」(secondLineColorArgb 同源),
     // 只借辅助文字的亮度档;否则"下一行颜色"设置对该形态失效。
     val nextLineSecondaryColor = ComposeColor(
@@ -814,7 +817,11 @@ private fun LyricPreviewSurface(
                     textSize, fittedMainTextSizePx, lyricTypeface, regularTypeface,
                     previewRuby, availablePx, profile.lyricLineLimit, profile.overflow,
                     profile.adaptiveSectioning, profile.animation, resolvedColors.unsungText,
-                    previewWordKaraoke, profile.wordEffect
+                    previewWordKaraoke, profile.wordEffect, profile.lyricGlassFont,
+                    profile.effectiveLyricTextShadow, profile.lyricTextShadowOpacityPercent,
+                    profile.lyricTextShadowBlurPercent, profile.lyricTextShadowOffsetXPercent,
+                    profile.lyricTextShadowOffsetYPercent, profile.lyricActiveUnsungOpacityPercent,
+                    profile.lyricActiveSungOpacityPercent
                 ) {
                     buildPreviewMainLayout(
                         text = snapshot.original,
@@ -826,6 +833,11 @@ private fun LyricPreviewSurface(
                         betterLyrics = profile.animation == "BetterLyrics",
                         wordKaraoke = previewWordKaraoke,
                         wordEffect = profile.wordEffect,
+                        lyricGlassFont = profile.lyricGlassFont,
+                        lyricTextShadow = profile.effectiveLyricTextShadow,
+                        lyricTextShadowStyle = profile.lyricTextShadowStyle(),
+                        activeUnsungOpacityPercent = profile.lyricActiveUnsungOpacityPercent,
+                        sungOpacityPercent = profile.lyricActiveSungOpacityPercent,
                         unsungColorArgb = resolvedColors.unsungText,
                         lineSpanMs = demoLineSpanMs,
                         // 行窗起点:演示快照为 0(合成词窗自 0 起,行为不变);实时快照
@@ -898,7 +910,11 @@ private fun LyricPreviewSurface(
                     fittedMainTextSizePx, lyricTypeface,
                     regularTypeface, availablePx, profile.lyricLineLimit, profile.overflow,
                     profile.adaptiveSectioning, profile.animation, resolvedColors.unsungText,
-                    profile.wordEffect
+                    profile.wordEffect, profile.lyricGlassFont, profile.effectiveLyricTextShadow,
+                    profile.lyricTextShadowOpacityPercent, profile.lyricTextShadowBlurPercent,
+                    profile.lyricTextShadowOffsetXPercent, profile.lyricTextShadowOffsetYPercent,
+                    profile.lyricActiveUnsungOpacityPercent,
+                    profile.lyricActiveSungOpacityPercent
                 ) {
                     if (duet == null || duet.harmony) {
                         null
@@ -914,6 +930,11 @@ private fun LyricPreviewSurface(
                             betterLyrics = profile.animation == "BetterLyrics",
                             wordKaraoke = duetWordKaraoke,
                             wordEffect = profile.wordEffect,
+                            lyricGlassFont = profile.lyricGlassFont,
+                            lyricTextShadow = profile.effectiveLyricTextShadow,
+                            lyricTextShadowStyle = profile.lyricTextShadowStyle(),
+                            activeUnsungOpacityPercent = profile.lyricActiveUnsungOpacityPercent,
+                            sungOpacityPercent = profile.lyricActiveSungOpacityPercent,
                             unsungColorArgb = resolvedColors.unsungText,
                             // 行级源的字符合成时间轴取并发行自己的行窗(与实机并发行扫光同拍)。
                             lineSpanMs = duetSpanMs,
@@ -1365,6 +1386,7 @@ private fun LyricPreviewSurface(
         }
     }
 }
+
 
 /**
  * 设置页预览用的实时频谱：与 AodLyricCanvasView.drawSpectrum 共用同一套合成律动、
@@ -2105,6 +2127,16 @@ private class PreviewMainLayout(
     val wordKaraoke: Boolean = false,
     /** 自定义单词效果(与实机 drawWordKaraoke(effect=...) 同源);null = 内置档。 */
     val wordEffect: com.eza.hyperglow.customization.WordEffectSpec? = null,
+    /** 玻璃字体开关(与实机 AodCanvasContent.lyricGlassFont 同源)。 */
+    val lyricGlassFont: Boolean = false,
+    /** 字体投影开关(与实机 AodCanvasContent.lyricTextShadow 同源)。 */
+    val lyricTextShadow: Boolean = false,
+    /** 字体投影参数(与实机 AodCanvasContent.lyricTextShadowStyle 同源)。 */
+    val lyricTextShadowStyle: LyricTextEffects.TextShadowStyle =
+        LyricTextEffects.TextShadowStyle(),
+    /** 在唱未唱部分/已唱部分不透明度(与实机 AodCanvasContent 同源)。 */
+    val activeUnsungOpacityPercent: Int = 75,
+    val sungOpacityPercent: Int = 100,
     /** 未唱底字色(与实机 resolvedPalette.unsungText 同源)。 */
     val unsungColorArgb: Int = 0,
     /**
@@ -2160,6 +2192,11 @@ private fun buildPreviewMainLayout(
     wordKaraoke: Boolean,
     /** 自定义单词效果;null = 内置档。随布局冻结,渲染时与实机共用同一解释器。 */
     wordEffect: com.eza.hyperglow.customization.WordEffectSpec? = null,
+    lyricGlassFont: Boolean = false,
+    lyricTextShadow: Boolean = false,
+    lyricTextShadowStyle: LyricTextEffects.TextShadowStyle = LyricTextEffects.TextShadowStyle(),
+    activeUnsungOpacityPercent: Int = 75,
+    sungOpacityPercent: Int = 100,
     unsungColorArgb: Int,
     lineSpanMs: Long,
     /** 本行播放窗口起点(演示快照=0):合成词窗与实时扫光都以它为基准。 */
@@ -2314,6 +2351,11 @@ private fun buildPreviewMainLayout(
         betterLyrics = betterLyrics,
         wordKaraoke = wordKaraoke,
         wordEffect = wordEffect,
+        lyricGlassFont = lyricGlassFont,
+        lyricTextShadow = lyricTextShadow,
+        lyricTextShadowStyle = lyricTextShadowStyle,
+        activeUnsungOpacityPercent = activeUnsungOpacityPercent,
+        sungOpacityPercent = sungOpacityPercent,
         unsungColorArgb = unsungColorArgb,
         lineSpanMs = lineSpanMs,
         lineStartMs = lineStartMs
@@ -3485,7 +3527,12 @@ private fun PreviewMainLayer(
                         effect = layout.wordEffect,
                         lineTexts = layout.lines.map { it.text },
                         lineStartMs = layout.lineStartMs,
-                        lineSpanMs = layout.lineSpanMs
+                        lineSpanMs = layout.lineSpanMs,
+                        glassFont = layout.lyricGlassFont,
+                        textShadow = layout.lyricTextShadow,
+                        textShadowStyle = layout.lyricTextShadowStyle,
+                        activeUnsungOpacityPercent = layout.activeUnsungOpacityPercent,
+                        sungOpacityPercent = layout.sungOpacityPercent
                     )
                 }
             }
@@ -3507,7 +3554,12 @@ private fun PreviewMainLayer(
                     sungColor = sungArgb,
                     glowColor = glowArgb,
                     glowEnabled = glowEnabled,
-                    fillMode = fillMode
+                    fillMode = fillMode,
+                    glassFont = layout.lyricGlassFont,
+                    textShadow = layout.lyricTextShadow,
+                    textShadowStyle = layout.lyricTextShadowStyle,
+                    activeUnsungOpacityPercent = layout.activeUnsungOpacityPercent,
+                    sungOpacityPercent = layout.sungOpacityPercent
                 )
             }
         }
@@ -3542,7 +3594,12 @@ private fun drawPreviewKaraokeRuns(
     /** 该行块播放窗口起点(与实机 drawWordKaraoke 的 blockStartMs 同口径)。 */
     lineStartMs: Long = 0L,
     /** 该行块窗口跨度(与实机 blockEndMs - blockStartMs 同口径)。 */
-    lineSpanMs: Long = 0L
+    lineSpanMs: Long = 0L,
+    glassFont: Boolean = false,
+    textShadow: Boolean = false,
+    textShadowStyle: LyricTextEffects.TextShadowStyle = LyricTextEffects.TextShadowStyle(),
+    activeUnsungOpacityPercent: Int? = null,
+    sungOpacityPercent: Int = 100
 ) {
     runsPerLine.forEachIndexed { index, runs ->
         // 程序效果即使没有词位也可能用 lineText 绘制(与实机一致);DSL/内置档仍跳过空行。
@@ -3625,7 +3682,12 @@ private fun drawPreviewKaraokeRuns(
             sinkPx = sinkPx,
             alphaFactor = alphaFactor,
             effect = effect,
-            effectContext = effectContext
+            effectContext = effectContext,
+            glassFont = glassFont,
+            textShadow = textShadow,
+            textShadowStyle = textShadowStyle,
+            activeUnsungOpacityPercent = activeUnsungOpacityPercent,
+            sungOpacityPercent = sungOpacityPercent
         )
     }
 }

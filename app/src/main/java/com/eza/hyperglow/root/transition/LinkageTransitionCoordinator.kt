@@ -136,6 +136,15 @@ internal object LinkageTransitionCoordinator {
     }
 
     fun onAodDisplayState(state: Int) = onMain {
+        if (stateMachine.onDisplayState(state)) {
+            publishAuthority()
+            if (!isTransitionActive()) {
+                val activeKind = stateMachine.authority.stableSurface
+                SystemUiLyricProjectionRuntime.projection.cachedSnapshot()?.let { snapshot ->
+                    activeKind?.let { surfaces[it]?.applyTransitionSnapshot(snapshot) }
+                }
+            }
+        }
         if (!isDimmedAodDisplayState(state)) return@onMain
         grantAodDimOwnership(activeToken, "display-state-$state")
     }

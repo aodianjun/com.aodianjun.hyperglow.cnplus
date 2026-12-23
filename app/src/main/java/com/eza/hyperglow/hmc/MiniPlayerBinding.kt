@@ -144,6 +144,7 @@ internal class MiniPlayerBinding(
     }
 
     fun bindMusic(view: MiniPlayerView, current: MediaController, config: JSONObject) {
+        view.setEdgeProgressAllowed(true)
         view.setArtworkBare(false)
         view.setToggleFace(null)
         view.setSecondFace(null)
@@ -189,6 +190,7 @@ internal class MiniPlayerBinding(
      * come.
      */
     fun bindNote(view: MiniPlayerView, note: LockIslands.Note, config: JSONObject) {
+        view.setEdgeProgressAllowed(false)
         // A focus notification shown in full is its template: its picture bare, as its row has
         // it, and its main button where the music's play button is.
         val template = note.focus && !note.redacted
@@ -821,7 +823,7 @@ internal class MiniPlayerBinding(
     private fun noteBitmap(note: LockIslands.Note): Bitmap? {
         // The picture too: the stack island's changes with its apps while its newest stays.
         noteBitmaps[note.key]?.let { (time, icon, bitmap) -> if (time == note.time && icon === note.icon) return bitmap }
-        val drawable = note.icon
+        val drawable = noteDisplayIcon(views.context, note)
         val side = views.dp(56f)
         val bitmap = drawable?.let {
             runCatching {

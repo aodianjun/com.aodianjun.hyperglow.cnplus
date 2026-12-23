@@ -3,8 +3,10 @@ package com.eza.hyperglow.root.lockscreen
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.SystemClock
+import com.eza.hyperglow.aod.SpectrumFrame
 import com.eza.hyperglow.customization.CustomizationDocument
 import com.eza.hyperglow.customization.SceneCompiler
+import com.eza.hyperglow.customization.SpectrumSpec
 import com.eza.hyperglow.customization.SurfaceProfile
 import com.eza.hyperglow.root.projection.LyricDuetLine
 import com.eza.hyperglow.root.projection.LyricSnapshot
@@ -14,8 +16,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HmcLyricStackViewTest {
 
     private fun profileWithMultiLine(): com.eza.hyperglow.customization.CompiledSurfaceProfile {
@@ -153,6 +157,147 @@ class HmcLyricStackViewTest {
             upcomingLines = listOf("third", "fourth", "fifth", "sixth")
         )
         view.setSnapshot(second, profile)
+        val bitmap = Bitmap.createBitmap(1080, 720, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+    }
+
+    @Test
+    fun drawsForegroundSpectrumStripInMultiLineStack() {
+        val context = RuntimeEnvironment.getApplication()
+        val document = CustomizationDocument(
+            id = "test_hmc_spectrum_strip",
+            name = "test",
+            linkSurfaces = false,
+            profiles = linkedMapOf(
+                SceneCompiler.SURFACE_LOCKSCREEN to SurfaceProfile(
+                    enabled = true,
+                    multiLineLyrics = true,
+                    spectrum = SpectrumSpec(
+                        enabled = true,
+                        source = "rhythm",
+                        background = false,
+                        opacity = 100,
+                        customColor = "#FF0000"                    )
+                ),
+                SceneCompiler.SURFACE_AOD to SurfaceProfile(enabled = true)
+            )
+        )
+        val profile = SceneCompiler.compile(document).profiles.getValue(
+            SceneCompiler.SURFACE_LOCKSCREEN
+        )
+        val view = HmcLyricStackView(context)
+        view.visibility = android.view.View.VISIBLE
+        view.layout(0, 0, 1080, 720)
+        val now = SystemClock.elapsedRealtime()
+        val snapshot = LyricSnapshot(
+            trackGeneration = 3L,
+            playbackActive = true,
+            original = "first line",
+            lineStartMs = 0L,
+            lineEndMs = 10_000L,
+            positionMs = 5_000L,
+            sampledAtElapsedMs = now,
+            speed = 1f,
+            upcomingLines = listOf("second line", "third line")
+        )
+        view.setSnapshot(snapshot, profile)
+        view.setSpectrum(
+            SpectrumFrame(
+                sequence = 1L,
+                capturedAtElapsedMs = now,
+                active = true,
+                rms = 0.5f,
+                bands = FloatArray(24) { 0.5f }
+            )
+        )
+        val bitmap = Bitmap.createBitmap(1080, 720, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        val pixels = IntArray(1080 * 720)
+        bitmap.getPixels(pixels, 0, 1080, 0, 0, 1080, 720)
+        // 前景频谱必须画在预留的底部条带里；上方行锚点已按条带高度收缩。
+        val bottomNonZero = (680 until 720).sumOf { y ->
+            (0 until 1080).count { x -> (pixels[y * 1080 + x] ushr 24) != 0 }
+        }
+        assertTrue(bottomNonZero > 0)
+    }
+
+    @Test
+    fun drawsBackgroundSpectrumInMultiLineStack() {
+        val context = RuntimeEnvironment.getApplication()
+        val document = CustomizationDocument(
+            id = "test_hmc_spectrum_bg",
+            name = "test",
+            linkSurfaces = false,
+            profiles = linkedMapOf(
+                SceneCompiler.SURFACE_LOCKSCREEN to SurfaceProfile(
+                    enabled = true,
+                    multiLineLyrics = true,
+                    spectrum = SpectrumSpec(
+                        enabled = true,
+                        source = "rhythm",
+                        background = true,
+                        opacity = 80
+                    )
+                ),
+                SceneCompiler.SURFACE_AOD to SurfaceProfile(enabled = true)
+            )
+        )
+        val profile = SceneCompiler.compile(document).profiles.getValue(
+            SceneCompiler.SURFACE_LOCKSCREEN
+        )
+        val view = HmcLyricStackView(context)
+        view.layout(0, 0, 1080, 720)
+        val now = SystemClock.elapsedRealtime()
+        val snapshot = LyricSnapshot(
+            trackGeneration = 4L,
+            playbackActive = true,
+            original = "first line",
+            lineStartMs = 0L,
+            lineEndMs = 10_000L,
+            positionMs = 5_000L,
+            sampledAtElapsedMs = now,
+            speed = 1f
+        )
+        view.setSnapshot(snapshot, profile)
+        view.draw(Canvas(Bitmap.createBitmap(1080, 720, Bitmap.Config.ARGB_8888)))
+    }
+
+    @Test
+    fun drawsGlassFontWithTextShadowWithoutThrowing() {
+        val context = RuntimeEnvironment.getApplication()
+        val document = CustomizationDocument(
+            id = "test_hmc_glass_shadow",
+            name = "test",
+            linkSurfaces = false,
+            profiles = linkedMapOf(
+                SceneCompiler.SURFACE_LOCKSCREEN to SurfaceProfile(
+                    enabled = true,
+                    multiLineLyrics = true,
+                    lyricTextShadow = true,
+                    lyricGlassFont = true
+                ),
+                SceneCompiler.SURFACE_AOD to SurfaceProfile(enabled = true)
+            )
+        )
+        val profile = SceneCompiler.compile(document).profiles.getValue(
+            SceneCompiler.SURFACE_LOCKSCREEN
+        )
+        val view = HmcLyricStackView(context)
+        view.visibility = android.view.View.VISIBLE
+        view.layout(0, 0, 1080, 720)
+        val now = SystemClock.elapsedRealtime()
+        val snapshot = LyricSnapshot(
+            trackGeneration = 5L,
+            playbackActive = true,
+            original = "glass shadow test",
+            lineStartMs = 0L,
+            lineEndMs = 10_000L,
+            positionMs = 5_000L,
+            sampledAtElapsedMs = now,
+            speed = 1f,
+            upcomingLines = listOf("next line")
+        )
+        view.setSnapshot(snapshot, profile)
         val bitmap = Bitmap.createBitmap(1080, 720, Bitmap.Config.ARGB_8888)
         view.draw(Canvas(bitmap))
     }

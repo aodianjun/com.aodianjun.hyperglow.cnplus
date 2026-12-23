@@ -13,6 +13,10 @@ import android.text.TextPaint
 import android.view.Choreographer
 import android.view.View
 import com.eza.hyperglow.customization.CompiledSurfaceProfile
+import com.eza.hyperglow.customization.LYRIC_ACTIVE_SUNG_OPACITY_DEFAULT
+import com.eza.hyperglow.customization.LYRIC_ACTIVE_UNSUNG_OPACITY_DEFAULT
+import com.eza.hyperglow.customization.LYRIC_SUNG_OPACITY_DEFAULT
+import com.eza.hyperglow.customization.LYRIC_UNSUNG_OPACITY_DEFAULT
 import com.eza.hyperglow.customization.MULTI_LINE_HISTORY_LINES_DEFAULT
 import com.eza.hyperglow.customization.MULTI_LINE_NEXT_LINES_DEFAULT
 import com.eza.hyperglow.customization.MULTI_LINE_ACTIVE_Y_PERCENT_DEFAULT
@@ -24,7 +28,12 @@ import com.eza.hyperglow.customization.normalizeMultiLineNextLines
 import com.eza.hyperglow.customization.normalizeMultiLineTextSizePercent
 import com.eza.hyperglow.customization.auxShowsReading
 import com.eza.hyperglow.customization.auxShowsTranslation
+import com.eza.hyperglow.customization.effectiveLyricTextShadow
+import com.eza.hyperglow.aod.SpectrumFrame
 import com.eza.hyperglow.root.aod.AodCanvasSpectrum
+import com.eza.hyperglow.root.aod.LyricSpectrumRenderer
+import com.eza.hyperglow.root.aod.LyricTextEffects
+import com.eza.hyperglow.root.aod.lyricTextShadowStyle
 import com.eza.hyperglow.root.aod.AodCanvasVerticalAlignment
 import com.eza.hyperglow.root.aod.AodLyricCanvasView
 import com.eza.hyperglow.root.aod.duetLineCarried
@@ -35,6 +44,7 @@ import com.eza.hyperglow.root.aod.resolveAlignmentMode
 import com.eza.hyperglow.root.aod.textSizeModeMultiplier
 import com.eza.hyperglow.root.aod.resolveAodPalette
 import com.eza.hyperglow.root.aod.toAodCanvasContent
+import com.eza.hyperglow.root.aod.toAodCanvasSpectrum
 import com.eza.hyperglow.root.projection.LyricDuetLine
 import com.eza.hyperglow.root.projection.LyricSnapshot
 import com.eza.hyperglow.root.projection.LyricSurfaceKind
@@ -42,6 +52,7 @@ import com.eza.hyperglow.producer.duetCompareKey
 import com.eza.hyperglow.producer.sameDuetLyricText
 import com.eza.hyperglow.producer.stripDuetMarker
 import com.eza.hyperglow.root.projection.LyricWord
+import com.eza.hyperglow.root.spectrum.SystemUiSpectrumCapture
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -77,6 +88,8 @@ internal class HmcLyricStackView(context: Context) : View(context) {
 
     private val density = resources.displayMetrics.density
     private val scaledDensity = resources.displayMetrics.scaledDensity
+    private val powerManager =
+        context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
     private val history = ArrayDeque<StackLine>()
     private var active: StackLine? = null
     /** 未唱行(可多条,最多 [nextLimit]);第 1 条与单行画布的 nextLine 同源。 */
@@ -103,6 +116,11 @@ internal class HmcLyricStackView(context: Context) : View(context) {
     private var sampledAtElapsedMs = 0L
     private var speed = 0f
     private var playing = false
+    private var spectrumPlaybackActive = false
+
+    private val spectrumRenderer = LyricSpectrumRenderer(density)
+    private val spectrumDemandKey = "hmc-stack-spectrum-${System.identityHashCode(this)}"
+    private var spectrumDemandActive = false
 
     private var scrollOffset = 0f
     private var framePosted = false
@@ -189,7 +207,7 @@ internal class HmcLyricStackView(context: Context) : View(context) {
             scrollOffset *= SCROLL_DECAY
             if (abs(scrollOffset) < 0.5f) scrollOffset = 0f
             invalidate()
-            if (playing || scrollOffset != 0f) scheduleFrame()
+            if (playing || scrollOffset != 0f || spectrumRenderer.needsFrames()) scheduleFrame()
         }
     }
 
@@ -236,6 +254,7 @@ internal class HmcLyricStackView(context: Context) : View(context) {
         sampledAtElapsedMs = snapshot.sampledAtElapsedMs
         speed = snapshot.speed
         playing = snapshot.playbackActive && speed > 0f
+        spectrumPlaybackActive = snapshot.playbackActive
 
         if (snapshot.original.isBlank()) {
             active = null
@@ -244,6 +263,8 @@ internal class HmcLyricStackView(context: Context) : View(context) {
             canvasDuetEnabled = true
             pendingActiveSnapshot = null
             pendingActiveProfile = null
+            spectrumRenderer.setConfig(AodCanvasSpectrum(), palette, false)
+            updateSpectrumDemand()
             invalidate()
             return
         }
@@ -393,10 +414,12 @@ internal class HmcLyricStackView(context: Context) : View(context) {
     /** Stops the frame loop; the next setSnapshot() starts it again. */
     fun stop() {
         playing = false
+        spectrumPlaybackActive = false
         pendingActiveSnapshot = null
         pendingActiveProfile = null
         activeCanvasView?.stop()
         companionCanvasView?.stop()
+        updateSpectrumDemand()
         if (framePosted) {
             Choreographer.getInstance().removeFrameCallback(frameCallback)
             framePosted = false
@@ -423,7 +446,16 @@ internal class HmcLyricStackView(context: Context) : View(context) {
         } else {
             snapshot
         }
-        val content = snapshotForCanvas.toAodCanvasContent(profile, duet = canvasDuetEnabled).copy(
+        val fullContent = snapshotForCanvas.toAodCanvasContent(profile, duet = canvasDuetEnabled)
+        spectrumRenderer.setConfig(
+            // 多行栈没有歌词框,始终按歌词下方条带绘制频谱(Y 偏移等其余参数沿用)。
+            profile.spectrum.toAodCanvasSpectrum().copy(background = false),
+            palette,
+            snapshot.playbackActive
+        )
+        spectrumPlaybackActive = snapshot.playbackActive
+        updateSpectrumDemand()
+        val content = fullContent.copy(
             metadataVisible = false,
             artworkVisible = false,
             spectrum = AodCanvasSpectrum(),
@@ -573,9 +605,51 @@ internal class HmcLyricStackView(context: Context) : View(context) {
         companionCanvasWidth = width
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        updateSpectrumDemand()
+    }
+
     override fun onDetachedFromWindow() {
+        SystemUiSpectrumCapture.clear(spectrumDemandKey)
+        spectrumDemandActive = false
         stop()
         super.onDetachedFromWindow()
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        updateSpectrumDemand()
+        if (isVisible) scheduleFrame()
+    }
+
+    /** 消费一帧频谱；条带/背景层都通过同一渲染器绘制。 */
+    fun setSpectrum(frame: SpectrumFrame) {
+        spectrumRenderer.setFrame(frame)
+        invalidate()
+        if (spectrumRenderer.needsFrames()) scheduleFrame()
+    }
+
+    fun clearSpectrum() {
+        spectrumRenderer.clear()
+        invalidate()
+    }
+
+    private fun updateSpectrumDemand() {
+        val want = spectrumRenderer.wantsLoopback() &&
+            spectrumPlaybackActive &&
+            isAttachedToWindow &&
+            visibility == View.VISIBLE &&
+            !isAodActiveForRender()
+        if (want == spectrumDemandActive) return
+        spectrumDemandActive = want
+        if (want) {
+            SystemUiSpectrumCapture.setDemand(spectrumDemandKey, true, context) { frame ->
+                setSpectrum(frame)
+            }
+        } else {
+            SystemUiSpectrumCapture.clear(spectrumDemandKey)
+        }
     }
 
     private fun scheduleFrame() {
@@ -584,10 +658,18 @@ internal class HmcLyricStackView(context: Context) : View(context) {
         Choreographer.getInstance().postFrameCallback(frameCallback)
     }
 
+    /** 息屏 AOD 由 AOD 画布接管;若 doze 标志偶发未清而屏幕已亮,不应让锁屏栈永久不画。 */
+    private fun isAodActiveForRender(): Boolean =
+        com.eza.hyperglow.hmc.MiniPlayerScene.aodActive && powerManager?.isInteractive == false
+
     override fun onDraw(canvas: Canvas) {
         // 息屏由 AOD 画布接管:锁屏宿主即使还挂着也不能在这里重建当前行画布,否则
         // StaticLayout/单词效果会和 AOD 绘制抢主线程,息屏歌词表现为断断续续。
-        if (com.eza.hyperglow.hmc.MiniPlayerScene.aodActive) return
+        if (isAodActiveForRender()) {
+            updateSpectrumDemand()
+            return
+        }
+        updateSpectrumDemand()
         val current = active ?: return
         val rawRows = ArrayList<StackLine>(history.size + 1 + nextLines.size)
         rawRows.addAll(history)
@@ -628,10 +710,19 @@ internal class HmcLyricStackView(context: Context) : View(context) {
         ) {
             layoutCompanionCanvas(contentWidth)
         }
+        val spectrumContentHeight = (height - paddingTop - paddingBottom).coerceAtLeast(1)
+        val spectrumStripHeight = if (spectrumRenderer.isEnabled() &&
+            !spectrumRenderer.isBackground()
+        ) {
+            spectrumRenderer.stripHeight(spectrumContentHeight.toFloat())
+        } else {
+            0f
+        }
+        val lyricBandHeight = (spectrumContentHeight - spectrumStripHeight).coerceAtLeast(1f)
         val anchorPercent = normalizeMultiLineActiveYPercent(
             profile?.multiLineActiveYPercent ?: MULTI_LINE_ACTIVE_Y_PERCENT_DEFAULT
         )
-        val anchor = height * (anchorPercent / 100f)
+        val anchor = paddingTop + lyricBandHeight * (anchorPercent / 100f)
         val now = SystemClock.elapsedRealtime()
         val position = currentPosition(now)
         val blurBounds = if (onBlurLineBounds != null) ArrayList<RectF>(rows.size) else null
@@ -692,6 +783,20 @@ internal class HmcLyricStackView(context: Context) : View(context) {
             max(activeCanvasHeight, companionCanvasHeight)
         )
 
+        val spectrumLeft = paddingLeft.toFloat()
+        val spectrumTop = paddingTop.toFloat()
+        val spectrumRight = (width - paddingRight).toFloat()
+        val spectrumBottom = (height - paddingBottom).toFloat()
+        if (spectrumRenderer.isEnabled() && spectrumRenderer.isBackground()) {
+            spectrumRenderer.draw(
+                canvas,
+                spectrumLeft,
+                spectrumTop,
+                spectrumRight,
+                spectrumBottom
+            )
+        }
+        val cullBottom = paddingTop + lyricBandHeight
         for (index in rows.indices) {
             val line = rows[index]
             val isCanvasActive = index == activeIndex
@@ -701,7 +806,7 @@ internal class HmcLyricStackView(context: Context) : View(context) {
             val singing = singingFlags[index]
             val distance = if (singing) 0 else abs(index - activeIndex)
             val centerY = centers[index] + scrollOffset
-            if (centerY < -cullPadding || centerY > height + cullPadding) continue
+            if (centerY < paddingTop - cullPadding || centerY > cullBottom + cullPadding) continue
             val scale = if (singing) 1f else 1f - min(distance, 3) * INACTIVE_SCALE_STEP
             // 行数由设置决定:超出第 3 行的最远历史/未唱行保持一个可读的亮度下限,
             // 而不是按距离线性衰减到 0(否则调到 4-5 行时远端行直接消失)。
@@ -730,10 +835,20 @@ internal class HmcLyricStackView(context: Context) : View(context) {
             } else {
                 drawLine(
                     canvas, line, centerY, scale, alpha, singing, position, distance,
+                    isHistory = index < activeIndex,
                     // 活动行在画布不可用兜底时才画辅助文字;普通历史/未唱行不画 aux。
                     showAux = isCanvasActive
                 )
             }
+        }
+        if (spectrumRenderer.isEnabled() && !spectrumRenderer.isBackground()) {
+            spectrumRenderer.draw(
+                canvas,
+                spectrumLeft,
+                spectrumTop,
+                spectrumRight,
+                spectrumBottom
+            )
         }
         if (blurBounds != null) reportBlurBounds(blurBounds)
     }
@@ -833,6 +948,7 @@ internal class HmcLyricStackView(context: Context) : View(context) {
         isActive: Boolean,
         position: Long,
         distance: Int,
+        isHistory: Boolean,
         showAux: Boolean,
     ) {
         val baseSize = lineTextSizePx(line, scale, isActive)
@@ -860,18 +976,12 @@ internal class HmcLyricStackView(context: Context) : View(context) {
         } else {
             null
         }
-        // A soft shadow keeps the line readable over a bright wallpaper. Without it the dim
-        // unsung colour and the inactive lines vanished into pale covers (user, 2026-11-23).
-        if (profile?.multiLineTextShadow != false) {
-            textPaint.setShadowLayer(
-                SHADOW_RADIUS_DP * density,
-                0f,
-                SHADOW_DY_DP * density,
-                Color.argb(160, 0, 0, 0)
-            )
-        } else {
-            textPaint.setShadowLayer(0f, 0f, 0f, 0)
-        }
+        // 柔光投影单独画一遍(不再用 setShadowLayer,避免与玻璃/发光 shader 冲突)。
+        textPaint.setShadowLayer(0f, 0f, 0f, 0)
+        val textShadowEnabled = profile?.effectiveLyricTextShadow ?: false
+        val textShadowStyle = profile?.lyricTextShadowStyle()
+            ?: LyricTextEffects.TextShadowStyle()
+        val glassFontEnabled = profile?.lyricGlassFont == true
 
         val maxWidth = (width - paddingLeft - paddingRight).coerceAtLeast(1).toFloat()
         val measured = textPaint.measureText(line.text)
@@ -880,13 +990,37 @@ internal class HmcLyricStackView(context: Context) : View(context) {
         val left = lineLeft(line, textWidth)
         val baseline = centerY + baseSize * 0.35f
 
+        if (glassFontEnabled) {
+            LyricTextEffects.drawGlassHalo(canvas, textPaint, palette.glow) {
+                canvas.drawText(line.text, left, baseline, textPaint)
+            }
+        }
+        if (textShadowEnabled) {
+            LyricTextEffects.drawShadow(canvas, textPaint, textShadowStyle) {
+                canvas.drawText(line.text, left, baseline, textPaint)
+            }
+        }
+
         // The active line starts as a readable dim sung colour, then the sweep lights it; the
         // surrounding lines stay well behind it so the stack reads as one focus line.
+        val activeSungOpacity = (profile?.lyricActiveSungOpacityPercent
+            ?: LYRIC_ACTIVE_SUNG_OPACITY_DEFAULT) / 100f
+        val activeUnsungOpacity = (profile?.lyricActiveUnsungOpacityPercent
+            ?: LYRIC_ACTIVE_UNSUNG_OPACITY_DEFAULT) / 100f
+        val unsungLineOpacity = (profile?.lyricUnsungOpacityPercent
+            ?: LYRIC_UNSUNG_OPACITY_DEFAULT) / 100f
+        val sungLineOpacity = (profile?.lyricSungOpacityPercent
+            ?: LYRIC_SUNG_OPACITY_DEFAULT) / 100f
+        val sungOpacity = activeSungOpacity
+        val lineOpacity = when {
+            isActive -> activeUnsungOpacity
+            isHistory -> sungLineOpacity
+            else -> unsungLineOpacity
+        }
         val baseColor = if (isActive) palette.sungText else palette.nextLineText
-        textPaint.color = withAlpha(
-            baseColor,
-            alpha * if (isActive) UNSUNG_ALPHA else INACTIVE_TEXT_ALPHA
-        )
+        textPaint.color = withAlpha(baseColor, alpha * lineOpacity)
+        textPaint.shader = null
+        LyricTextEffects.applyGlassFill(textPaint, baseline, glassFontEnabled)
         canvas.drawText(line.text, left, baseline, textPaint)
 
         if (isActive) {
@@ -896,7 +1030,7 @@ internal class HmcLyricStackView(context: Context) : View(context) {
                     glowPaint.textSize = baseSize
                     glowPaint.textScaleX = textPaint.textScaleX
                     glowPaint.typeface = textPaint.typeface
-                    glowPaint.color = withAlpha(palette.glow, alpha * GLOW_ALPHA)
+                    glowPaint.color = withAlpha(palette.glow, alpha * GLOW_ALPHA * sungOpacity)
                     glowPaint.setShadowLayer(GLOW_RADIUS_DP * density, 0f, 0f, palette.glow)
                     canvas.drawText(line.text, left, baseline, glowPaint)
                     glowPaint.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
@@ -904,7 +1038,9 @@ internal class HmcLyricStackView(context: Context) : View(context) {
                 val wordTimed = line.words.isNotEmpty() &&
                     line.words.all { it.sourceStart >= 0 && it.sourceEnd > it.sourceStart }
                 if (wordTimed) {
-                    drawWordFill(canvas, line, left, baseline, baseSize, alpha, position)
+                    drawWordFill(
+                        canvas, line, left, baseline, baseSize, alpha, position, sungOpacity
+                    )
                 } else {
                     val clipRight = left + textWidth * progress
                     canvas.save()
@@ -915,7 +1051,9 @@ internal class HmcLyricStackView(context: Context) : View(context) {
                         clipRight,
                         baseline + fm.descent + 2f
                     )
-                    textPaint.color = withAlpha(palette.sungText, alpha)
+                    textPaint.color = withAlpha(palette.sungText, alpha * sungOpacity)
+                    textPaint.shader = null
+                    LyricTextEffects.applyGlassFill(textPaint, baseline, glassFontEnabled)
                     canvas.drawText(line.text, left, baseline, textPaint)
                     canvas.restore()
                 }
@@ -924,6 +1062,7 @@ internal class HmcLyricStackView(context: Context) : View(context) {
 
         if (showAux) drawAux(canvas, line, left, baseline, baseSize, alpha, isActive)
         textPaint.maskFilter = null
+        LyricTextEffects.resetTextStyle(textPaint)
     }
 
     /**
@@ -939,10 +1078,12 @@ internal class HmcLyricStackView(context: Context) : View(context) {
         baseSize: Float,
         alpha: Float,
         position: Long,
+        sungOpacity: Float,
     ) {
         val text = line.text
         val scaleX = textPaint.textScaleX
-        textPaint.color = withAlpha(palette.sungText, alpha)
+        textPaint.color = withAlpha(palette.sungText, alpha * sungOpacity)
+        val glassFontEnabled = profile?.lyricGlassFont == true
         for (word in line.words) {
             val start = word.sourceStart.coerceIn(0, text.length)
             val end = word.sourceEnd.coerceIn(start, text.length)
@@ -965,6 +1106,8 @@ internal class HmcLyricStackView(context: Context) : View(context) {
                 clipRight,
                 baseline + fm.descent + 2f
             )
+            textPaint.shader = null
+            LyricTextEffects.applyGlassFill(textPaint, baseline, glassFontEnabled)
             canvas.drawText(text, left, baseline, textPaint)
             canvas.restore()
         }
@@ -984,22 +1127,30 @@ internal class HmcLyricStackView(context: Context) : View(context) {
         auxPaint.textSize = auxSize
         auxPaint.typeface = typefaceFor()
         auxPaint.textScaleX = 1f
-        if (profile?.multiLineTextShadow != false) {
-            auxPaint.setShadowLayer(
-                SHADOW_RADIUS_DP * density,
-                0f,
-                SHADOW_DY_DP * density,
-                Color.argb(160, 0, 0, 0)
-            )
-        } else {
-            auxPaint.setShadowLayer(0f, 0f, 0f, 0)
-        }
+        auxPaint.setShadowLayer(0f, 0f, 0f, 0)
+        val auxShadow = profile?.effectiveLyricTextShadow ?: false
+        val auxShadowStyle = profile?.lyricTextShadowStyle()
+            ?: LyricTextEffects.TextShadowStyle()
+        val auxGlass = profile?.lyricGlassFont == true
         var y = baseline + auxSize * 1.15f
         val auxAlpha = alpha * if (isActive) 0.9f else 0.6f
         if (showRoma && line.romanized.isNotBlank()) {
             auxPaint.color = withAlpha(palette.secondaryText, auxAlpha)
             val w = auxPaint.measureText(line.romanized)
             val x = lineLeft(line, w)
+            LyricTextEffects.resetTextStyle(auxPaint)
+            auxPaint.shader = null
+            if (auxGlass) {
+                LyricTextEffects.drawGlassHalo(canvas, auxPaint, palette.glow) {
+                    canvas.drawText(line.romanized, x, y, auxPaint)
+                }
+            }
+            if (auxShadow) {
+                LyricTextEffects.drawShadow(canvas, auxPaint, auxShadowStyle) {
+                    canvas.drawText(line.romanized, x, y, auxPaint)
+                }
+            }
+            LyricTextEffects.applyGlassFill(auxPaint, y, auxGlass)
             canvas.drawText(line.romanized, x, y, auxPaint)
             y += auxSize * 1.1f
         }
@@ -1007,8 +1158,22 @@ internal class HmcLyricStackView(context: Context) : View(context) {
             auxPaint.color = withAlpha(palette.secondaryText, auxAlpha)
             val w = auxPaint.measureText(line.translated)
             val x = lineLeft(line, w)
+            LyricTextEffects.resetTextStyle(auxPaint)
+            auxPaint.shader = null
+            if (auxGlass) {
+                LyricTextEffects.drawGlassHalo(canvas, auxPaint, palette.glow) {
+                    canvas.drawText(line.translated, x, y, auxPaint)
+                }
+            }
+            if (auxShadow) {
+                LyricTextEffects.drawShadow(canvas, auxPaint, auxShadowStyle) {
+                    canvas.drawText(line.translated, x, y, auxPaint)
+                }
+            }
+            LyricTextEffects.applyGlassFill(auxPaint, y, auxGlass)
             canvas.drawText(line.translated, x, y, auxPaint)
         }
+        LyricTextEffects.resetTextStyle(auxPaint)
     }
 
     /**

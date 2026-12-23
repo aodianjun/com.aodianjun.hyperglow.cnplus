@@ -87,6 +87,7 @@ import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -98,6 +99,16 @@ private data class HomeTab(
     val icon: ImageVector,
     val labelRes: Int
 )
+
+private fun islandProgressStyleLabelRes(style: Int): Int = when (style) {
+    1 -> R.string.option_island_progress_right_clockwise
+    2 -> R.string.option_island_progress_bottom_clockwise
+    3 -> R.string.option_island_progress_left_clockwise
+    4 -> R.string.option_island_progress_left_bidirectional
+    5 -> R.string.option_island_progress_top_bidirectional
+    6 -> R.string.option_island_progress_bottom_bidirectional
+    else -> R.string.option_island_progress_top_clockwise
+}
 
 /** 搜索结果待滚动目标:先到 [anchor] 分组,再尝试把 [rowAnchor] 对应的具体开关带进视口。 */
 private data class PendingSearchScroll(
@@ -122,6 +133,8 @@ internal fun HomeScreen(
     onOpenContributors: () -> Unit,
     onOpenLicenses: () -> Unit,
     onOpenLyricEnhancement: () -> Unit,
+    onOpenHmcLyricsCache: () -> Unit,
+    onOpenProviderPacks: () -> Unit,
     floatingNavBar: Boolean,
     predictiveBackEnabled: Boolean,
     onPredictiveBackChanged: (Boolean) -> Unit,
@@ -399,6 +412,11 @@ internal fun HomeScreen(
     val hmcMusicIsland = hmcLockscreenProfile?.musicIsland ?: hmcMultiLine
     val hmcIslandGestures = hmcLockscreenProfile?.islandGestures ?: hmcMultiLine
     val hmcMediaCardTap = hmcLockscreenProfile?.mediaCardTitleTap ?: hmcMultiLine
+    val hmcIslandProgressGlow = hmcLockscreenProfile?.islandProgressGlow == true
+    val hmcIslandGlowCoverColor = hmcLockscreenProfile?.islandGlowCoverColor == true
+    val hmcIslandProgressGradient = hmcLockscreenProfile?.islandProgressGradient == true
+    val hmcIslandProgressColor = hmcLockscreenProfile?.islandProgressColor.orEmpty()
+    val hmcIslandProgressStyle = hmcLockscreenProfile?.islandProgressStyle?.coerceIn(0, 6) ?: 0
     var hmcMultiLineChecked by remember(customizationDocument) { mutableStateOf(hmcMultiLine) }
     var hmcClockCollapseChecked by remember(customizationDocument) {
         mutableStateOf(hmcClockCollapse)
@@ -411,6 +429,22 @@ internal fun HomeScreen(
     }
     var hmcMediaCardTapChecked by remember(customizationDocument) {
         mutableStateOf(hmcMediaCardTap)
+    }
+    var hmcIslandProgressGlowChecked by remember(customizationDocument) {
+        mutableStateOf(hmcIslandProgressGlow)
+    }
+    var hmcIslandGlowCoverColorChecked by remember(customizationDocument) {
+        mutableStateOf(hmcIslandGlowCoverColor)
+    }
+    var hmcIslandProgressGradientChecked by remember(customizationDocument) {
+        mutableStateOf(hmcIslandProgressGradient)
+    }
+    var hmcIslandProgressColorChecked by remember(customizationDocument) {
+        mutableStateOf(hmcIslandProgressColor)
+    }
+    var showIslandProgressColorPicker by remember { mutableStateOf(false) }
+    var hmcIslandProgressStyleValue by remember(customizationDocument) {
+        mutableStateOf(hmcIslandProgressStyle)
     }
     DisposableEffect(context) {
         val prefs = context.getSharedPreferences(
@@ -893,6 +927,7 @@ internal fun HomeScreen(
                                     }
                                     SmallTitle(text = stringResource(R.string.section_hmc_features))
                                     SettingsCard {
+                                        if (hmcMultiLineChecked) {
                                         SwitchPreference(
                                             hmcClockCollapseChecked,
                                             { enabled ->
@@ -912,6 +947,7 @@ internal fun HomeScreen(
                                             summary = stringResource(R.string.summary_clock_collapse),
                                             enabled = hmcMultiLineChecked
                                         )
+                                        }
                                         SwitchPreference(
                                             hmcMusicIslandChecked,
                                             { enabled ->
@@ -968,6 +1004,113 @@ internal fun HomeScreen(
                                             summary = stringResource(R.string.summary_media_card_title_tap),
                                             enabled = hmcMusicIslandChecked
                                         )
+                                        SwitchPreference(
+                                            hmcIslandProgressGlowChecked,
+                                            { enabled ->
+                                                if (updateLockscreenProfile(context) {
+                                                        it.copy(islandProgressGlow = enabled)
+                                                    }
+                                                ) {
+                                                    hmcIslandProgressGlowChecked = enabled
+                                                }
+                                            },
+                                            stringResource(R.string.setting_island_progress_glow),
+                                            modifier = Modifier.searchRowAnchor(
+                                                SearchRowKeys.APPEARANCE_ISLAND_PROGRESS_GLOW
+                                            ),
+                                            summary = stringResource(R.string.summary_island_progress_glow),
+                                            enabled = hmcMusicIslandChecked
+                                        )
+                                        if (hmcIslandProgressGlowChecked) {
+                                            ArrowPreference(
+                                                title = stringResource(
+                                                    R.string.setting_island_progress_color
+                                                ),
+                                                modifier = Modifier.searchRowAnchor(
+                                                    SearchRowKeys.APPEARANCE_ISLAND_PROGRESS_COLOR
+                                                ),
+                                                summary = when {
+                                                    hmcIslandProgressColorChecked.isNotBlank() ->
+                                                        hmcIslandProgressColorChecked
+                                                    hmcIslandGlowCoverColorChecked ->
+                                                        stringResource(
+                                                            R.string.summary_island_progress_color_cover
+                                                        )
+                                                    else -> stringResource(R.string.option_default)
+                                                },
+                                                startAction = {
+                                                    ColorSwatch(
+                                                        argb = com.eza.hyperglow.root.aod
+                                                            .parseColorOrNull(
+                                                                hmcIslandProgressColorChecked
+                                                            ) ?: 0xFF5B8CFF.toInt()
+                                                    )
+                                                },
+                                                enabled = hmcMusicIslandChecked,
+                                                onClick = { showIslandProgressColorPicker = true }
+                                            )
+                                            SwitchPreference(
+                                                hmcIslandGlowCoverColorChecked,
+                                                { enabled ->
+                                                    if (updateLockscreenProfile(context) {
+                                                            it.copy(islandGlowCoverColor = enabled)
+                                                        }
+                                                    ) {
+                                                        hmcIslandGlowCoverColorChecked = enabled
+                                                    }
+                                                },
+                                                stringResource(R.string.setting_island_glow_cover_color),
+                                                modifier = Modifier.searchRowAnchor(
+                                                    SearchRowKeys.APPEARANCE_ISLAND_GLOW_COVER_COLOR
+                                                ),
+                                                summary = stringResource(
+                                                    R.string.summary_island_glow_cover_color
+                                                ),
+                                                enabled = hmcMusicIslandChecked
+                                            )
+                                            if (hmcIslandGlowCoverColorChecked) {
+                                                SwitchPreference(
+                                                    hmcIslandProgressGradientChecked,
+                                                    { enabled ->
+                                                        if (updateLockscreenProfile(context) {
+                                                                it.copy(islandProgressGradient = enabled)
+                                                            }
+                                                        ) {
+                                                            hmcIslandProgressGradientChecked = enabled
+                                                        }
+                                                    },
+                                                    stringResource(
+                                                        R.string.setting_island_progress_gradient
+                                                    ),
+                                                    modifier = Modifier.searchRowAnchor(
+                                                        SearchRowKeys.APPEARANCE_ISLAND_PROGRESS_GRADIENT
+                                                    ),
+                                                    summary = stringResource(
+                                                        R.string.summary_island_progress_gradient
+                                                    ),
+                                                    enabled = hmcMusicIslandChecked
+                                                )
+                                            }
+                                            OverlayDropdownPreference(
+                                                items = (0..6).map {
+                                                    stringResource(islandProgressStyleLabelRes(it))
+                                                },
+                                                selectedIndex = hmcIslandProgressStyleValue,
+                                                title = stringResource(
+                                                    R.string.setting_island_progress_style
+                                                ),
+                                                enabled = hmcMusicIslandChecked,
+                                                onSelectedIndexChange = { index ->
+                                                    val style = index.coerceIn(0, 6)
+                                                    if (updateLockscreenProfile(context) {
+                                                            it.copy(islandProgressStyle = style)
+                                                        }
+                                                    ) {
+                                                        hmcIslandProgressStyleValue = style
+                                                    }
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1147,6 +1290,16 @@ internal fun HomeScreen(
                                     title = stringResource(R.string.title_lyric_enhancement),
                                     summary = stringResource(R.string.summary_lyric_enhancement),
                                     onClick = onOpenLyricEnhancement
+                                )
+                                ArrowPreference(
+                                    title = stringResource(R.string.hmc_cache_title),
+                                    summary = stringResource(R.string.hmc_cache_entry_summary),
+                                    onClick = onOpenHmcLyricsCache
+                                )
+                                ArrowPreference(
+                                    title = stringResource(R.string.provider_pack_title),
+                                    summary = stringResource(R.string.provider_pack_entry_summary),
+                                    onClick = onOpenProviderPacks
                                 )
                             }
                         }
@@ -1817,6 +1970,34 @@ internal fun HomeScreen(
                 }
             }
         }
+    }
+
+    if (showIslandProgressColorPicker) {
+        ColorPickerDialog(
+            title = stringResource(R.string.setting_island_progress_color),
+            summary = stringResource(R.string.summary_island_progress_color),
+            currentArgb = com.eza.hyperglow.root.aod
+                .parseColorOrNull(hmcIslandProgressColorChecked) ?: 0xFF5B8CFF.toInt(),
+            onPick = { argb ->
+                val token = argbToColorToken(argb)
+                if (updateLockscreenProfile(context) {
+                        it.copy(islandProgressColor = token)
+                    }
+                ) {
+                    hmcIslandProgressColorChecked = token
+                }
+            },
+            onReset = {
+                if (updateLockscreenProfile(context) {
+                        it.copy(islandProgressColor = "")
+                    }
+                ) {
+                    hmcIslandProgressColorChecked = ""
+                }
+                showIslandProgressColorPicker = false
+            },
+            onDismiss = { showIslandProgressColorPicker = false }
+        )
     }
 
 }

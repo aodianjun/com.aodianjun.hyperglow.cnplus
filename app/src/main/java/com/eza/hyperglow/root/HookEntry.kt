@@ -2,6 +2,7 @@ package com.eza.hyperglow.root
 
 import android.app.Application
 import com.eza.hyperglow.BuildConfig
+import com.eza.hyperglow.provider.ProviderPackRuntime
 import com.eza.hyperglow.root.aod.AodBrightnessController
 import com.eza.hyperglow.root.aod.AodBrightnessHook
 import com.eza.hyperglow.root.aod.AodDisplayStateHook
@@ -15,6 +16,7 @@ import com.eza.hyperglow.root.aod.AodWakeBroker
 import com.eza.hyperglow.root.antifreeze.AntiFreezeHook
 import com.eza.hyperglow.root.capability.XiaomiCapabilityResolver
 import com.eza.hyperglow.root.capability.missingProbeNames
+import com.eza.hyperglow.root.bridge.LyriconCentralHost
 import com.eza.hyperglow.root.lockscreen.LockscreenSurfaceHook
 import com.eza.hyperglow.root.lockscreen.FingerprintHider
 import com.eza.hyperglow.root.lockscreen.ClockCollapseHook
@@ -92,6 +94,20 @@ class HookEntry : XposedModule() {
     }
 
     override fun onPackageLoaded(param: PackageLoadedParam) {
+        if (ProviderPackRuntime.isProviderTarget(param.packageName)) {
+            try {
+                val processName = runCatching { Application.getProcessName() }
+                    .getOrDefault(param.packageName)
+                ProviderPackRuntime.installIfAvailable(
+                    this,
+                    param.defaultClassLoader,
+                    param.packageName,
+                    processName,
+                )
+            } catch (error: Throwable) {
+                HookLogger.e(TAG, "provider pack runtime failed for ${param.packageName}", error)
+            }
+        }
         if (param.packageName == SYSTEM_SERVER_PACKAGE) {
             installAntiFreeze(param)
             return
@@ -149,6 +165,8 @@ class HookEntry : XposedModule() {
         AodLifetimeController.cancelPendingForReload()
         AodBrightnessController.cancelPendingForReload()
         AodOrientationMonitor.stop()
+        ProviderPackRuntime.releaseAll()
+        LyriconCentralHost.cancelPending()
         val retired = HookRegistry.retireGeneration()
         SymbolResolver.clearCaches()
         param.setSavedInstanceState(BuildConfig.VERSION_CODE)
@@ -193,7 +211,7 @@ class HookEntry : XposedModule() {
         } catch (error: Exception) {
             HookLogger.w(TAG, "spectrum loopback hooks unavailable after hot reload", error)
         }
-        SystemUiLifecycleHook.bootstrap(application)
+        SystemUiLifecycleHook.bootstrap(application, hotReload = true)
         HookLogger.bootstrap(
             TAG,
             "hot_reloaded unhooked=$unhooked active=${HookRegistry.activeCount()} " +

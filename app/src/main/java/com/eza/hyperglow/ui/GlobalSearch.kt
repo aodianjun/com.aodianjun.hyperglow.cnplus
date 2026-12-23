@@ -148,6 +148,16 @@ internal object SearchRowKeys {
     const val APPEARANCE_LYRIC_AUTO_SIZE = "appearance_lyric_auto_size"
     const val APPEARANCE_LYRIC_AUTO_SIZE_MIN = "appearance_lyric_auto_size_min"
     const val APPEARANCE_LYRIC_AUTO_SIZE_MAX = "appearance_lyric_auto_size_max"
+    const val APPEARANCE_LYRIC_TEXT_SHADOW = "appearance_lyric_text_shadow"
+    const val APPEARANCE_LYRIC_TEXT_SHADOW_OPACITY = "appearance_lyric_text_shadow_opacity"
+    const val APPEARANCE_LYRIC_TEXT_SHADOW_BLUR = "appearance_lyric_text_shadow_blur"
+    const val APPEARANCE_LYRIC_TEXT_SHADOW_OFFSET_X = "appearance_lyric_text_shadow_offset_x"
+    const val APPEARANCE_LYRIC_TEXT_SHADOW_OFFSET_Y = "appearance_lyric_text_shadow_offset_y"
+    const val APPEARANCE_LYRIC_ACTIVE_SUNG_OPACITY = "appearance_lyric_active_sung_opacity"
+    const val APPEARANCE_LYRIC_ACTIVE_UNSUNG_OPACITY = "appearance_lyric_active_unsung_opacity"
+    const val APPEARANCE_LYRIC_UNSUNG_OPACITY = "appearance_lyric_unsung_opacity"
+    const val APPEARANCE_LYRIC_SUNG_OPACITY = "appearance_lyric_sung_opacity"
+    const val APPEARANCE_LYRIC_GLASS_FONT = "appearance_lyric_glass_font"
     const val APPEARANCE_LYRIC_STYLE = "appearance_lyric_style"
     const val APPEARANCE_MULTI_LINE_HISTORY_LINES = "appearance_multi_line_history_lines"
     const val APPEARANCE_MULTI_LINE_NEXT_LINES = "appearance_multi_line_next_lines"
@@ -162,11 +172,15 @@ internal object SearchRowKeys {
     const val APPEARANCE_MULTI_LINE_ACTIVE_TEXT_SIZE = "appearance_multi_line_active_text_size"
     const val APPEARANCE_MULTI_LINE_INACTIVE_TEXT_SIZE =
         "appearance_multi_line_inactive_text_size"
-    const val APPEARANCE_MULTI_LINE_TEXT_SHADOW = "appearance_multi_line_text_shadow"
     const val APPEARANCE_CLOCK_COLLAPSE = "appearance_clock_collapse"
     const val APPEARANCE_MUSIC_ISLAND = "appearance_music_island"
     const val APPEARANCE_ISLAND_GESTURES = "appearance_island_gestures"
     const val APPEARANCE_MEDIA_CARD_TAP = "appearance_media_card_tap"
+    const val APPEARANCE_ISLAND_PROGRESS_GLOW = "appearance_island_progress_glow"
+    const val APPEARANCE_ISLAND_PROGRESS_COLOR = "appearance_island_progress_color"
+    const val APPEARANCE_ISLAND_GLOW_COVER_COLOR = "appearance_island_glow_cover_color"
+    const val APPEARANCE_ISLAND_PROGRESS_GRADIENT = "appearance_island_progress_gradient"
+    const val APPEARANCE_ISLAND_PROGRESS_STYLE = "appearance_island_progress_style"
     const val APPEARANCE_HIDE_FINGERPRINT = "appearance_hide_fingerprint"
     const val APPEARANCE_IMPORT_WORD_EFFECT = "appearance_import_word_effect"
     const val APPEARANCE_WORD_EFFECT_STUDIO = "appearance_word_effect_studio"
@@ -1071,6 +1085,88 @@ private val APPEARANCE_ROW_ENTRIES: List<GlobalSearchEntry> = listOf(
         SearchRowKeys.APPEARANCE_CUSTOM_FONT,
         "导入 自定义 字体 custom font import"
     ),
+    appearanceRow(
+        R.string.setting_lyric_text_shadow,
+        R.string.summary_lyric_text_shadow,
+        R.string.section_text_style,
+        GlobalSearchAnchor.APPEARANCE_TEXT_STYLE,
+        SearchRowKeys.APPEARANCE_LYRIC_TEXT_SHADOW,
+        "字体 文字 投影 阴影 阴影层 shadow font lyric"
+    ),
+    appearanceRow(
+        R.string.setting_lyric_text_shadow_opacity,
+        R.string.summary_lyric_text_shadow_opacity,
+        R.string.section_text_style,
+        GlobalSearchAnchor.APPEARANCE_TEXT_STYLE,
+        SearchRowKeys.APPEARANCE_LYRIC_TEXT_SHADOW_OPACITY,
+        "投影 阴影 不透明度 浓度 shadow opacity alpha"
+    ),
+    appearanceRow(
+        R.string.setting_lyric_text_shadow_blur,
+        R.string.summary_lyric_text_shadow_blur,
+        R.string.section_text_style,
+        GlobalSearchAnchor.APPEARANCE_TEXT_STYLE,
+        SearchRowKeys.APPEARANCE_LYRIC_TEXT_SHADOW_BLUR,
+        "投影 阴影 模糊 扩散 blur radius shadow"
+    ),
+    appearanceRow(
+        R.string.setting_lyric_text_shadow_offset_x,
+        R.string.summary_lyric_text_shadow_offset_x,
+        R.string.section_text_style,
+        GlobalSearchAnchor.APPEARANCE_TEXT_STYLE,
+        SearchRowKeys.APPEARANCE_LYRIC_TEXT_SHADOW_OFFSET_X,
+        "投影 阴影 水平 偏移 左右 offset x shadow"
+    ),
+    appearanceRow(
+        R.string.setting_lyric_text_shadow_offset_y,
+        R.string.summary_lyric_text_shadow_offset_y,
+        R.string.section_text_style,
+        GlobalSearchAnchor.APPEARANCE_TEXT_STYLE,
+        SearchRowKeys.APPEARANCE_LYRIC_TEXT_SHADOW_OFFSET_Y,
+        "投影 阴影 垂直 偏移 上下 offset y shadow"
+    ),
+    appearanceRow(
+        R.string.setting_lyric_active_sung_opacity,
+        R.string.summary_lyric_active_sung_opacity,
+        R.string.section_text_style,
+        GlobalSearchAnchor.APPEARANCE_TEXT_STYLE,
+        SearchRowKeys.APPEARANCE_LYRIC_ACTIVE_SUNG_OPACITY,
+        "在唱 已唱 不透明度 透明度 歌词 active sung opacity"
+    ),
+    appearanceRow(
+        R.string.setting_lyric_active_unsung_opacity,
+        R.string.summary_lyric_active_unsung_opacity,
+        R.string.section_text_style,
+        GlobalSearchAnchor.APPEARANCE_TEXT_STYLE,
+        SearchRowKeys.APPEARANCE_LYRIC_ACTIVE_UNSUNG_OPACITY,
+        "在唱 未唱 不透明度 透明度 歌词 active unsung opacity"
+    ),
+    appearanceRow(
+        R.string.setting_lyric_unsung_opacity,
+        R.string.summary_lyric_unsung_opacity,
+        R.string.section_text_style,
+        GlobalSearchAnchor.APPEARANCE_TEXT_STYLE,
+        SearchRowKeys.APPEARANCE_LYRIC_UNSUNG_OPACITY,
+        "未唱 歌词 不透明度 透明度 多行 unsung opacity",
+        lockscreenMultiLine = true
+    ),
+    appearanceRow(
+        R.string.setting_lyric_sung_opacity,
+        R.string.summary_lyric_sung_opacity,
+        R.string.section_text_style,
+        GlobalSearchAnchor.APPEARANCE_TEXT_STYLE,
+        SearchRowKeys.APPEARANCE_LYRIC_SUNG_OPACITY,
+        "已唱 歌词 不透明度 透明度 多行 sung opacity",
+        lockscreenMultiLine = true
+    ),
+    appearanceRow(
+        R.string.setting_lyric_glass_font,
+        R.string.summary_lyric_glass_font,
+        R.string.section_text_style,
+        GlobalSearchAnchor.APPEARANCE_TEXT_STYLE,
+        SearchRowKeys.APPEARANCE_LYRIC_GLASS_FONT,
+        "玻璃 字体 玻璃字 高光 渐变 glass font text"
+    ),
     appearanceChoiceRow(
         AodChoiceKind.WORD_ANIMATION,
         R.string.section_effects,
@@ -1169,7 +1265,8 @@ private val APPEARANCE_ROW_ENTRIES: List<GlobalSearchEntry> = listOf(
         R.string.section_spectrum,
         GlobalSearchAnchor.APPEARANCE_SPECTRUM,
         SearchRowKeys.APPEARANCE_SPECTRUM_BACKGROUND,
-        "频谱 背景 spectrum background"
+        "频谱 背景 spectrum background",
+        lockscreenMultiLine = false
     ),
     appearanceRow(
         R.string.setting_spectrum_opacity,
@@ -1373,17 +1470,6 @@ private val APPEARANCE_ROW_ENTRIES: List<GlobalSearchEntry> = listOf(
         appearanceSection = 1,
         lockscreenMultiLine = true
     ),
-    appearanceRow(
-        R.string.setting_multi_line_text_shadow,
-        R.string.summary_multi_line_text_shadow,
-        R.string.section_multi_line_layout,
-        GlobalSearchAnchor.APPEARANCE_MULTI_LINE_LAYOUT,
-        SearchRowKeys.APPEARANCE_MULTI_LINE_TEXT_SHADOW,
-        "多行 堆叠 文字 投影 阴影 shadow multi line",
-        appearanceSection = 1,
-        lockscreenMultiLine = true
-    ),
-
     // ---- 锁屏歌词卡片 ----
     appearanceRow(
         R.string.setting_show_lyric_card,
@@ -1470,7 +1556,8 @@ private val APPEARANCE_ROW_ENTRIES: List<GlobalSearchEntry> = listOf(
         GlobalSearchAnchor.APPEARANCE_BOTH_SURFACES,
         SearchRowKeys.APPEARANCE_CLOCK_COLLAPSE,
         "锁屏 时钟 收缩 歌词 隐藏 clock collapse",
-        appearanceSection = 1
+        appearanceSection = 1,
+        lockscreenMultiLine = true
     ),
     appearanceRow(
         R.string.setting_music_island,
@@ -1497,6 +1584,51 @@ private val APPEARANCE_ROW_ENTRIES: List<GlobalSearchEntry> = listOf(
         GlobalSearchAnchor.APPEARANCE_BOTH_SURFACES,
         SearchRowKeys.APPEARANCE_MEDIA_CARD_TAP,
         "锁屏 媒体卡 歌名 标题 点击 media card title tap",
+        appearanceSection = 1
+    ),
+    appearanceRow(
+        R.string.setting_island_progress_glow,
+        R.string.summary_island_progress_glow,
+        R.string.section_hmc_features,
+        GlobalSearchAnchor.APPEARANCE_BOTH_SURFACES,
+        SearchRowKeys.APPEARANCE_ISLAND_PROGRESS_GLOW,
+        "锁屏 媒体 胶囊 边缘 光效 进度条 播放 进度 glow progress",
+        appearanceSection = 1
+    ),
+    appearanceRow(
+        R.string.setting_island_progress_color,
+        R.string.summary_island_progress_color,
+        R.string.section_hmc_features,
+        GlobalSearchAnchor.APPEARANCE_BOTH_SURFACES,
+        SearchRowKeys.APPEARANCE_ISLAND_PROGRESS_COLOR,
+        "锁屏 媒体 胶囊 边缘 光效 进度条 颜色 color",
+        appearanceSection = 1
+    ),
+    appearanceRow(
+        R.string.setting_island_glow_cover_color,
+        R.string.summary_island_glow_cover_color,
+        R.string.section_hmc_features,
+        GlobalSearchAnchor.APPEARANCE_BOTH_SURFACES,
+        SearchRowKeys.APPEARANCE_ISLAND_GLOW_COVER_COLOR,
+        "锁屏 媒体 胶囊 边缘 光效 封面 色 cover color",
+        appearanceSection = 1
+    ),
+    appearanceRow(
+        R.string.setting_island_progress_gradient,
+        R.string.summary_island_progress_gradient,
+        R.string.section_hmc_features,
+        GlobalSearchAnchor.APPEARANCE_BOTH_SURFACES,
+        SearchRowKeys.APPEARANCE_ISLAND_PROGRESS_GRADIENT,
+        "锁屏 媒体 胶囊 边缘 光效 封面 渐变 gradient",
+        appearanceSection = 1
+    ),
+    appearanceRow(
+        R.string.setting_island_progress_style,
+        null,
+        R.string.section_hmc_features,
+        GlobalSearchAnchor.APPEARANCE_BOTH_SURFACES,
+        SearchRowKeys.APPEARANCE_ISLAND_PROGRESS_STYLE,
+        "锁屏 媒体 胶囊 边缘 光效 进度 轨道 样式 style",
         appearanceSection = 1
     ),
     appearanceRow(

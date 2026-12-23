@@ -97,15 +97,49 @@ internal object LyricGlowRenderer {
         sungColor: Int,
         glowColor: Int,
         glowEnabled: Boolean,
-        fillMode: String = FILL_LEFT_TO_RIGHT_WHOLE_BLOCK
+        fillMode: String = FILL_LEFT_TO_RIGHT_WHOLE_BLOCK,
+        glassFont: Boolean = false,
+        textShadow: Boolean = false,
+        textShadowStyle: LyricTextEffects.TextShadowStyle =
+            LyricTextEffects.TextShadowStyle(),
+        /** 在唱歌词未唱部分不透明度(0..100%);null = 历史默认 30%。 */
+        activeUnsungOpacityPercent: Int? = null,
+        /** 已唱歌词/在唱扫光不透明度(0..100%,默认 100)。 */
+        sungOpacityPercent: Int = 100
     ) {
         if (rows.isEmpty()) return
         val fm = paint.fontMetrics
         val haloRadius = paint.textSize * HALO_RADIUS_FRACTION
+        if (glassFont) {
+            LyricTextEffects.drawGlassHalo(canvas, paint, glowColor) {
+                rows.forEach { it.drawText(canvas, paint) }
+            }
+        }
+        if (textShadow) {
+            LyricTextEffects.drawShadow(canvas, paint, textShadowStyle) {
+                rows.forEach { it.drawText(canvas, paint) }
+            }
+        }
         // 行首/行尾 easeInOut 减速:与预览演示的扫光节奏一致。
         val eased = easeInOutCubic(progress.coerceIn(0f, 1f))
+        val sungOpacity = sungOpacityPercent.coerceIn(0, 100) / 100f
+        val effectiveSungColor = if (sungOpacity >= 0.999f) {
+            sungColor
+        } else {
+            Color.argb(
+                scaledAlpha(sungColor, sungOpacity),
+                Color.red(sungColor),
+                Color.green(sungColor),
+                Color.blue(sungColor)
+            )
+        }
+        val dimAlpha = if (activeUnsungOpacityPercent != null) {
+            scaledAlpha(sungColor, activeUnsungOpacityPercent.coerceIn(0, 100) / 100f)
+        } else {
+            scaledAlpha(sungColor, DIM_BASE_ALPHA / 255f)
+        }
         val dimColor = Color.argb(
-            scaledAlpha(sungColor, DIM_BASE_ALPHA / 255f),
+            dimAlpha,
             Color.red(sungColor),
             Color.green(sungColor),
             Color.blue(sungColor)
@@ -116,17 +150,23 @@ internal object LyricGlowRenderer {
         if (fillMode == "None") {
             paint.shader = null
             paint.setShadowLayer(0f, 0f, 0f, 0)
-            paint.color = sungColor
-            paint.alpha = Color.alpha(sungColor)
-            rows.forEach { it.drawText(canvas, paint) }
+            rows.forEach { row ->
+                paint.color = effectiveSungColor
+                paint.alpha = Color.alpha(effectiveSungColor)
+                LyricTextEffects.applyGlassFill(paint, row.baseline, glassFont)
+                row.drawText(canvas, paint)
+            }
             return
         }
 
         // Pass 1: 未唱 dim 底 —— sung 色 30% 不透明度整块绘制(alpha 内嵌于 color)
         paint.shader = null
         paint.setShadowLayer(0f, 0f, 0f, 0)
-        paint.color = dimColor
-        rows.forEach { it.drawText(canvas, paint) }
+        rows.forEach { row ->
+            paint.color = dimColor
+            LyricTextEffects.applyGlassFill(paint, row.baseline, glassFont)
+            row.drawText(canvas, paint)
+        }
 
         // "Top to bottom": 横向推进边自上而下扫过整块,边以上已亮、以下保持 dim 底。
         // 纵向几何唯一取共享纯函数 sharedBlockClipBottom,与预览同源。
@@ -139,9 +179,10 @@ internal object LyricGlowRenderer {
             if (glowEnabled) {
                 val glowSave = canvas.save()
                 canvas.clipRect(clipLeft, blockTop, clipRight, edge)
-                paint.color = sungColor
-                paint.alpha = Color.alpha(sungColor)
+                paint.color = effectiveSungColor
+                paint.alpha = Color.alpha(effectiveSungColor)
                 paint.setShadowLayer(haloRadius, 0f, 0f, glowColor)
+                LyricTextEffects.applyGlassStroke(paint, glassFont)
                 rows.forEach { it.drawText(canvas, paint) }
                 paint.setShadowLayer(0f, 0f, 0f, 0)
                 canvas.restoreToCount(glowSave)
@@ -149,9 +190,12 @@ internal object LyricGlowRenderer {
             val litSave = canvas.save()
             canvas.clipRect(clipLeft, blockTop, clipRight, edge)
             paint.shader = null
-            paint.color = sungColor
-            paint.alpha = Color.alpha(sungColor)
-            rows.forEach { it.drawText(canvas, paint) }
+            rows.forEach { row ->
+                paint.color = effectiveSungColor
+                paint.alpha = Color.alpha(effectiveSungColor)
+                LyricTextEffects.applyGlassFill(paint, row.baseline, glassFont)
+                row.drawText(canvas, paint)
+            }
             canvas.restoreToCount(litSave)
             return
         }
@@ -179,9 +223,10 @@ internal object LyricGlowRenderer {
                     clip.bottom
                 )
                 paint.shader = null
-                paint.color = sungColor
-                paint.alpha = Color.alpha(sungColor)
+                paint.color = effectiveSungColor
+                paint.alpha = Color.alpha(effectiveSungColor)
                 paint.setShadowLayer(paint.textSize * HALO_RADIUS_FRACTION, 0f, 0f, glowColor)
+                LyricTextEffects.applyGlassStroke(paint, glassFont)
                 row.drawText(canvas, paint)
                 paint.setShadowLayer(0f, 0f, 0f, 0)
                 canvas.restore()
@@ -189,7 +234,7 @@ internal object LyricGlowRenderer {
         }
 
         // Pass 3: 扫光亮部 —— band 左侧 CLAMP 常亮,白色峰值高光,后缘长拖尾渐隐
-        val shader = sweepShader(sungColor)
+        val shader = sweepShader(effectiveSungColor)
         rows.forEachIndexed { index, row ->
             val lp = rowProgress[index]
             if (lp <= 0f) return@forEachIndexed
@@ -200,11 +245,13 @@ internal object LyricGlowRenderer {
             sweepMatrix.postTranslate(sweepStart, 0f)
             shader.setLocalMatrix(sweepMatrix)
             paint.shader = shader
-            paint.color = sungColor
-            paint.alpha = Color.alpha(sungColor)
+            paint.color = effectiveSungColor
+            paint.alpha = Color.alpha(effectiveSungColor)
+            LyricTextEffects.applyGlassStroke(paint, glassFont)
             row.drawText(canvas, paint)
             paint.shader = null
         }
+        LyricTextEffects.resetTextStyle(paint)
     }
 
     /** 进度效果词表的默认值(整块连续横向扫光):空串/未知值均落此档。 */

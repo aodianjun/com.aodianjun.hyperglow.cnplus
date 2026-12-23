@@ -34,6 +34,52 @@ class SceneCompilerTest {
     }
 
     @Test
+    fun lyricTextEffectsCompileAndResolveLegacyShadow() {
+        val document = SceneCompiler.safeDefaultDocument()
+        val profiles = document.profiles.toMutableMap()
+        profiles[SceneCompiler.SURFACE_LOCKSCREEN] =
+            profiles.getValue(SceneCompiler.SURFACE_LOCKSCREEN).copy(
+                multiLineLyrics = true,
+                multiLineTextShadow = true,
+                lyricTextShadow = null,
+                lyricTextShadowOpacityPercent = 999,
+                lyricTextShadowBlurPercent = -5,
+                lyricTextShadowOffsetXPercent = 500,
+                lyricTextShadowOffsetYPercent = -999,
+                lyricActiveUnsungOpacityPercent = 999,
+                lyricUnsungOpacityPercent = -50,
+                lyricSungOpacityPercent = 150,
+                lyricGlassFont = true
+            )
+        profiles[SceneCompiler.SURFACE_AOD] =
+            profiles.getValue(SceneCompiler.SURFACE_AOD).copy(
+                lyricGlassFont = false
+            )
+        val compiled = SceneCompiler.compile(document.copy(profiles = profiles))
+        val lock = compiled.profiles.getValue(SceneCompiler.SURFACE_LOCKSCREEN)
+        val aod = compiled.profiles.getValue(SceneCompiler.SURFACE_AOD)
+        assertTrue(lock.lyricGlassFont)
+        assertTrue(lock.effectiveLyricTextShadow)
+        assertEquals(LYRIC_TEXT_SHADOW_OPACITY_MAX, lock.lyricTextShadowOpacityPercent)
+        assertEquals(LYRIC_TEXT_SHADOW_BLUR_MIN, lock.lyricTextShadowBlurPercent)
+        assertEquals(LYRIC_TEXT_SHADOW_OFFSET_X_MAX, lock.lyricTextShadowOffsetXPercent)
+        assertEquals(LYRIC_TEXT_SHADOW_OFFSET_Y_MIN, lock.lyricTextShadowOffsetYPercent)
+        assertEquals(LYRIC_LINE_OPACITY_MAX, lock.lyricActiveUnsungOpacityPercent)
+        assertEquals(LYRIC_LINE_OPACITY_MIN, lock.lyricUnsungOpacityPercent)
+        assertEquals(LYRIC_LINE_OPACITY_MAX, lock.lyricSungOpacityPercent)
+        assertFalse(aod.lyricGlassFont)
+        assertFalse(aod.effectiveLyricTextShadow)
+
+        profiles[SceneCompiler.SURFACE_LOCKSCREEN] =
+            profiles.getValue(SceneCompiler.SURFACE_LOCKSCREEN).copy(
+                lyricTextShadow = false
+            )
+        val off = SceneCompiler.compile(document.copy(profiles = profiles))
+            .profiles.getValue(SceneCompiler.SURFACE_LOCKSCREEN)
+        assertFalse(off.effectiveLyricTextShadow)
+    }
+
+    @Test
     fun spectrumSpecIsNormalizedAndWidgetFollowsToggle() {
         val document = SceneCompiler.safeDefaultDocument()
         val profiles = document.profiles.toMutableMap()

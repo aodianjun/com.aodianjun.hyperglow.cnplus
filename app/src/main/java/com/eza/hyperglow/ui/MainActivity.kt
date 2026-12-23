@@ -192,6 +192,12 @@ class MainActivity : ComponentActivity() {
                                                 onOpenLyricEnhancement = {
                                                     backStack.pushRoute(AppRoute.LyricEnhancement)
                                                 },
+                                                onOpenHmcLyricsCache = {
+                                                    backStack.pushRoute(AppRoute.HmcLyricsCache)
+                                                },
+                                                onOpenProviderPacks = {
+                                                    backStack.pushRoute(AppRoute.ProviderPacks)
+                                                },
                                                 floatingNavBar = appAppearance.floatingNavBar,
                                                 predictiveBackEnabled = predictiveBackEnabled,
                                                 onPredictiveBackChanged = { enabled ->
@@ -303,6 +309,16 @@ class MainActivity : ComponentActivity() {
                                     }
                                     entry<AppRoute.PluginChainCache> {
                                         PluginChainCacheScreen(
+                                            onBack = { backStack.popRoute() }
+                                        )
+                                    }
+                                    entry<AppRoute.HmcLyricsCache> {
+                                        HmcLyricsCacheScreen(
+                                            onBack = { backStack.popRoute() }
+                                        )
+                                    }
+                                    entry<AppRoute.ProviderPacks> {
+                                        ProviderPackScreen(
                                             onBack = { backStack.popRoute() }
                                         )
                                     }

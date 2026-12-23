@@ -6,6 +6,7 @@ import android.os.Looper
 import com.eza.hyperglow.root.capability.XiaomiCapabilityResolver
 import com.eza.hyperglow.root.aod.AodPowerCoordinator
 import com.eza.hyperglow.root.aod.AodWakeBroker
+import com.eza.hyperglow.root.bridge.LyriconCentralHost
 import com.eza.hyperglow.root.projection.SystemUiLyricProjectionRuntime
 import com.eza.hyperglow.root.symbols.SymbolRequest
 import com.eza.hyperglow.root.symbols.SymbolResolver
@@ -114,7 +115,7 @@ internal object SystemUiLifecycleHook {
     }
 
     /** Re-runs the application-create bootstrap for a re-derived host, e.g. after hot reload. */
-    fun bootstrap(application: Application) {
+    fun bootstrap(application: Application, hotReload: Boolean = false) {
         XiaomiCapabilityResolver.observeContext(application)
         SymbolResolver.observeContext(application)
         // 唤醒 broker 的电源管理器在此播种:交互性判断不再依赖观测到 DozeTriggers 实例,
@@ -124,6 +125,11 @@ internal object SystemUiLifecycleHook {
         HookLogger.bootstrap(TAG, "systemui_projection_bootstrapped")
         SystemUiLyricProjectionRuntime.projection.attach(AodPowerCoordinator, application)
         HookLogger.bootstrap(TAG, "systemui_power_subscriber_attached")
+        // 内置 Lyricon Central:独立 Lyricon 模块存在时经协议探测自动退让；无外部 Central 时
+        // 由本模块承担，现有 Provider 与 App 进程的 LyriconSubscriber 无需额外安装。
+        runCatching {
+            LyriconCentralHost.ensureStarted(application, hotReload = hotReload)
+        }.onFailure { HookLogger.w(TAG, "lyricon_central_start_failed", it) }
     }
 
     private object ApplicationCreateHooker : Hooker {

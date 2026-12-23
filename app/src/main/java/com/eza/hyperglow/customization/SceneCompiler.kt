@@ -24,8 +24,30 @@ object SceneCompiler {
         } else {
             safeDefaultDocument()
         }
-        val lockscreenSource = (source.profiles[SURFACE_LOCKSCREEN] ?: safeLockscreenProfile())
+        val baseLockscreenSource = (source.profiles[SURFACE_LOCKSCREEN] ?: safeLockscreenProfile())
             .withDocumentDefaults(source)
+        val multiLockscreenRaw = (source.profiles[SURFACE_LOCKSCREEN_MULTI]
+            ?: baseLockscreenSource).withDocumentDefaults(source)
+        // Original lyrics and multi-line lyrics keep independent appearance profiles in the
+        // document. The compiled lockscreen profile is the active mode only; shared HMC /
+        // capsule behavior lives on the base lockscreen profile.
+        val lockscreenSource = if (baseLockscreenSource.multiLineLyrics) {
+            multiLockscreenRaw.copy(
+                enabled = baseLockscreenSource.enabled,
+                multiLineLyrics = baseLockscreenSource.multiLineLyrics,
+                clockCollapse = baseLockscreenSource.clockCollapse,
+                musicIsland = baseLockscreenSource.musicIsland,
+                islandGestures = baseLockscreenSource.islandGestures,
+                mediaCardTitleTap = baseLockscreenSource.mediaCardTitleTap,
+                islandProgressGlow = baseLockscreenSource.islandProgressGlow,
+                islandGlowCoverColor = baseLockscreenSource.islandGlowCoverColor,
+                islandProgressGradient = baseLockscreenSource.islandProgressGradient,
+                islandProgressColor = baseLockscreenSource.islandProgressColor,
+                islandProgressStyle = baseLockscreenSource.islandProgressStyle
+            )
+        } else {
+            baseLockscreenSource
+        }
         val aodSource = (source.profiles[SURFACE_AOD] ?: safeAodProfile())
             .withDocumentDefaults(source)
         val linkedBase = aodSource.takeIf { source.linkSurfaces }
@@ -66,10 +88,25 @@ object SceneCompiler {
                 multiLineInactiveTextSizePercent =
                     lockscreenSource.multiLineInactiveTextSizePercent,
                 multiLineTextShadow = lockscreenSource.multiLineTextShadow,
+                lyricTextShadow = lockscreenSource.lyricTextShadow,
+                lyricTextShadowOpacityPercent = lockscreenSource.lyricTextShadowOpacityPercent,
+                lyricTextShadowBlurPercent = lockscreenSource.lyricTextShadowBlurPercent,
+                lyricTextShadowOffsetXPercent = lockscreenSource.lyricTextShadowOffsetXPercent,
+                lyricTextShadowOffsetYPercent = lockscreenSource.lyricTextShadowOffsetYPercent,
+                lyricActiveSungOpacityPercent = lockscreenSource.lyricActiveSungOpacityPercent,
+                lyricActiveUnsungOpacityPercent = lockscreenSource.lyricActiveUnsungOpacityPercent,
+                lyricUnsungOpacityPercent = lockscreenSource.lyricUnsungOpacityPercent,
+                lyricSungOpacityPercent = lockscreenSource.lyricSungOpacityPercent,
+                lyricGlassFont = lockscreenSource.lyricGlassFont,
                 clockCollapse = lockscreenSource.clockCollapse,
                 musicIsland = lockscreenSource.musicIsland,
                 islandGestures = lockscreenSource.islandGestures,
-                mediaCardTitleTap = lockscreenSource.mediaCardTitleTap
+                mediaCardTitleTap = lockscreenSource.mediaCardTitleTap,
+                islandProgressGlow = lockscreenSource.islandProgressGlow,
+                islandGlowCoverColor = lockscreenSource.islandGlowCoverColor,
+                islandProgressGradient = lockscreenSource.islandProgressGradient,
+                islandProgressColor = lockscreenSource.islandProgressColor,
+                islandProgressStyle = lockscreenSource.islandProgressStyle
             ) ?: lockscreenSource
         )
         val aod = compileProfile(SURFACE_AOD, aodSource)
@@ -170,6 +207,16 @@ object SceneCompiler {
         return finalizeCompiled(base) ?: error("Safe customization exceeds hard limit")
     }
 
+    /** Canonicalizes one raw profile without switching the document's active mode. */
+    internal fun canonicalizeSurfaceProfile(
+        document: CustomizationDocument,
+        surface: String,
+        profile: SurfaceProfile
+    ): SurfaceProfile {
+        val compiled = compileProfile(surface, profile.withDocumentDefaults(document))
+        return with(CustomizationRepository) { compiled.toSurfaceProfile() }
+    }
+
     private fun compileProfile(surface: String, profile: SurfaceProfile): CompiledSurfaceProfile {
         val aod = surface == SURFACE_AOD
         // per-surface 歌曲信息内容:未显式设置(null)时由 withDocumentDefaults 预填文档级默认值;
@@ -241,6 +288,32 @@ object SceneCompiler {
             lyricAutoSizeMaxPercent = normalizeLyricAutoSizeMaxPercent(
                 profile.lyricAutoSizeMaxPercent
             ),
+            lyricTextShadow = profile.lyricTextShadow,
+            lyricTextShadowOpacityPercent = normalizeLyricTextShadowOpacityPercent(
+                profile.lyricTextShadowOpacityPercent
+            ),
+            lyricTextShadowBlurPercent = normalizeLyricTextShadowBlurPercent(
+                profile.lyricTextShadowBlurPercent
+            ),
+            lyricTextShadowOffsetXPercent = normalizeLyricTextShadowOffsetXPercent(
+                profile.lyricTextShadowOffsetXPercent
+            ),
+            lyricTextShadowOffsetYPercent = normalizeLyricTextShadowOffsetYPercent(
+                profile.lyricTextShadowOffsetYPercent
+            ),
+            lyricActiveSungOpacityPercent = normalizeLyricLineOpacityPercent(
+                profile.lyricActiveSungOpacityPercent
+            ),
+            lyricActiveUnsungOpacityPercent = normalizeLyricLineOpacityPercent(
+                profile.lyricActiveUnsungOpacityPercent
+            ),
+            lyricUnsungOpacityPercent = normalizeLyricLineOpacityPercent(
+                profile.lyricUnsungOpacityPercent
+            ),
+            lyricSungOpacityPercent = normalizeLyricLineOpacityPercent(
+                profile.lyricSungOpacityPercent
+            ),
+            lyricGlassFont = profile.lyricGlassFont,
             lyricLineLimit = normalizeLyricLineLimit(profile.lyricLineLimit),
             showNextLine = profile.showNextLine,
             secondaryNextLine = profile.secondaryNextLine,
@@ -317,6 +390,11 @@ object SceneCompiler {
             musicIsland = profile.musicIsland ?: profile.multiLineLyrics,
             islandGestures = profile.islandGestures ?: profile.multiLineLyrics,
             mediaCardTitleTap = profile.mediaCardTitleTap ?: profile.multiLineLyrics,
+            islandProgressGlow = profile.islandProgressGlow,
+            islandGlowCoverColor = profile.islandGlowCoverColor,
+            islandProgressGradient = profile.islandProgressGradient,
+            islandProgressColor = normalizeIslandProgressColor(profile.islandProgressColor),
+            islandProgressStyle = normalizeIslandProgressStyle(profile.islandProgressStyle),
             // 自定义效果随配置 JSON 下发;非法规格静默丢弃并回落内置档,不阻断整份配置。
             wordEffect = normalizeWordEffectSpec(profile.wordEffect),
             glow = if (profile.glow == "On") "On" else "Off",
@@ -396,6 +474,7 @@ object SceneCompiler {
     /** 息屏歌词块固定高度档位(此前高度设置的最小可选值)。 */
     const val AOD_FIXED_MAX_HEIGHT_FRACTION = 0.3f
     const val SURFACE_LOCKSCREEN = "lockscreen"
+    const val SURFACE_LOCKSCREEN_MULTI = "lockscreen_multi"
     const val SURFACE_AOD = "aod"
 
     val KNOWN_WIDGETS = setOf("lyrics", "metadata", "media_progress", "spectrum")

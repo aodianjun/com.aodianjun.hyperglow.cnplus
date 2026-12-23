@@ -187,23 +187,35 @@ internal class MiniPlayerView(context: Context) : FrameLayout(context) {
     private var tracking = false
     private var toggleShown = true
     private var lastHeightRadiusDp = 27f
+    /** 只有媒体胶囊显示边缘光效进度条;通知胶囊不显示。 */
+    private var edgeProgressAllowed = false
+
+    private val capsuleOutlineProvider = object : ViewOutlineProvider() {
+        override fun getOutline(view: View, outline: Outline) {
+            val w = this@MiniPlayerView.width
+            val h = this@MiniPlayerView.height
+            if (w <= 0 || h <= 0) {
+                outline.setEmpty()
+                return
+            }
+            val radius = (if (morphing) morphRadius else h / 2f)
+                .coerceIn(0f, min(w, h) / 2f)
+            outline.setRoundRect(0, 0, w, h, radius)
+        }
+    }
 
     init {
-        clipToOutline = true
+        // 胶囊材质和内容各自裁圆角,根 View 不再按 outline 裁剪,这样边缘光效可以画到材质外侧。
+        clipToOutline = false
         outlineAmbientShadowColor = Color.TRANSPARENT
         outlineSpotShadowColor = Color.TRANSPARENT
-        // A pill at rest; during a morph, the container's own corner. The material layer shares
-        // it, so the glass is cut to the same shape as the frame it fills.
-        outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: Outline) {
-                outline.setRoundRect(0, 0, view.width, view.height,
-                    if (morphing) morphRadius else view.height / 2f)
-            }
-        }
+        outlineProvider = capsuleOutlineProvider
         materialLayer.scaleType = ImageView.ScaleType.FIT_XY
         materialLayer.clipToOutline = true
-        materialLayer.shape = outlineProvider
+        materialLayer.shape = capsuleOutlineProvider
         addView(materialLayer, LayoutParams(-1, -1))
+        content.clipToOutline = true
+        content.outlineProvider = capsuleOutlineProvider
         addView(content, LayoutParams(-1, -1))
         artwork.scaleType = ImageView.ScaleType.CENTER_CROP
         slot.clipToOutline = true
@@ -416,6 +428,18 @@ internal class MiniPlayerView(context: Context) : FrameLayout(context) {
         slot.background = if (bare) null else rounded(Color.rgb(55, 55, 55), artworkRadiusPx)
         artwork.scaleType = if (bare) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
     }
+
+    /** 媒体胶囊(true)才绘制边缘光效进度条;通知胶囊(false)不绘制。 */
+    fun setEdgeProgressAllowed(allowed: Boolean) {
+        if (edgeProgressAllowed == allowed) return
+        edgeProgressAllowed = allowed
+        invalidate()
+    }
+
+    /** Whether the overlay may currently trace this capsule (media only, resting on screen). */
+    internal fun isEdgeProgressDrawable(): Boolean =
+        edgeProgressAllowed && !morphing && isAttachedToWindow &&
+            visibility == View.VISIBLE && transitionAlpha > 0.02f
 
     /** The button's face a focus notification gave it, by key: rebuilt only when it changes. */
     private var toggleFaceKey: String? = null
@@ -673,6 +697,7 @@ internal class MiniPlayerView(context: Context) : FrameLayout(context) {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (!morphing && w > 1 && h > 1 && (oldw <= 1 || oldh <= 1)) materialAgain?.invoke()
+        content.invalidateOutline()
     }
 
     private fun finish() {
@@ -863,6 +888,9 @@ internal class MiniPlayerView(context: Context) : FrameLayout(context) {
         if (rounded && !resized) traced("MC f.outline") {
             invalidateOutline()
             materialLayer.invalidateOutline()
+            content.invalidateOutline()
+        } else if (resized && content.width > 0) {
+            content.invalidateOutline()
         }
     }
 
@@ -977,6 +1005,10 @@ internal class MiniPlayerView(context: Context) : FrameLayout(context) {
         if (transitionAlpha <= 0f) return
         super.dispatchDraw(canvas)
     }
+
+    /** 边缘光效进度条需要跟随胶囊当前的圆角半径(胶囊态为高度一半，变形中取 morphRadius)。 */
+    internal fun capsuleCornerRadius(): Float =
+        if (morphing) morphRadius else height / 2f
 
     fun setContentAlpha(alpha: Float) {
         val a = alpha.coerceIn(0f, 1f)

@@ -437,13 +437,28 @@ internal object ConfigPresetStore {
             multiLineActiveTextSizePercent = currentProfile.multiLineActiveTextSizePercent,
             multiLineInactiveTextSizePercent = currentProfile.multiLineInactiveTextSizePercent,
             multiLineTextShadow = currentProfile.multiLineTextShadow,
+            lyricTextShadow = currentProfile.lyricTextShadow,
+            lyricTextShadowOpacityPercent = currentProfile.lyricTextShadowOpacityPercent,
+            lyricTextShadowBlurPercent = currentProfile.lyricTextShadowBlurPercent,
+            lyricTextShadowOffsetXPercent = currentProfile.lyricTextShadowOffsetXPercent,
+            lyricTextShadowOffsetYPercent = currentProfile.lyricTextShadowOffsetYPercent,
+            lyricActiveSungOpacityPercent = currentProfile.lyricActiveSungOpacityPercent,
+            lyricActiveUnsungOpacityPercent = currentProfile.lyricActiveUnsungOpacityPercent,
+            lyricUnsungOpacityPercent = currentProfile.lyricUnsungOpacityPercent,
+            lyricSungOpacityPercent = currentProfile.lyricSungOpacityPercent,
+            lyricGlassFont = currentProfile.lyricGlassFont,
             clockCollapse = keep(currentProfile.clockCollapse, presetProfile.clockCollapse),
             musicIsland = keep(currentProfile.musicIsland, presetProfile.musicIsland),
             islandGestures = keep(currentProfile.islandGestures, presetProfile.islandGestures),
             mediaCardTitleTap = keep(
                 currentProfile.mediaCardTitleTap,
                 presetProfile.mediaCardTitleTap
-            )
+            ),
+            islandProgressGlow = currentProfile.islandProgressGlow,
+            islandGlowCoverColor = currentProfile.islandGlowCoverColor,
+            islandProgressGradient = currentProfile.islandProgressGradient,
+            islandProgressColor = currentProfile.islandProgressColor,
+            islandProgressStyle = currentProfile.islandProgressStyle
         )
         if (merged == presetProfile) return decoded
         return decoded.copy(

@@ -118,6 +118,70 @@ class LinkageTransitionModelsTest {
     }
 
     @Test
+    fun interactiveDisplayKeepsLockscreenAuthoritativeWhenAodViewIsAttached() {
+        val machine = LinkageStateMachine()
+        machine.attach(LyricSurfaceKind.LOCKSCREEN)
+        machine.onDisplayState(2)
+        machine.attach(LyricSurfaceKind.AOD)
+
+        assertEquals(LinkageTransitionState.LOCKSCREEN, machine.state)
+        assertEquals(
+            LinkageSceneRole.AUTHORITATIVE,
+            machine.authority.roleOf(LyricSurfaceKind.LOCKSCREEN)
+        )
+        assertEquals(LinkageSceneRole.INACTIVE, machine.authority.roleOf(LyricSurfaceKind.AOD))
+    }
+
+    @Test
+    fun interactiveDisplayOwnsLockscreenWhenAodAttachedFirst() {
+        val machine = LinkageStateMachine()
+        machine.attach(LyricSurfaceKind.AOD)
+        machine.onDisplayState(2)
+        machine.attach(LyricSurfaceKind.LOCKSCREEN)
+
+        assertEquals(LinkageTransitionState.LOCKSCREEN, machine.state)
+        assertEquals(
+            LinkageSceneRole.AUTHORITATIVE,
+            machine.authority.roleOf(LyricSurfaceKind.LOCKSCREEN)
+        )
+    }
+
+    @Test
+    fun displayStateSwitchesStableAuthorityBetweenLockscreenAndAod() {
+        val machine = LinkageStateMachine()
+        machine.attach(LyricSurfaceKind.LOCKSCREEN)
+        machine.attach(LyricSurfaceKind.AOD)
+        assertEquals(LyricSurfaceKind.AOD, machine.authority.stableSurface)
+
+        assertTrue(machine.onDisplayState(2))
+        assertEquals(LinkageTransitionState.LOCKSCREEN, machine.state)
+        assertEquals(
+            LinkageSceneRole.AUTHORITATIVE,
+            machine.authority.roleOf(LyricSurfaceKind.LOCKSCREEN)
+        )
+        assertFalse(machine.onDisplayState(2))
+
+        assertTrue(machine.onDisplayState(3))
+        assertEquals(LinkageTransitionState.AOD, machine.state)
+        assertEquals(LinkageSceneRole.AUTHORITATIVE, machine.authority.roleOf(LyricSurfaceKind.AOD))
+    }
+
+    @Test
+    fun displayStateDoesNotInterruptActiveTransitionAuthority() {
+        val machine = LinkageStateMachine()
+        machine.attach(LyricSurfaceKind.LOCKSCREEN)
+        machine.attach(LyricSurfaceKind.AOD)
+        val token = machine.linkage(toLockscreen = false)
+
+        assertFalse(machine.onDisplayState(2))
+        assertEquals(LinkageTransitionState.TO_AOD, machine.state)
+        assertEquals(LyricSurfaceKind.LOCKSCREEN, machine.authority.transitionSource)
+        assertEquals(LyricSurfaceKind.AOD, machine.authority.transitionTarget)
+        assertTrue(machine.targetReady(token))
+        assertEquals(LinkageSceneRole.AUTHORITATIVE, machine.authority.roleOf(LyricSurfaceKind.AOD))
+    }
+
+    @Test
     fun reverseSettleRetiresAodAuthorityAndNativeFailureOwnsNoModuleScene() {
         val machine = LinkageStateMachine()
         machine.attach(LyricSurfaceKind.AOD)

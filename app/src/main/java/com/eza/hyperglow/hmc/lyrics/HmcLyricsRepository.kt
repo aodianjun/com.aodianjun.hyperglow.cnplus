@@ -81,6 +81,38 @@ internal object HmcLyricsRepository {
     /** Blocking: the caller is already on a worker. Returns null when nothing timed was found. */
     fun fetch(context: Context, controller: MediaController, track: HmcTrack): HmcLyrics? {
         cached(track)?.let { return it }
+        val app = context.applicationContext ?: context
+        HmcLyricsCache.lookup(app, track)?.let { raw ->
+            val restored = parse(raw.body, raw.translation, raw.roma, raw.source, raw.detail)
+            if (restored != null) {
+                AppLog.i(TAG, "cache hit ${track.pkg} '${track.title}' -> ${raw.source}")
+                remember(track, restored)
+                return restored
+            }
+            HmcLyricsCache.remove(app, track.playbackKey)
+        }
+        val resolved = lookupSources(context, controller, track) ?: return null
+        // 本地文件歌词不持久化：文件本身就在设备上，改了文件不应读到 7 天旧稿。
+        if (resolved.raw.source != "local") {
+            HmcLyricsCache.store(app, track, resolved.raw)
+        }
+        remember(track, resolved.parsed)
+        return resolved.parsed
+    }
+
+    private data class ResolvedLyrics(
+        val raw: HmcRawLyrics,
+        val parsed: HmcLyrics,
+    )
+
+    /**
+     * 按原链路顺序逐源尝试；每个候选都先解析校验，失败才落到下一源（与有无持久缓存无关）。
+     */
+    private fun lookupSources(
+        context: Context,
+        controller: MediaController,
+        track: HmcTrack,
+    ): ResolvedLyrics? {
         val dir = AmllDatabase.dirForPackage(track.pkg)
         val id = track.mediaId
         val streaming = isStreaming(track.pkg)
@@ -88,15 +120,15 @@ internal object HmcLyricsRepository {
         // A file player's own file outranks every catalogue: it is the lyric the person chose
         // to keep with the recording. A streaming player's file is read only as the last net.
         if (!streaming) {
-            local(context, controller)?.let { remember(track, it); return it }
+            local(context, controller)?.let(::resolve)?.let { return it }
         }
 
         if (dir != null && id != null) {
             AmllDatabase.lookup(dir, id)?.let { body ->
-                parse(body, null, null, "amll/$dir", id)?.let { remember(track, it); return it }
+                resolve(HmcRawLyrics(body, null, null, "amll/$dir", id))?.let { return it }
             }
             TtmlHub.lookup(context, dir, id)?.let { body ->
-                parse(body, null, null, "ttmlhub/$dir", id)?.let { remember(track, it); return it }
+                resolve(HmcRawLyrics(body, null, null, "ttmlhub/$dir", id))?.let { return it }
             }
         }
 
@@ -104,20 +136,31 @@ internal object HmcLyricsRepository {
         if (query != null) {
             val found = OnlineLyrics.first(track.pkg, query) ?: OnlineLyrics.rest(track.pkg, query)
             if (found != null) {
-                parse(found.body, found.translation, found.roma, found.who(), found.id ?: "")
-                    ?.let { remember(track, it); return it }
+                val raw = HmcRawLyrics(
+                    body = found.body,
+                    translation = found.translation,
+                    roma = found.roma,
+                    source = found.who(),
+                    detail = found.id ?: "",
+                )
+                resolve(raw)?.let { return it }
             }
         }
 
         if (streaming) {
-            local(context, controller)?.let { remember(track, it); return it }
+            local(context, controller)?.let(::resolve)?.let { return it }
         }
         return null
     }
 
-    private fun local(context: Context, controller: MediaController): HmcLyrics? {
+    private fun resolve(raw: HmcRawLyrics): ResolvedLyrics? {
+        val parsed = parse(raw.body, raw.translation, raw.roma, raw.source, raw.detail) ?: return null
+        return ResolvedLyrics(raw, parsed)
+    }
+
+    private fun local(context: Context, controller: MediaController): HmcRawLyrics? {
         val found = runCatching { LocalLyrics.load(context, controller) }.getOrNull() ?: return null
-        return parse(found.body, null, null, "local", found.how ?: found.path ?: "")
+        return HmcRawLyrics(found.body, null, null, "local", found.how ?: found.path ?: "")
     }
 
     private fun parse(

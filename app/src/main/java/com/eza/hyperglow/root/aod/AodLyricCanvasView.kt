@@ -1633,7 +1633,7 @@ internal class AodLyricCanvasView(
             ) {
                 staticSecondaryTextFactor(snapshot.content.secondaryTextBright)
             } else {
-                staticNextLineTextFactor()
+                unsungLineOpacity(snapshot.content)
             }
         )
         val placement = lineTransitionMovePlacement(
@@ -2364,23 +2364,25 @@ internal class AodLyricCanvasView(
                 ),
                 content.nextLineAux
             )
-            setTextAlpha(
-                positioned.row.paint,
+            val nextColor = secondLineColorArgb(
                 if (secondaryForm) {
-                    staticSecondaryTextFactor(bright)
+                    SecondLinePresentation.AS_SECONDARY
                 } else {
-                    staticNextLineTextFactor()
+                    SecondLinePresentation.STANDALONE
                 },
-                1f,
-                secondLineColorArgb(
-                    if (secondaryForm) {
-                        SecondLinePresentation.AS_SECONDARY
-                    } else {
-                        SecondLinePresentation.STANDALONE
-                    },
-                    resolvedPalette
-                )
+                resolvedPalette
             )
+            if (secondaryForm) {
+                setTextAlpha(
+                    positioned.row.paint,
+                    staticSecondaryTextFactor(bright),
+                    1f,
+                    nextColor
+                )
+            } else {
+                positioned.row.paint.color = nextColor
+                positioned.row.paint.alpha = scaledAlpha(nextColor, unsungLineOpacity(content))
+            }
         } else {
             setTextAlpha(
                 positioned.row.paint,
@@ -2512,7 +2514,10 @@ internal class AodLyricCanvasView(
                     glowEnabled = content.glowMode != "Off",
                     betterLyrics = betterLyrics,
                     sinkPx = sinkPx,
-                    alphaFactor = alphaFactor
+                    alphaFactor = alphaFactor,
+                    glassFont = content.lyricGlassFont,
+                    textShadow = content.lyricTextShadow,
+                    textShadowStyle = content.lyricTextShadowStyle
                 )
             }
             precedingWidth += line.width
@@ -3801,7 +3806,23 @@ internal class AodLyricCanvasView(
                     val paint = line.paint ?: originalPaint
                     paint.shader = null
                     paint.setShadowLayer(0f, 0f, 0f, 0)
-                    setTextAlpha(paint, 1f, 1f, resolvedPalette.sungText)
+                    setTextAlpha(
+                        paint,
+                        1f,
+                        content.lyricActiveSungOpacityPercent.coerceIn(0, 100) / 100f,
+                        resolvedPalette.sungText
+                    )
+                    if (content.lyricGlassFont) {
+                        LyricTextEffects.drawGlassHalo(canvas, paint, resolvedPalette.glow) {
+                            drawOriginalText(canvas, line, lineBaseline, paint)
+                        }
+                    }
+                    if (content.lyricTextShadow) {
+                        LyricTextEffects.drawShadow(canvas, paint, content.lyricTextShadowStyle) {
+                            drawOriginalText(canvas, line, lineBaseline, paint)
+                        }
+                    }
+                    LyricTextEffects.applyGlassFill(paint, lineBaseline, content.lyricGlassFont)
                     drawOriginalText(canvas, line, lineBaseline, paint)
                     if (lineClipSave != -1) canvas.restoreToCount(lineClipSave)
                     precedingRuby += line.rubyHeight
@@ -3934,7 +3955,23 @@ internal class AodLyricCanvasView(
             val paint = line.paint ?: originalPaint
             paint.shader = null
             paint.setShadowLayer(0f, 0f, 0f, 0)
-            setTextAlpha(paint, 1f, 1f, resolvedPalette.sungText)
+            setTextAlpha(
+                        paint,
+                        1f,
+                        content.lyricActiveSungOpacityPercent.coerceIn(0, 100) / 100f,
+                        resolvedPalette.sungText
+                    )
+            if (content.lyricGlassFont) {
+                LyricTextEffects.drawGlassHalo(canvas, paint, resolvedPalette.glow) {
+                    drawOriginalText(canvas, line, lineBaseline, paint)
+                }
+            }
+            if (content.lyricTextShadow) {
+                LyricTextEffects.drawShadow(canvas, paint, content.lyricTextShadowStyle) {
+                    drawOriginalText(canvas, line, lineBaseline, paint)
+                }
+            }
+            LyricTextEffects.applyGlassFill(paint, lineBaseline, content.lyricGlassFont)
             drawOriginalText(canvas, line, lineBaseline, paint)
             precedingRuby += line.rubyHeight
             lineIndex++
@@ -4180,7 +4217,20 @@ internal class AodLyricCanvasView(
         row.paint.shader = null
         row.paint.clearShadowLayer()
         row.lines.forEachIndexed { index, line ->
-            canvas.drawText(line.text, line.startX, baseline + index * row.lineHeight, row.paint)
+            val lineBaseline = baseline + index * row.lineHeight
+            if (content.lyricGlassFont) {
+                LyricTextEffects.drawGlassHalo(canvas, row.paint, resolvedPalette.glow) {
+                    canvas.drawText(line.text, line.startX, lineBaseline, row.paint)
+                }
+            }
+            if (content.lyricTextShadow) {
+                LyricTextEffects.drawShadow(canvas, row.paint, content.lyricTextShadowStyle) {
+                    canvas.drawText(line.text, line.startX, lineBaseline, row.paint)
+                }
+            }
+            row.paint.shader = null
+            LyricTextEffects.applyGlassFill(row.paint, lineBaseline, content.lyricGlassFont)
+            canvas.drawText(line.text, line.startX, lineBaseline, row.paint)
         }
     }
 
@@ -4274,8 +4324,14 @@ internal class AodLyricCanvasView(
             sungColor = resolvedPalette.sungText,
             glowColor = resolvedPalette.glow,
             glowEnabled = content.glowMode != "Off",
-            fillMode = fillMode
+            fillMode = fillMode,
+            glassFont = content.lyricGlassFont,
+            textShadow = content.lyricTextShadow,
+            textShadowStyle = content.lyricTextShadowStyle,
+            activeUnsungOpacityPercent = content.lyricActiveUnsungOpacityPercent,
+            sungOpacityPercent = content.lyricActiveSungOpacityPercent
         )
+        LyricTextEffects.resetTextStyle(originalPaint)
         if (outerClip != -1) canvas.restoreToCount(outerClip)
     }
 
@@ -4516,7 +4572,12 @@ internal class AodLyricCanvasView(
                 betterLyrics = betterLyrics,
                 sinkPx = sinkPx,
                 effect = effect,
-                effectContext = effectContext
+                effectContext = effectContext,
+                glassFont = content.lyricGlassFont,
+                textShadow = content.lyricTextShadow,
+                textShadowStyle = content.lyricTextShadowStyle,
+                activeUnsungOpacityPercent = content.lyricActiveUnsungOpacityPercent,
+                sungOpacityPercent = content.lyricActiveSungOpacityPercent
             )
             if (lineClipSave != -1) canvas.restoreToCount(lineClipSave)
             precedingWidth += line.width
@@ -5897,6 +5958,9 @@ internal class AodLyricCanvasView(
         if (end <= start) if (position >= end) 1f else 0f
         else ((position - start).toFloat() / (end - start)).coerceIn(0f, 1f)
 
+    private fun unsungLineOpacity(content: AodCanvasContent): Float =
+        content.lyricUnsungOpacityPercent.coerceIn(0, 100) / 100f
+
     private fun setTextAlpha(
         paint: Paint,
         factor: Float,
@@ -5958,6 +6022,18 @@ internal class AodLyricCanvasView(
         )
         paint.shader = null
         paint.clearShadowLayer()
+        LyricTextEffects.resetTextStyle(paint)
+        if (content.lyricGlassFont) {
+            LyricTextEffects.drawGlassHalo(canvas, paint, resolvedPalette.glow) {
+                canvas.drawText(text, x, baseline, paint)
+            }
+        }
+        if (content.lyricTextShadow) {
+            LyricTextEffects.drawShadow(canvas, paint, content.lyricTextShadowStyle) {
+                canvas.drawText(text, x, baseline, paint)
+            }
+        }
+        LyricTextEffects.applyGlassFill(paint, baseline, content.lyricGlassFont)
         canvas.drawText(text, x, baseline, paint)
     }
 
@@ -5990,10 +6066,22 @@ internal class AodLyricCanvasView(
             setTextAlpha(paint, staticSecondaryTextFactor(content.secondaryTextBright), 1f, color)
         } else {
             paint.color = color
-            paint.alpha = scaledAlpha(color, staticNextLineTextFactor())
+            paint.alpha = scaledAlpha(color, unsungLineOpacity(content))
         }
         paint.shader = null
         paint.clearShadowLayer()
+        LyricTextEffects.resetTextStyle(paint)
+        if (content.lyricGlassFont) {
+            LyricTextEffects.drawGlassHalo(canvas, paint, resolvedPalette.glow) {
+                canvas.drawText(text, x, baseline, paint)
+            }
+        }
+        if (content.lyricTextShadow) {
+            LyricTextEffects.drawShadow(canvas, paint, content.lyricTextShadowStyle) {
+                canvas.drawText(text, x, baseline, paint)
+            }
+        }
+        LyricTextEffects.applyGlassFill(paint, baseline, content.lyricGlassFont)
         canvas.drawText(text, x, baseline, paint)
     }
 

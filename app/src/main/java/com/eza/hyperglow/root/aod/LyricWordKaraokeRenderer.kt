@@ -272,7 +272,18 @@ internal object LyricWordKaraokeRenderer {
         /** 自定义单词效果(声明式 DSL);非 null 时走共享解释器,覆盖内置三档分支。 */
         effect: WordEffectSpec? = null,
         /** 沙箱效果程序的整行上下文;与 [effect] 的 program 同时非 null 时程序优先。 */
-        effectContext: EffectFrameContext? = null
+        effectContext: EffectFrameContext? = null,
+        /** 玻璃字体:半透明渐变填充 + 亮边。 */
+        glassFont: Boolean = false,
+        /** 字体投影:暗色柔光投影层。 */
+        textShadow: Boolean = false,
+        /** 字体投影参数(不透明度/模糊/偏移)。 */
+        textShadowStyle: LyricTextEffects.TextShadowStyle =
+            LyricTextEffects.TextShadowStyle(),
+        /** 在唱歌词未唱部分不透明度(0..100%);null = 历史默认 0.35 口径。 */
+        activeUnsungOpacityPercent: Int? = null,
+        /** 已唱歌词(已唱部分与在唱扫光)不透明度(0..100%,默认 100)。 */
+        sungOpacityPercent: Int = 100
     ) {
         val program = effect?.program
         if (program != null && effectContext != null) {
@@ -305,9 +316,21 @@ internal object LyricWordKaraokeRenderer {
             return
         }
         val textSize = paint.textSize
+        val sungOpacity = sungOpacityPercent.coerceIn(0, 100) / 100f
         // 调色板颜色自带 alpha × 行亮度档:透明歌词不应被 255 覆盖回不透明。
-        val sungAlpha = scaledAlpha(sungColor, karaokeSungAlpha(alphaFactor) / 255f)
-        val dimAlpha = scaledAlpha(unsungColor, karaokeUnsungAlpha(alphaFactor) / 255f)
+        val sungAlpha = scaledAlpha(
+            sungColor,
+            (karaokeSungAlpha(alphaFactor) / 255f) * sungOpacity
+        )
+        val dimAlpha = if (activeUnsungOpacityPercent != null) {
+            scaledAlpha(
+                unsungColor,
+                (activeUnsungOpacityPercent.coerceIn(0, 100) / 100f) *
+                    alphaFactor.coerceIn(0f, 1f)
+            )
+        } else {
+            scaledAlpha(unsungColor, karaokeUnsungAlpha(alphaFactor) / 255f)
+        }
         var index = 0
         while (index < runs.size) {
             val run = runs[index]
@@ -338,6 +361,18 @@ internal object LyricWordKaraokeRenderer {
             paint.clearShadowLayer()
             paint.color = if (sung) sungColor else unsungColor
             paint.alpha = if (sung) sungAlpha else dimAlpha
+            LyricTextEffects.resetTextStyle(paint)
+            if (glassFont) {
+                LyricTextEffects.drawGlassHalo(canvas, paint, glowColor) {
+                    canvas.drawText(run.text, run.x, baseline + y, paint)
+                }
+            }
+            if (textShadow) {
+                LyricTextEffects.drawShadow(canvas, paint, textShadowStyle) {
+                    canvas.drawText(run.text, run.x, baseline + y, paint)
+                }
+            }
+            LyricTextEffects.applyGlassFill(paint, baseline + y, glassFont)
             canvas.drawText(run.text, run.x, baseline + y, paint)
             if (active) {
                 if (!sweepEnabled) {
@@ -348,13 +383,18 @@ internal object LyricWordKaraokeRenderer {
                     paint.shader = null
                     paint.color = sungColor
                     paint.alpha = sungAlpha
-                    if (glowEnabled && run.longSyllable) {
+                    // 玻璃字体用统一的玻璃发光层,不再给当前长音节额外挂一次性辉光:
+                    // 额外辉光在唱完后会消失,导致字一亮一灭地闪烁。
+                    if (glowEnabled && run.longSyllable && !glassFont) {
                         paint.setShadowLayer(
                             textSize * LyricGlowRenderer.HALO_RADIUS_FRACTION,
                             0f,
                             0f,
                             glowColor
                         )
+                    }
+                    if (glassFont) {
+                        LyricTextEffects.applyGlassFill(paint, baseline + y, true)
                     }
                     canvas.drawText(run.text, run.x, baseline + y, paint)
                     paint.clearShadowLayer()
@@ -363,12 +403,14 @@ internal object LyricWordKaraokeRenderer {
                     paint.color = sungColor
                     paint.alpha = sungAlpha
                     applySweepShader(paint, sungColor, run.x, played, run.width)
+                    LyricTextEffects.applyGlassStroke(paint, glassFont)
                     canvas.drawText(run.text, run.x, baseline + y, paint)
                     paint.shader = null
                 }
             }
             canvas.restoreToCount(save)
         }
+        LyricTextEffects.resetTextStyle(paint)
     }
 
     /**

@@ -245,8 +245,35 @@ object CustomizationRepository {
 
     internal fun canonicalizeDocument(document: CustomizationDocument): CustomizationDocument? {
         val migrated = migrateDocument(document) ?: return null
-        val compiled = SceneCompiler.compile(migrated)
+        val baseRaw = migrated.profiles[SceneCompiler.SURFACE_LOCKSCREEN]
+            ?: SceneCompiler.safeLockscreenProfile()
+        val multiRaw = migrated.profiles[SceneCompiler.SURFACE_LOCKSCREEN_MULTI] ?: baseRaw
+        val seeded = migrated.copy(
+            profiles = migrated.profiles + (
+                SceneCompiler.SURFACE_LOCKSCREEN_MULTI to multiRaw
+            )
+        )
+        val compiled = SceneCompiler.compile(seeded)
         if (compiled.hash.isBlank()) return null
+        val multiMode = seeded.profiles[SceneCompiler.SURFACE_LOCKSCREEN]?.multiLineLyrics == true
+        val canonicalLockscreen = if (multiMode) {
+            SceneCompiler.canonicalizeSurfaceProfile(
+                seeded,
+                SceneCompiler.SURFACE_LOCKSCREEN,
+                baseRaw
+            )
+        } else {
+            compiled.profiles.getValue(SceneCompiler.SURFACE_LOCKSCREEN).toSurfaceProfile()
+        }
+        val canonicalMulti = if (multiMode) {
+            compiled.profiles.getValue(SceneCompiler.SURFACE_LOCKSCREEN).toSurfaceProfile()
+        } else {
+            SceneCompiler.canonicalizeSurfaceProfile(
+                seeded,
+                SceneCompiler.SURFACE_LOCKSCREEN_MULTI,
+                multiRaw
+            )
+        }
         return CustomizationDocument(
             version = CURRENT_CUSTOMIZATION_VERSION,
             id = compiled.sourceId,
@@ -258,9 +285,8 @@ object CustomizationRepository {
             duetMarkers = compiled.duetMarkers,
             lyricTimeOffsetMs = compiled.lyricTimeOffsetMs,
             profiles = linkedMapOf(
-                SceneCompiler.SURFACE_LOCKSCREEN to compiled.profiles
-                    .getValue(SceneCompiler.SURFACE_LOCKSCREEN)
-                    .toSurfaceProfile(),
+                SceneCompiler.SURFACE_LOCKSCREEN to canonicalLockscreen,
+                SceneCompiler.SURFACE_LOCKSCREEN_MULTI to canonicalMulti,
                 SceneCompiler.SURFACE_AOD to compiled.profiles
                     .getValue(SceneCompiler.SURFACE_AOD)
                     .toSurfaceProfile()
@@ -281,7 +307,7 @@ object CustomizationRepository {
     private fun decodeCurrentDocument(raw: String): CustomizationDocument? =
         SceneCompiler.decodeDocument(raw)?.let(::canonicalizeDocument)
 
-    private fun CompiledSurfaceProfile.toSurfaceProfile(): SurfaceProfile = SurfaceProfile(
+    internal fun CompiledSurfaceProfile.toSurfaceProfile(): SurfaceProfile = SurfaceProfile(
         enabled = enabled,
         anchor = anchor,
         widthFraction = widthFraction,
@@ -351,10 +377,41 @@ object CustomizationRepository {
         multiLineActiveTextSizePercent = multiLineActiveTextSizePercent,
         multiLineInactiveTextSizePercent = multiLineInactiveTextSizePercent,
         multiLineTextShadow = multiLineTextShadow,
+        lyricTextShadow = lyricTextShadow,
+        lyricTextShadowOpacityPercent = normalizeLyricTextShadowOpacityPercent(
+            lyricTextShadowOpacityPercent
+        ),
+        lyricTextShadowBlurPercent = normalizeLyricTextShadowBlurPercent(
+            lyricTextShadowBlurPercent
+        ),
+        lyricTextShadowOffsetXPercent = normalizeLyricTextShadowOffsetXPercent(
+            lyricTextShadowOffsetXPercent
+        ),
+        lyricTextShadowOffsetYPercent = normalizeLyricTextShadowOffsetYPercent(
+            lyricTextShadowOffsetYPercent
+        ),
+        lyricActiveSungOpacityPercent = normalizeLyricLineOpacityPercent(
+            lyricActiveSungOpacityPercent
+        ),
+        lyricActiveUnsungOpacityPercent = normalizeLyricLineOpacityPercent(
+            lyricActiveUnsungOpacityPercent
+        ),
+        lyricUnsungOpacityPercent = normalizeLyricLineOpacityPercent(
+            lyricUnsungOpacityPercent
+        ),
+        lyricSungOpacityPercent = normalizeLyricLineOpacityPercent(
+            lyricSungOpacityPercent
+        ),
+        lyricGlassFont = lyricGlassFont,
         clockCollapse = clockCollapse,
         musicIsland = musicIsland,
         islandGestures = islandGestures,
         mediaCardTitleTap = mediaCardTitleTap,
+        islandProgressGlow = islandProgressGlow,
+        islandGlowCoverColor = islandGlowCoverColor,
+        islandProgressGradient = islandProgressGradient,
+        islandProgressColor = normalizeIslandProgressColor(islandProgressColor),
+        islandProgressStyle = islandProgressStyle,
         // 自定义单词效果:canonicalize 逐字段重建时必须带上,否则保存/加载/导出会静默丢失。
         wordEffect = wordEffect,
         glow = glow,

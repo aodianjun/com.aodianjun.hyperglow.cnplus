@@ -589,7 +589,11 @@ internal class SwapMotion(
             MiniPlayerRuntime.material(it, views.loader, views.notificationMaterial())
         }
         val picture: Any? = if (key == MUSIC_ISLAND) (binding.thumbShown ?: rowState.cachedCover)
-            else LockIslands.notes.firstOrNull { it.key == key }?.icon ?: LockIslands.noteFor(key)?.icon
+            else LockIslands.notes.firstOrNull { it.key == key }?.let {
+                noteDisplayIcon(views.context, it)
+            } ?: LockIslands.noteFor(key)?.let {
+                noteDisplayIcon(views.context, it)
+            }
         if (views.stackedStyle()) disc.copyCardTextFrom(views.smallIsland)
         else disc.setCardText(null, null)
         disc.setIconBare(key != MUSIC_ISLAND)

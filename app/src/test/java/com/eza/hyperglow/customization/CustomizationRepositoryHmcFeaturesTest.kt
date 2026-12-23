@@ -34,7 +34,22 @@ class CustomizationRepositoryHmcFeaturesTest {
             multiLineTextSizePercent = 120,
             multiLineActiveTextSizePercent = 130,
             multiLineInactiveTextSizePercent = 80,
-            multiLineTextShadow = false
+            multiLineTextShadow = false,
+            lyricTextShadow = true,
+            lyricTextShadowOpacityPercent = 77,
+            lyricTextShadowBlurPercent = 140,
+            lyricTextShadowOffsetXPercent = -30,
+            lyricTextShadowOffsetYPercent = 180,
+            lyricActiveSungOpacityPercent = 91,
+            lyricActiveUnsungOpacityPercent = 62,
+            lyricUnsungOpacityPercent = 55,
+            lyricSungOpacityPercent = 88,
+            lyricGlassFont = true,
+            islandProgressGlow = true,
+            islandGlowCoverColor = true,
+            islandProgressGradient = true,
+            islandProgressColor = "#12AB34",
+            islandProgressStyle = ISLAND_PROGRESS_STYLE_TOP_BIDIRECTIONAL
         )
         val document = SceneCompiler.safeDefaultDocument().copy(
             profiles = mapOf(
@@ -59,6 +74,21 @@ class CustomizationRepositoryHmcFeaturesTest {
         assertEquals(130, loaded.multiLineActiveTextSizePercent)
         assertEquals(80, loaded.multiLineInactiveTextSizePercent)
         assertEquals(false, loaded.multiLineTextShadow)
+        assertEquals(true, loaded.lyricTextShadow)
+        assertEquals(77, loaded.lyricTextShadowOpacityPercent)
+        assertEquals(140, loaded.lyricTextShadowBlurPercent)
+        assertEquals(-30, loaded.lyricTextShadowOffsetXPercent)
+        assertEquals(180, loaded.lyricTextShadowOffsetYPercent)
+        assertEquals(91, loaded.lyricActiveSungOpacityPercent)
+        assertEquals(62, loaded.lyricActiveUnsungOpacityPercent)
+        assertEquals(55, loaded.lyricUnsungOpacityPercent)
+        assertEquals(88, loaded.lyricSungOpacityPercent)
+        assertEquals(true, loaded.lyricGlassFont)
+        assertEquals(true, loaded.islandProgressGlow)
+        assertEquals(true, loaded.islandGlowCoverColor)
+        assertEquals(true, loaded.islandProgressGradient)
+        assertEquals("#12AB34", loaded.islandProgressColor)
+        assertEquals(ISLAND_PROGRESS_STYLE_TOP_BIDIRECTIONAL, loaded.islandProgressStyle)
     }
 
     @Test
@@ -114,4 +144,59 @@ class CustomizationRepositoryHmcFeaturesTest {
         assertTrue(lock.islandGestures)
         assertTrue(lock.mediaCardTitleTap)
     }
+    @Test
+    fun originalAndMultiLineProfilesAreDecoupled() {
+        val original = SceneCompiler.safeLockscreenProfile().copy(
+            enabled = true,
+            multiLineLyrics = false,
+            lyricActiveSungOpacityPercent = 31,
+            lyricActiveUnsungOpacityPercent = 41,
+            lyricUnsungOpacityPercent = 51,
+            lyricSungOpacityPercent = 61,
+            lyricGlassFont = false
+        )
+        val multi = original.copy(
+            multiLineLyrics = true,
+            lyricActiveSungOpacityPercent = 72,
+            lyricActiveUnsungOpacityPercent = 82,
+            lyricUnsungOpacityPercent = 92,
+            lyricSungOpacityPercent = 67,
+            lyricGlassFont = true
+        )
+        val baseDoc = SceneCompiler.safeDefaultDocument().copy(
+            profiles = mapOf(
+                SceneCompiler.SURFACE_LOCKSCREEN to original,
+                SceneCompiler.SURFACE_LOCKSCREEN_MULTI to multi,
+                SceneCompiler.SURFACE_AOD to SceneCompiler.safeAodProfile()
+            )
+        )
+        val originalCompiled = SceneCompiler.compile(baseDoc)
+            .profiles.getValue(SceneCompiler.SURFACE_LOCKSCREEN)
+        assertEquals(31, originalCompiled.lyricActiveSungOpacityPercent)
+        assertEquals(41, originalCompiled.lyricActiveUnsungOpacityPercent)
+        assertEquals(false, originalCompiled.lyricGlassFont)
+
+        val multiDoc = baseDoc.copy(
+            profiles = baseDoc.profiles + (
+                SceneCompiler.SURFACE_LOCKSCREEN to original.copy(multiLineLyrics = true)
+            )
+        )
+        val multiCompiled = SceneCompiler.compile(multiDoc)
+            .profiles.getValue(SceneCompiler.SURFACE_LOCKSCREEN)
+        assertEquals(72, multiCompiled.lyricActiveSungOpacityPercent)
+        assertEquals(82, multiCompiled.lyricActiveUnsungOpacityPercent)
+        assertEquals(92, multiCompiled.lyricUnsungOpacityPercent)
+        assertEquals(67, multiCompiled.lyricSungOpacityPercent)
+        assertEquals(true, multiCompiled.lyricGlassFont)
+
+        assertTrue(CustomizationRepository.saveDocument(context(), baseDoc))
+        val loaded = CustomizationRepository.loadDocument(context())
+        val loadedOriginal = loaded.profiles.getValue(SceneCompiler.SURFACE_LOCKSCREEN)
+        val loadedMulti = loaded.profiles.getValue(SceneCompiler.SURFACE_LOCKSCREEN_MULTI)
+        assertEquals(31, loadedOriginal.lyricActiveSungOpacityPercent)
+        assertEquals(false, loadedOriginal.lyricGlassFont)
+        assertEquals(72, loadedMulti.lyricActiveSungOpacityPercent)
+        assertEquals(true, loadedMulti.lyricGlassFont)
+    }
+
 }

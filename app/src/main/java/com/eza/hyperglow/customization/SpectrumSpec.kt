@@ -12,7 +12,7 @@ val SPECTRUM_COLORS = setOf("accent", "primary", "gradient")
 /**
  * AOD/锁屏画布底部的音乐频谱条配置。
  *
- * heightPercent 以 34dp 为基准；sensitivity 是渲染端增益（100 = 1.0x）。这些参数随
+ * heightPercent 以 50dp 为基准；sensitivity 是渲染端增益（100 = 1.0x）。这些参数随
  * CompiledCustomization 下发给 SystemUI，运行时只消费不可变编译结果。
  */
 @kotlinx.serialization.Serializable
@@ -66,6 +66,6 @@ fun normalizeSpectrum(value: SpectrumSpec): SpectrumSpec {
 fun spectrumWidgetHeightDp(heightPercent: Int): Float =
     SPECTRUM_BASE_HEIGHT_DP * heightPercent.coerceIn(50, 200) / 100f
 
-const val SPECTRUM_BASE_HEIGHT_DP = 34f
+const val SPECTRUM_BASE_HEIGHT_DP = 50f
 const val MIN_SPECTRUM_BARS = 12
 const val MAX_SPECTRUM_BARS = 32

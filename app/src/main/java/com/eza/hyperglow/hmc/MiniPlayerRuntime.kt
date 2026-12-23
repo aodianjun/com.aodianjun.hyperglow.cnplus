@@ -658,6 +658,52 @@ object MiniPlayerRuntime {
     @Volatile internal var rowCentreShare = Float.NaN
 
     /**
+     * 更新媒体胶囊的边缘光效进度条状态，并让所有活着的胶囊重绘。
+     * 由锁屏控制器在歌词/播放快照刷新时调用。
+     */
+    @JvmStatic fun updateCapsuleProgress(
+        enabled: Boolean,
+        coverColor: Boolean,
+        gradient: Boolean,
+        style: Int,
+        durationMs: Long,
+        positionMs: Long,
+        sampledAtElapsedMs: Long,
+        speed: Float,
+        playbackActive: Boolean,
+        artworkJpeg: ByteArray,
+        artworkKey: String,
+        customColor: String = ""
+    ) {
+        CapsuleEdgeProgress.update(
+            enabled = enabled,
+            coverColor = coverColor,
+            gradient = gradient,
+            style = style,
+            durationMs = durationMs,
+            positionMs = positionMs,
+            sampledAtElapsedMs = sampledAtElapsedMs,
+            speed = speed,
+            playbackActive = playbackActive,
+            artworkJpeg = artworkJpeg,
+            artworkKey = artworkKey,
+            customColor = customColor
+        )
+        live().forEach {
+            it.player?.invalidate()
+            it.invalidateEdgeOverlay()
+        }
+    }
+
+    @JvmStatic fun clearCapsuleProgress() {
+        CapsuleEdgeProgress.clear()
+        live().forEach {
+            it.player?.invalidate()
+            it.invalidateEdgeOverlay()
+        }
+    }
+
+    /**
      * The pill's place in the window, while it is the lock screen's resting form. The lyric
      * block shares the screen with it and needs the row's top as its bottom edge; reading it
      * from the live view keeps the two in step through the row's own fades and lifts.
