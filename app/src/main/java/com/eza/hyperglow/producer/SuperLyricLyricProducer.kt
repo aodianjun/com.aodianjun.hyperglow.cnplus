@@ -114,6 +114,22 @@ class SuperLyricLyricProducer(
     private var lastPullLatestElapsedMs: Long = 0L
     private var pulledLatestOnce = false
 
+    /**
+     * 「CONNECTED 但 state=null」周期重拉的节流与诊断日志节流（见 [maybeRecoverNullState]）。
+     */
+    @Volatile
+    private var lastNullStatePullElapsedMs: Long = 0L
+    @Volatile
+    private var lastNullStatePullLogElapsedMs: Long = 0L
+
+    /**
+     * `SuperLyric.receiver().latest()` 读取缝：默认走真实 Binder 服务；单测可替换注入
+     * 固定帧或 null，不需要真实的 SuperLyric system service。
+     */
+    internal var latestLyricReader: () -> LyricView? = {
+        SuperLyric.receiver().latest()
+    }
+
     // 最近一笔携带全曲（allLyrics）的数据（resolve 合成后的视图），[fullSongSnapshot] 直读。
     // 只进不出：后续不带 allLyrics 的增量包不清掉它；换歌时被新的全曲包覆盖。
     @Volatile
@@ -480,6 +496,7 @@ class SuperLyricLyricProducer(
             val available = runCatching { SuperLyric.isAvailable() }.getOrDefault(false)
             if (available) {
                 ensureReceiverRegistered()
+                maybeRecoverNullState()
                 maybeForceReRegisterOnStall()
             } else {
                 if (mutableConnection.value != ProducerConnection.DISCONNECTED) {
@@ -753,6 +770,66 @@ class SuperLyricLyricProducer(
     }
 
     /**
+     * CONNECTED 但 state 恒 null 的周期自救（首选源 SuperLyric nullState）。
+     *
+     * SuperLyric 只在换行/状态变化时推送；若本进程注册前服务端已发布当前行，或冷启动时
+     * 丢了首帧，state 会一直停在 null，仲裁器每次都走 `pref=SUPERLYRIC conn=CONNECTED but
+     * nullState -> fallback`。原先只有注册/启动时拉一次 `latest()`，之后不再补拉；这里在
+     * availability 循环（5s 一拍）里按 [NULL_STATE_PULL_INTERVAL_MS] 重拉：服务端已有当前帧
+     * 就能直接出词；若确实没有发布者（模块未注入音乐 App / LSPosed 未勾选该 App），
+     * `latest()` 返回 null，只留限频诊断（见 [maybePullLatestLyric]），不影响既有回退。
+     */
+    /**
+     * 诊断：绕过 SDK 4.0 的 ReceiverImpl/LyricCache，直接经 BinderHub 的 Transport 读取
+     * 原始 Frame，区分「模块确实没有发布」「只发了 STATE（无整首 doc，4.0 客户端会丢弃）」
+     * 「已有 FULL 但 SDK latest/回调没有产出」三种情况。仅 nullState 诊断日志同拍调用。
+     */
+    private fun logRawLatestFrame(reason: String) {
+        val summary = runCatching {
+            val hubClass = Class.forName("com.hchen.superlyricapi.internal.BinderHub")
+            val hub = hubClass.getField("INSTANCE").get(null)
+            val transport = hubClass.getMethod("transport").invoke(hub)
+                ?: return@runCatching "transport=null"
+            val transportApi = Class.forName("com.hchen.superlyricapi.internal.Transport")
+            val frame = transportApi.getMethod("latest").invoke(transport)
+                ?: return@runCatching "latest=null"
+            val frameClass = frame.javaClass
+            val kind = frameClass.getMethod("getKind").invoke(frame)?.toString() ?: "null"
+            val doc = frameClass.getMethod("getDoc").invoke(frame)
+            val state = frameClass.getMethod("getState").invoke(frame)
+            val publisher = frameClass.getMethod("getPublisher").invoke(frame)
+            val docInfo = doc?.let {
+                val c = it.javaClass
+                "doc(id=${c.getMethod("getId").invoke(it)}, " +
+                    "lines=${c.getMethod("getLineCount").invoke(it)})"
+            } ?: "doc=null"
+            val stateInfo = state?.let {
+                val c = it.javaClass
+                "state(id=${c.getMethod("getId").invoke(it)}, " +
+                    "idx=${c.getMethod("getIndex").invoke(it)}, " +
+                    "pos=${c.getMethod("getPosition").invoke(it)})"
+            } ?: "state=null"
+            "kind=$kind $docInfo $stateInfo publisher=$publisher"
+        }.getOrElse { "probe error: ${it.javaClass.simpleName}: ${it.message}" }
+        AppLog.i("SuperLyricLyricProducer", "raw latest frame ($reason): $summary")
+    }
+
+    internal fun maybeRecoverNullState(reason: String = "connected-null-state") {
+        if (!started) return
+        if (mutableState.value != null) return
+        val conn = mutableConnection.value
+        if (conn != ProducerConnection.CONNECTED &&
+            conn != ProducerConnection.RECONNECTED
+        ) return
+        val now = clock()
+        if (lastNullStatePullElapsedMs != 0L &&
+            now - lastNullStatePullElapsedMs < NULL_STATE_PULL_INTERVAL_MS
+        ) return
+        lastNullStatePullElapsedMs = now
+        maybePullLatestLyric(reason)
+    }
+
+    /**
      * 冷启动自愈:注册成功后主动向服务端拉取当前在播曲目的全量数据(3.7 起提供)。
      * 服务端只在跨行时广播增量包——冷启动/接收器被杀重启后若不主动拉取,就要等下一次行切换
      * 才出词。旧服务端没有该事务(调用抛错)或当前无播放(返回 null)时静默忽略。
@@ -770,7 +847,15 @@ class SuperLyricLyricProducer(
         pulledLatestOnce = true
         lastPullLatestElapsedMs = now
         scope.launch {
-            val pulled = runCatching { SuperLyric.receiver().latest() }.getOrNull()
+            val pulled = runCatching { latestLyricReader() }
+                .onFailure {
+                    AppLog.w(
+                        "SuperLyricLyricProducer",
+                        "pull latest failed ($reason); service=${mutableConnection.value}",
+                        it
+                    )
+                }
+                .getOrNull()
             if (!started) return@launch
             if (pulled == null) {
                 if (force) {
@@ -778,6 +863,19 @@ class SuperLyricLyricProducer(
                         "SuperLyricLyricProducer",
                         "stall pull returned no data ($reason)"
                     )
+                    logRawLatestFrame(reason)
+                } else {
+                    // 服务可达但没有帧：通常是对应音乐 App 未被 SuperLyric 模块注入/未发布。
+                    // 30s 限频留一条现场，避免每拍刷屏。
+                    val logNow = clock()
+                    if (logNow - lastNullStatePullLogElapsedMs >= NULL_STATE_PULL_LOG_MS) {
+                        lastNullStatePullLogElapsedMs = logNow
+                        AppLog.i(
+                            "SuperLyricLyricProducer",
+                            "pull latest: service reachable but returned no lyric yet ($reason)"
+                        )
+                        logRawLatestFrame(reason)
+                    }
                 }
                 return@launch
             }
@@ -1211,6 +1309,12 @@ class SuperLyricLyricProducer(
          * 又不会在服务端反复丢注册状态时反复拉取整首歌词。
          */
         private const val PULL_LATEST_COOLDOWN_MS = 10_000L
+
+        /** CONNECTED+nullState 时周期重拉 latest() 的间隔（availability 循环 5s 一拍）。 */
+        private const val NULL_STATE_PULL_INTERVAL_MS = 30_000L
+
+        /** 服务可达但 latest() 无帧时的诊断日志限频。 */
+        private const val NULL_STATE_PULL_LOG_MS = 30_000L
 
         /** Default render modes when customization is unavailable; matches the other producers. */
         private fun defaultRenderModes() = ProducerRenderModes(
