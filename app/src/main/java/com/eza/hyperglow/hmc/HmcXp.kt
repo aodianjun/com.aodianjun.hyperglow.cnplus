@@ -9,6 +9,7 @@ import io.github.libxposed.api.XposedModule
 import java.lang.reflect.Executable
 import java.lang.reflect.Field
 import java.lang.reflect.Method
+import java.util.Optional
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -23,7 +24,9 @@ internal object HmcXp {
     var module: XposedModule? = null
 
     private val methodCache = ConcurrentHashMap<Class<*>, List<Method>>()
-    private val fieldCache = ConcurrentHashMap<Pair<Class<*>, String>, Field?>()
+    // Optional, not Field?: ConcurrentHashMap forbids null values, so caching a missing field
+    // via getOrPut { ...getOrNull() } threw NPE from putIfAbsent (same bug as issue #276).
+    private val fieldCache = ConcurrentHashMap<Pair<Class<*>, String>, Optional<Field>>()
 
     @JvmStatic
     fun log(message: String) {
@@ -84,16 +87,8 @@ internal object HmcXp {
 
     @JvmStatic
     fun getObjectField(obj: Any?, name: String): Any? {
-        obj ?: return null
-        var type: Class<*>? = obj.javaClass
-        while (type != null && type != Any::class.java) {
-            val found = fieldCache.getOrPut(type to name) {
-                runCatching { type.getDeclaredField(name).apply { isAccessible = true } }.getOrNull()
-            }
-            if (found != null) return runCatching { found.get(obj) }.getOrNull()
-            type = type.superclass
-        }
-        return null
+        val found = findCachedField(obj, name) ?: return null
+        return runCatching { found.get(obj) }.getOrNull()
     }
 
     @JvmStatic
@@ -128,15 +123,22 @@ internal object HmcXp {
         })
     }
 
-    private fun findField(obj: Any?, name: String): Field? {
+    private fun findField(obj: Any?, name: String): Field? = findCachedField(obj, name)
+
+    private fun findCachedField(obj: Any?, name: String): Field? {
         obj ?: return null
         var type: Class<*>? = obj.javaClass
         while (type != null && type != Any::class.java) {
-            val found = fieldCache.getOrPut(type to name) {
-                runCatching { type.getDeclaredField(name).apply { isAccessible = true } }.getOrNull()
-            }
+            val current = type
+            val found = fieldCache.getOrPut(current to name) {
+                Optional.ofNullable(
+                    runCatching {
+                        current.getDeclaredField(name).apply { isAccessible = true }
+                    }.getOrNull()
+                )
+            }.orElse(null)
             if (found != null) return found
-            type = type.superclass
+            type = current.superclass
         }
         return null
     }

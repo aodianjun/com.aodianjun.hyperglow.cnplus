@@ -7,12 +7,12 @@ import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.PorterDuff
 import android.graphics.RectF
-import android.os.Build
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.RoundedRectBlurRegion
 import android.view.View
 import com.eza.hyperglow.root.HookLogger
+import com.eza.hyperglow.root.utils.PlatformVersion
 import kotlin.math.roundToInt
 
 /**
@@ -78,12 +78,12 @@ internal class LyricBlurSurfaceView(context: Context) : SurfaceView(context) {
         if (this.mode == mode) return
         this.mode = mode
         lastKey = ""
-        if (mode == MODE_OFF) {
+        if (mode == MODE_OFF || !PlatformVersion.isHyperOs4OrNewer) {
             hideSurface()
-        } else {
-            if (visibility != View.VISIBLE) visibility = View.VISIBLE
-            applyRegions()
+            return
         }
+        if (visibility != View.VISIBLE) visibility = View.VISIBLE
+        applyRegions()
     }
 
     /** 背景虚化半径比例(50..200%,默认 100);只重算模糊区域,不改 visibility。 */
@@ -122,7 +122,9 @@ internal class LyricBlurSurfaceView(context: Context) : SurfaceView(context) {
 
     /** 只更新模糊区域,绝不在这里改 visibility(见类注释)。 */
     private fun applyRegions() {
-        if (failed || Build.VERSION.SDK_INT < 37 || mode == MODE_OFF) return
+        // 与 NativeBlurSurface 同源:OS4.0.2 的 SystemUI 进程里 SDK_INT 不一定报 37,
+        // 用 SDK_INT>=37 会把整条实时模糊静默跳过,必须以 PlatformVersion 判定代际。
+        if (failed || !PlatformVersion.isHyperOs4OrNewer || mode == MODE_OFF) return
         if (width <= 0 || height <= 0) return
         if (!holder.surface.isValid) return
         val base = when (mode) {
