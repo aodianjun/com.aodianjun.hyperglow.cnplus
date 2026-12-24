@@ -278,8 +278,14 @@ before opening a pull request:
 - [limczhh/HyperLyric](https://github.com/limczhh/HyperLyric) — the referenced project HyperGlow
   adapts code from, which this fork inherits.
 - [juren233/HyperLyrics-Enhanced](https://github.com/juren233/HyperLyrics-Enhanced) — Provider Pack
-  format/host boundary, embedded-Central host pattern and cross-source race selection reference and
-  adaptation (GPL-3.0; adapted files retain their original Apache-2.0 notices where applicable).
+  format/host boundary, embedded-Central host pattern, cross-source race selection, and the API v3
+  Provider host compatibility layer (`com.juren233.hyperlyricsenhanced.provider`, ported from
+  8.5.0) reference and adaptation (GPL-3.0; adapted files retain their original Apache-2.0 notices
+  where applicable).
+- [juren233/HLE-Providers](https://github.com/juren233/HLE-Providers) — the official HLE-compatible
+  Provider Pack catalog, release metadata and Ed25519 signature-verification public key used by the
+  in-app official catalog download (Apache-2.0); packs remain distributed separately by their
+  publisher and are not bundled with this repository.
 - [1812z/HyperIsland](https://github.com/1812z/HyperIsland) — the configuration-preset data model
   (per-section snapshots, local/cloud presets, upload/review flow), the anonymous-hub concept
   referenced by HyperGlow's preset page, and the material edge shader / material-tuning parameter
@@ -449,7 +455,8 @@ JAVA_HOME=/path/to/jdk21 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 - [amarinne/hyperglow](https://github.com/amarinne/hyperglow) —— 本 CN+ 重打包版所基于的上游项目。
 - [zyl6932/HyperMusicCover](https://github.com/zyl6932/HyperMusicCover) —— 移植到 HMC 包中的锁屏岛运行时、多行歌词栈、在线取词/歌词解析链路及相关锁屏增强（AGPL-3.0，见 [NOTICE](NOTICE)）。
 - [limczhh/HyperLyric](https://github.com/limczhh/HyperLyric) —— HyperGlow 改编借鉴其代码的参考项目，本 fork 沿用了该代码。
-- [juren233/HyperLyrics-Enhanced](https://github.com/juren233/HyperLyrics-Enhanced) —— Provider Pack 格式/宿主边界、内嵌 Central 宿主模式与跨来源竞争选择的参考与改编（GPL-3.0；改编文件在适用处保留原 Apache-2.0 声明）。
+- [juren233/HyperLyrics-Enhanced](https://github.com/juren233/HyperLyrics-Enhanced) —— Provider Pack 格式/宿主边界、内嵌 Central 宿主模式、跨来源竞争选择，以及从 8.5.0 移植的 API v3 Provider 宿主兼容层（`com.juren233.hyperlyricsenhanced.provider`）的参考与改编（GPL-3.0；改编文件在适用处保留原 Apache-2.0 声明）。
+- [juren233/HLE-Providers](https://github.com/juren233/HLE-Providers) —— 应用内官方目录下载所使用的 HLE 兼容官方 Provider Pack 目录、发布元数据与 Ed25519 验签公钥（Apache-2.0）；Pack 仍由发布方单独分发，不随本仓库附带。
 - [1812z/HyperIsland](https://github.com/1812z/HyperIsland) —— HyperGlow 的配置预设页参考了其配置预设数据模型（分节快照、本地/云端预设、上传/审核流程）与匿名 Hub 思路；锁屏卡片的材质边缘 shader 与材质调节参数集改编自其实现（MIT）。参见 [NOTICE](NOTICE)。
 - [Andrea-lyz/ColorOS-Live-Lyrics-Bridge](https://github.com/Andrea-lyz/ColorOS-Live-Lyrics-Bridge) —— 歌词摄取路径的多项加固（翻译 lane 对齐、词级时间轴修复、文本清洗、开头元数据清理）改编自其实现。
 - [amll-dev/applemusic-like-lyrics](https://github.com/amll-dev/applemusic-like-lyrics) —— 歌词时间轴规整（词级对齐、重叠仲裁）借鉴了 AMLL 公开的思路与阈值；仅借鉴思路与阈值，未使用其（AGPL）代码。
