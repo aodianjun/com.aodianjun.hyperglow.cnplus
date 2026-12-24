@@ -54,6 +54,7 @@ import com.eza.hyperglow.diagnostics.DiagnosticReportCodec
 import com.eza.hyperglow.diagnostics.DiagnosticReportEnvelope
 import com.eza.hyperglow.diagnostics.DiagnosticReportFactory
 import com.eza.hyperglow.diagnostics.DiagnosticReportReceipt
+import com.eza.hyperglow.diagnostics.DiagnosticUploadResult
 import com.eza.hyperglow.diagnostics.HyperGlowReportCategory
 import com.eza.hyperglow.diagnostics.HyperGlowSetupChecks
 import com.eza.hyperglow.diagnostics.HYPERGLOW_DIAGNOSTIC_DATA_POLICY_URL
@@ -432,16 +433,48 @@ internal fun DiagnosticsScreen(onBack: () -> Unit) {
                                             )
                                             return@launch
                                         }
-                                        // 完全本地生成回执:不再上传到 reports.eza.dpdns.org,
-                                        // json 不流向源仓库服务(reportId 本地已生成)。
-                                        val receipt = DiagnosticReportReceipt(
-                                            reportId = currentReport.reportId,
-                                            receivedAtUtc = java.time.OffsetDateTime
-                                                .now(java.time.ZoneOffset.UTC)
-                                                .format(LOCAL_RECEIPT_TIME_FORMAT),
-                                            rawExpiresAtUtc = null,
-                                            retentionPolicy = "indefinite"
-                                        )
+                                        val hubConfig = PresetHubPreferences.read(context)
+                                        val receipt: DiagnosticReportReceipt
+                                        if (hubConfig.anonymousEndpoints.isNotEmpty()) {
+                                            val encoded = runCatching {
+                                                DiagnosticReportCodec.encode(currentReport)
+                                            }.getOrNull()
+                                            if (encoded == null) {
+                                                statusMessage = context.getString(
+                                                    R.string.diagnostic_status_prepare_failed
+                                                )
+                                                busy = false
+                                                return@launch
+                                            }
+                                            val result = PresetHubClient.uploadDiagnosticReport(
+                                                config = hubConfig,
+                                                reportJson = encoded.toByteArray(Charsets.UTF_8),
+                                                reportId = currentReport.reportId,
+                                                deviceId = PresetHubPreferences.deviceId(context)
+                                            ).getOrNull()
+                                            if (result !is DiagnosticUploadResult.Success) {
+                                                val kind = (result as? DiagnosticUploadResult.Failure)
+                                                    ?.kind
+                                                    ?: DiagnosticUploadResult.Failure.Kind.NETWORK
+                                                statusMessage = context.getString(
+                                                    diagnosticFailureMessage(kind)
+                                                )
+                                                busy = false
+                                                return@launch
+                                            }
+                                            receipt = result.receipt
+                                        } else {
+                                            // 未配置云端匿名上传：保持完全本地回执，
+                                            // 不上传任何数据（DIAGNOSTIC_DATA_POLICY）。
+                                            receipt = DiagnosticReportReceipt(
+                                                reportId = currentReport.reportId,
+                                                receivedAtUtc = java.time.OffsetDateTime
+                                                    .now(java.time.ZoneOffset.UTC)
+                                                    .format(LOCAL_RECEIPT_TIME_FORMAT),
+                                                rawExpiresAtUtc = null,
+                                                retentionPolicy = "indefinite"
+                                            )
+                                        }
                                         val issue = buildHyperGlowGitHubIssue(currentReport)
                                         DiagnosticDraftStore.clear(context)
                                         draft = null
@@ -611,6 +644,19 @@ internal fun DiagnosticsScreen(onBack: () -> Unit) {
             }
         }
     }
+}
+
+private fun diagnosticFailureMessage(kind: DiagnosticUploadResult.Failure.Kind): Int = when (kind) {
+    DiagnosticUploadResult.Failure.Kind.INVALID_REPORT -> R.string.diagnostic_failure_invalid
+    DiagnosticUploadResult.Failure.Kind.REPORT_ID_COLLISION -> R.string.diagnostic_failure_collision
+    DiagnosticUploadResult.Failure.Kind.REQUEST_TOO_LARGE -> R.string.diagnostic_failure_too_large
+    DiagnosticUploadResult.Failure.Kind.RATE_LIMITED -> R.string.diagnostic_failure_rate_limited
+    DiagnosticUploadResult.Failure.Kind.STORAGE_UNAVAILABLE -> R.string.diagnostic_failure_storage
+    DiagnosticUploadResult.Failure.Kind.SERVER_ERROR -> R.string.diagnostic_failure_server
+    DiagnosticUploadResult.Failure.Kind.REDIRECT_REJECTED -> R.string.diagnostic_failure_redirect
+    DiagnosticUploadResult.Failure.Kind.TIMEOUT -> R.string.diagnostic_failure_timeout
+    DiagnosticUploadResult.Failure.Kind.NETWORK -> R.string.diagnostic_failure_network
+    DiagnosticUploadResult.Failure.Kind.INVALID_RESPONSE -> R.string.diagnostic_failure_receipt
 }
 
 @Composable

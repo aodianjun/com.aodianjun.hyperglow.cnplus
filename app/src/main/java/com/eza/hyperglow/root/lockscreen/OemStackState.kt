@@ -5,6 +5,7 @@ import com.eza.hyperglow.root.HookLogger
 import java.lang.ref.WeakReference
 import java.lang.reflect.Field
 import java.lang.reflect.Method
+import java.util.Optional
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -28,10 +29,16 @@ internal object OemStackState {
 
     private var modelRef: WeakReference<Any>? = null
     private var modelStackRef: WeakReference<ViewGroup>? = null
+    /** 符号链缺失只记一次：OS3 每帧 layoutCanvas 都会问 current()，不能每帧刷 WARN。 */
+    @Volatile
+    private var failureLogged = false
 
     // Keyed by (class, field name): a class-only key answered every later lookup with the
     // first field ever read, so the model was never found (2026-11-29).
-    private val fieldCache = ConcurrentHashMap<Pair<Class<*>, String>, Field?>()
+    // Optional instead of Field?: ConcurrentHashMap forbids null values, and getOrPut on a
+    // missing field used to call putIfAbsent(key, null) -> NPE on every OS3 frame where the
+    // HyperOS-4-only symbol chain is absent (issue #276).
+    private val fieldCache = ConcurrentHashMap<Pair<Class<*>, String>, Optional<Field>>()
     private val methodCache = ConcurrentHashMap<Class<*>, List<Method>>()
 
     /** The stack's current folded/open state, null when it cannot be read. */
@@ -62,7 +69,10 @@ internal object OemStackState {
     }
 
     private fun fail(why: String): Any? {
-        HookLogger.w(TAG, why)
+        if (!failureLogged) {
+            failureLogged = true
+            HookLogger.w(TAG, why)
+        }
         return null
     }
 
@@ -79,10 +89,12 @@ internal object OemStackState {
         while (type != null && type != Any::class.java) {
             val current = type
             val found = fieldCache.getOrPut(current to name) {
-                runCatching {
-                    current.getDeclaredField(name).apply { isAccessible = true }
-                }.getOrNull()
-            }
+                Optional.ofNullable(
+                    runCatching {
+                        current.getDeclaredField(name).apply { isAccessible = true }
+                    }.getOrNull()
+                )
+            }.orElse(null)
             if (found != null) return runCatching { found.get(owner) }.getOrNull()
             type = current.superclass
         }

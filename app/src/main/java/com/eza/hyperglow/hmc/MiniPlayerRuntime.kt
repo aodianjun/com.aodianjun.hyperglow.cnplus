@@ -808,11 +808,14 @@ object MiniPlayerRuntime {
     }
 
     /** SystemUI's own test in updateStackingBottomForMiui for the stack being the lock screen's. */
-    private fun showingKeyguardNotifications(injector: Any): Boolean {
+    private fun showingKeyguardNotifications(injector: Any): Boolean = runCatching {
         val lazy = HmcXp.getObjectField(injector, "notifContainerViewModel")
-        val model = HmcXp.callMethod(lazy!!, "get")
-        return HmcXp.callMethod(HmcXp.callMethod(model!!, "isShowingKeyguardNotification")!!, "getValue") == true
-    }
+            ?: return@runCatching false
+        val model = HmcXp.callMethod(lazy, "get") ?: return@runCatching false
+        val flow = HmcXp.callMethod(model, "isShowingKeyguardNotification")
+            ?: return@runCatching false
+        HmcXp.callMethod(flow, "getValue") == true
+    }.getOrDefault(false)
 
     /** The lift's floor, or the lack of one, given to SystemUI if it is not what it has. */
     internal fun checkStackFloor() {

@@ -343,20 +343,29 @@ internal object XiaomiCapabilityResolver {
 
     @Synchronized
     fun observeAodLoader(classLoader: ClassLoader) {
-        if (!hasClass(classLoader, AOD_VIEW)) {
+        // Exact AODView first, then HyperOS 4 structural fallback (shared with AodSurfaceHook)
+        // so a relocated host still yields a usable capability snapshot instead of log-only
+        // census + UNSUPPORTED_PROFILE.
+        val hostClass = com.eza.hyperglow.root.aod.AodHostResolver.resolve(classLoader)
+        if (hostClass == null) {
             scheduleOs4AodCensus(classLoader)
             return
         }
         aodLoaderObserved = true
+        val hostExact = hostClass.name == AOD_VIEW
         aodSymbols = XiaomiSymbolSnapshot(
-            aodSurface = hasNoArgMethod(classLoader, AOD_VIEW, "onAttachedToWindow") &&
-                hasNoArgMethod(classLoader, AOD_VIEW, "onDetachedFromWindow"),
-            aodHostContainer = hasField(
-                classLoader,
-                AOD_VIEW,
-                "mTableModeContainer",
-                "android.view.View"
-            ),
+            aodSurface = if (hostExact) {
+                hasNoArgMethod(classLoader, AOD_VIEW, "onAttachedToWindow") &&
+                    hasNoArgMethod(classLoader, AOD_VIEW, "onDetachedFromWindow")
+            } else {
+                hasDeclaredNoArgMethod(hostClass, "onAttachedToWindow") &&
+                    hasDeclaredNoArgMethod(hostClass, "onDetachedFromWindow")
+            },
+            aodHostContainer = if (hostExact) {
+                hasField(classLoader, AOD_VIEW, "mTableModeContainer", "android.view.View")
+            } else {
+                hasFieldInHierarchy(hostClass, "mTableModeContainer", "android.view.View")
+            },
             aodPositionUpdates = hasMethod(
                 classLoader,
                 AOD_POSITION_CONTROLLER,
@@ -556,6 +565,32 @@ internal object XiaomiCapabilityResolver {
         CAPABILITY_FEATURE,
         SymbolRequest.method(className, methodName, *parameterTypeNames)
     ) != null
+
+    /** Exact-owner no-arg method probe on an already-resolved host class (structural fallback). */
+    private fun hasDeclaredNoArgMethod(owner: Class<*>, name: String): Boolean =
+        owner.declaredMethods.any { it.name == name && it.parameterCount == 0 }
+
+    /** Superclass-walking field probe on an already-resolved host class. */
+    private fun hasFieldInHierarchy(
+        owner: Class<*>,
+        fieldName: String,
+        expectedTypeName: String? = null
+    ): Boolean {
+        var type: Class<*>? = owner
+        while (type != null && type != Any::class.java) {
+            val field = type.declaredFields.firstOrNull { it.name == fieldName }
+            if (field != null) {
+                if (expectedTypeName == null) return true
+                return field.type.name == expectedTypeName ||
+                    runCatching {
+                        Class.forName(expectedTypeName, false, owner.classLoader)
+                            .isAssignableFrom(field.type)
+                    }.getOrDefault(false)
+            }
+            type = type.superclass
+        }
+        return false
+    }
 
     private const val CAPABILITY_FEATURE = "capability-probe"
 

@@ -4,9 +4,10 @@
 
 Status: implementation contract
 
-HyperGlow can submit one user-triggered private report to the shared diagnostic intake. The app
-never uploads in the background, creates a GitHub issue automatically, reads arbitrary files, or
-accepts server-controlled hook configuration.
+HyperGlow can submit one user-triggered private report to the self-hosted anonymous Hub configured
+in Cloud settings (the Hub stores it in a private GitHub repository), or finalize it locally when
+no Hub is configured. The app never uploads in the background, creates a GitHub issue
+automatically, reads arbitrary files, or accepts server-controlled hook configuration.
 
 ## User flow
 
@@ -19,8 +20,9 @@ accepts server-controlled hook configuration.
    start, reproduce outside HyperGlow, reopen diagnostics, then finish.
 3. The app shows a readable, pretty-printed view of the included JSON plus a concise link to the
    public diagnostic data policy before upload.
-4. The user accepts retention and manually uploads once. A manual retry reuses the same random
-   `R1-` Crockford Base32 report ID.
+4. The user accepts retention and manually uploads once. If Cloud settings has an anonymous upload
+   URL, the app POSTs to `{endpoint}/api/reports`; otherwise the receipt is generated locally. A
+   manual retry reuses the same random `R1-` Crockford Base32 report ID.
 5. A successful receipt shows the report ID and data-policy link. The GitHub action opens a formatted
    public issue draft containing the description, report ID, app version, device model, and
    compatibility summary only. The submitted JSON remains viewable and may be explicitly exported
@@ -31,25 +33,23 @@ restores the diagnostic-logging value that existed before capture and deletes te
 
 ## Intake contract
 
-- URL comes from build-time `DIAGNOSTIC_INTAKE_URL`; official builds use
-  `https://reports.eza.dpdns.org/v1/reports`. The legacy DXF host proxies to the same intake without
-  redirects during migration.
-- HTTPS `POST`, `application/json`, no redirects, credentials, embedded secret, automatic retry, or
-  networking dependency. Request deadline: 15 seconds.
-- Client report limit: 384 KiB UTF-8.
+- Upload endpoint: the anonymous upload URL(s) configured in Cloud settings. The app POSTs to
+  `{endpoint}/api/reports` with `X-HyperGlow-Device`; the primary endpoint falls back to the backup
+  endpoint on network, timeout, 429, 503, 5xx, or invalid-receipt failures. With no endpoint
+  configured, the app generates the receipt locally and makes no network request.
+- The anonymous Hub uses its server-side token to write `report-<reportId>.json` as a Release asset
+  in the private GitHub repository configured by `REPORT_REPO`; the repository must be private.
+  Request body: the compact `DiagnosticReportEnvelope` JSON, client limit 384 KiB UTF-8.
 - Envelope versions are `envelopeVersion=1`, `product=hyperglow`, and
-  `productReportVersion=2`. The intake accepts any positive product report version, validates known
-  allowlisted fields, and drops unknown fields; envelope version remains the transport boundary.
+  `productReportVersion=2` with a valid `R1-` Crockford Base32 `reportId`.
+- HTTPS `POST`, `application/json`, no redirects, credentials, or embedded secret on the app side.
+  Timeouts and all non-success responses remain distinct user-visible failures; a failed upload
+  keeps the draft and reuses the same report ID on retry.
 - Success accepts `201` for a new report and `200` for an identical-ID retry. `400`, `409`, `413`,
-  `429`, `503`, redirects, timeouts, and other 5xx responses remain distinct user-visible failures.
-- The intake does not reject a report for failing schema validation. A payload the contract cannot
-  map, and a report past the rolling global record cap, are stored verbatim as a quarantined row for
-  later maintainer mapping or pruning, and still answer `201` with a normal receipt carrying the
-  client's own report ID. Client behavior is unchanged; schema drift no longer loses a report.
-- A request body over the size cap is still rejected, as are transport-level failures. Proxy limits
-  remain authoritative for rate, concurrency, and body size.
-- The public endpoint relies on proxy limits, the request size cap, and private maintainer triage. It
-  does not authenticate an app installation.
+  `429`, `500`, `502`, `503`, redirects, timeouts, and other 5xx responses remain distinct
+  user-visible failures.
+- The legacy build-time `DIAGNOSTIC_INTAKE_URL` (`https://reports.eza.dpdns.org/v1/reports`) and
+  `DiagnosticUploader` code are retained for reference but are not invoked by the current UI.
 
 ## Collected data
 
@@ -173,8 +173,9 @@ this checkpoint and remains fail-closed until the staged rollout prerequisites a
 
 状态：实现契约
 
-HyperGlow 可以向共享的诊断 intake 提交一份由用户触发的私密报告。app 从不在后台上传、
-自动创建 GitHub issue、读取任意文件，也不接受由服务器控制的 hook 配置。
+HyperGlow 可以向云端设置里自部署的匿名 Hub 提交一份由用户触发的私密报告（Hub 将其存入私有
+GitHub 仓库），未配置 Hub 时则在本地定稿。app 从不在后台上传、自动创建 GitHub issue、
+读取任意文件，也不接受由服务器控制的 hook 配置。
 
 ## 用户流程
 
@@ -186,8 +187,9 @@ HyperGlow 可以向共享的诊断 intake 提交一份由用户触发的私密�
    相同的引导采集：开始，在 HyperGlow 之外复现问题，重新打开诊断，然后完成。
 3. 上传前，app 会展示一份可读的、格式化打印的 JSON 内容视图，并附带指向公开诊断数据政策
    的简明链接。
-4. 用户同意数据保留并手动上传一次。手动重试会复用同一个随机的 `R1-` Crockford Base32
-   报告 ID。
+4. 用户同意数据保留并手动上传一次。如果云端设置填了匿名上传地址，app 会 POST 到
+   `{endpoint}/api/reports`；没填则在本地生成回执。手动重试会复用同一个随机的 `R1-`
+   Crockford Base32 报告 ID。
 5. 成功回执会显示报告 ID 与数据政策链接。GitHub action 会打开一个格式化的公开 issue
    草稿，其中仅包含描述、报告 ID、app 版本、设备型号与兼容性摘要。已提交的 JSON 仍可
    查看，并可通过 Android 系统文件选择器显式导出。
@@ -197,23 +199,20 @@ HyperGlow 可以向共享的诊断 intake 提交一份由用户触发的私密�
 
 ## Intake 契约
 
-- URL 来自构建期的 `DIAGNOSTIC_INTAKE_URL`；官方构建使用
-  `https://reports.eza.dpdns.org/v1/reports`。迁移期间，旧 DXF 主机直接代理到同一 intake，
-  不做重定向。
-- HTTPS `POST`、`application/json`，无重定向、无凭据、无内嵌密钥、无自动重试、无网络库
-  依赖。请求截止时间：15 秒。
-- 客户端报告大小上限：384 KiB UTF-8。
-- 信封版本为 `envelopeVersion=1`、`product=hyperglow` 与 `productReportVersion=2`。intake
-  接受任意正数的产品报告版本，校验已知的白名单字段并丢弃未知字段；信封版本始终是传输
-  边界。
+- 上传端点：云端设置里配置的匿名上传地址。app POST 到 `{endpoint}/api/reports`，携带
+  `X-HyperGlow-Device`；主地址在 NETWORK、TIMEOUT、429、503、5xx 或无效回执时回退备用
+  地址。没有配置地址时，app 在本地生成回执，不发任何网络请求。
+- 匿名 Hub 用服务端 Token 把 `report-<reportId>.json` 写成 `REPORT_REPO` 指定私有 GitHub
+  仓库的 Release 资产；仓库必须是 private。请求体为紧凑的 `DiagnosticReportEnvelope` JSON，
+  客户端上限 384 KiB UTF-8。
+- 信封版本为 `envelopeVersion=1`、`product=hyperglow` 与 `productReportVersion=2`，并带
+  合法的 `R1-` Crockford Base32 `reportId`。
+- App 侧使用 HTTPS `POST`、`application/json`，无重定向、无凭据、无内嵌密钥。超时与所有
+  非成功响应都是独立的用户可见失败；上传失败会保留草稿，重试复用同一报告 ID。
 - 成功时，新报告接受 `201`，相同 ID 的重试接受 `200`。`400`、`409`、`413`、`429`、
-  `503`、重定向、超时以及其他 5xx 响应仍是彼此独立、用户可见的失败。
-- intake 不会因 schema 校验失败而拒绝报告。契约无法映射的载荷，以及超出滚动全局记录上限
-  的报告，会被原样存储为一条隔离记录，供维护者后续映射或清理，并且仍会返回 `201` 与
-  携带客户端自身报告 ID 的正常回执。客户端行为不变；schema 漂移不再丢失报告。
-- 超过大小上限的请求体仍会被拒绝，传输层失败同样会被拒绝。代理侧对速率、并发与请求体
-  大小的限制始终具有最高权威。
-- 该公开端点依赖代理限制、请求大小上限以及维护者的私下分诊，不对 app 安装做身份验证。
+  `500`、`502`、`503`、重定向、超时以及其他 5xx 响应仍是彼此独立、用户可见的失败。
+- 历史构建期 `DIAGNOSTIC_INTAKE_URL`（`https://reports.eza.dpdns.org/v1/reports`）与
+  `DiagnosticUploader` 代码仅保留作参考，当前 UI 不调用。
 
 ## 采集的数据
 

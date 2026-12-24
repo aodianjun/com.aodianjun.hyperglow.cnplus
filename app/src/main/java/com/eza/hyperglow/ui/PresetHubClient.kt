@@ -1,6 +1,10 @@
 package com.eza.hyperglow.ui
 
 import com.eza.hyperglow.BuildConfig
+import com.eza.hyperglow.diagnostics.DiagnosticLimits
+import com.eza.hyperglow.diagnostics.DiagnosticUploadResponseMapper
+import com.eza.hyperglow.diagnostics.DiagnosticUploadResult
+import com.eza.hyperglow.diagnostics.mapDiagnosticUploadException
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -201,6 +205,70 @@ internal object PresetHubClient {
             }
             throw lastError ?: PresetHubException(PresetHubFailure.NETWORK)
         }
+    }
+
+    /**
+     * 报告问题匿名上传：POST 到云端设置里配置的匿名 Hub `/api/reports`。
+     * 服务端用 REPORT_REPO 指向的私有仓库保存报告；App 只带设备标识，不接触任何 GitHub 凭证。
+     * 主 Hub 网络/5xx/限流时回退备用地址；4xx 语义错误不重试。报告正文 ≤ 384 KiB。
+     */
+    suspend fun uploadDiagnosticReport(
+        config: PresetHubConfig,
+        reportJson: ByteArray,
+        reportId: String,
+        deviceId: String
+    ): Result<DiagnosticUploadResult> = withContext(Dispatchers.IO) {
+        val endpoints = config.anonymousEndpoints
+        if (endpoints.isEmpty()) {
+            return@withContext Result.success(
+                DiagnosticUploadResult.Failure(DiagnosticUploadResult.Failure.Kind.INVALID_REPORT)
+            )
+        }
+        if (reportJson.size > DiagnosticLimits.CLIENT_BODY_BYTES) {
+            return@withContext Result.success(
+                DiagnosticUploadResult.Failure(DiagnosticUploadResult.Failure.Kind.REQUEST_TOO_LARGE)
+            )
+        }
+        var lastResult: DiagnosticUploadResult? = null
+        endpoints.forEachIndexed { index, endpoint ->
+            val result = try {
+                val response = request(
+                    method = "POST",
+                    url = endpoint.trimEnd('/') + "/api/reports",
+                    body = reportJson,
+                    accept = "application/json",
+                    headers = mapOf("X-HyperGlow-Device" to deviceId)
+                )
+                DiagnosticUploadResponseMapper.map(
+                    statusCode = response.code,
+                    body = response.body.toString(Charsets.UTF_8),
+                    expectedReportId = reportId
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mapDiagnosticUploadException(error)
+            }
+            if (result is DiagnosticUploadResult.Success) {
+                return@withContext Result.success(result)
+            }
+            lastResult = result
+            val failure = (result as DiagnosticUploadResult.Failure).kind
+            val retryable = failure in setOf(
+                DiagnosticUploadResult.Failure.Kind.NETWORK,
+                DiagnosticUploadResult.Failure.Kind.TIMEOUT,
+                DiagnosticUploadResult.Failure.Kind.RATE_LIMITED,
+                DiagnosticUploadResult.Failure.Kind.STORAGE_UNAVAILABLE,
+                DiagnosticUploadResult.Failure.Kind.SERVER_ERROR,
+                DiagnosticUploadResult.Failure.Kind.INVALID_RESPONSE
+            )
+            if (!retryable || index == endpoints.lastIndex) {
+                return@withContext Result.success(result)
+            }
+        }
+        Result.success(
+            lastResult ?: DiagnosticUploadResult.Failure(DiagnosticUploadResult.Failure.Kind.NETWORK)
+        )
     }
 
     /**

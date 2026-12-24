@@ -707,9 +707,9 @@ internal fun LyricAppearanceSection(
                         steps = MULTI_LINE_DISTANCE_BLUR_START_MAX -
                             MULTI_LINE_DISTANCE_BLUR_START_MIN - 1
                     )
-                    // API 37 背景虚化:整屏或只垫在歌词行后面。低版本系统没有该能力,
-                    // 设置项本身也不展示,避免出现拨了没反应的开关。
-                    if (android.os.Build.VERSION.SDK_INT >= 37) {
+                    // OS4 实时模糊:整屏或只垫在歌词行后面。以系统代际为准(OS4.0.2 的
+                    // SystemUI SDK_INT 不一定报 37),非 OS4 不展示,避免拨了没反应的开关。
+                    if (com.eza.hyperglow.root.utils.PlatformVersion.isHyperOs4OrNewer) {
                         AodChoiceRow(
                             AodChoiceKind.MULTI_LINE_BLUR,
                             selectedProfile.multiLineBlur

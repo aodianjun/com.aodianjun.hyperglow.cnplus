@@ -7,6 +7,7 @@ HyperIsland 的配置格式、用的是 EdgeOne Blob。这里不复用它的数�
 - `GET /api/presets`：读 GitHub Release 里的 `presets.json`（公开，不需要 Token）
 - `POST /api/presets`：匿名上传/更新，函数用服务端 `GITHUB_TOKEN` 写同一个 Release
 - `POST /api/presets/delete`：匿名删除自己上传的条目；设备 `owner` 哈希必须匹配
+- `POST /api/reports`：报告问题匿名上传，写 `REPORT_REPO` 指向的私有仓库（可选，不配不启用）
 - `GET /api/health`：自检，返回仓库/标签与 `tokenConfigured` 布尔值
 
 两个入口写同一份 GitHub Release，所以 App 不需要在两套数据之间同步；Cloudflare 不可用时把
@@ -31,6 +32,9 @@ App 的匿名上传地址切到 EdgeOne（或填成「备用地址」，App 会�
    - `GITHUB_TAG`：`presets`
    - `OWNER_SALT`：随机长串，**必须与 Cloudflare Worker 的 `OWNER_SALT` 相同**，否则同一条预设
      在两个入口的 `owner` 哈希对不上，会被判成 `id_taken`
+   - 可选报告上传：`REPORT_REPO`（私有仓库 `owner/repo`）、`REPORT_TAG`（默认 `reports`）、
+     `REPORT_TOKEN`（Secret，只授权该私有仓库 `Contents: Read and write`；不配则回落到
+     `GITHUB_TOKEN`）。没配 `REPORT_REPO` 时不启用 `/api/reports`；仓库不是 private 会拒绝写入。
 
    改完环境变量要**重新部署一次**才生效。
 

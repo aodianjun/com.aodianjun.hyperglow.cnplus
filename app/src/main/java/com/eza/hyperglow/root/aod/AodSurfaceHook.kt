@@ -4,8 +4,7 @@ import android.view.View
 import android.view.ViewGroup
 import com.eza.hyperglow.root.HookLogger
 import com.eza.hyperglow.root.HookRegistry
-import com.eza.hyperglow.root.symbols.SymbolRequest
-import com.eza.hyperglow.root.symbols.SymbolResolver
+import com.eza.hyperglow.root.loaderTag
 import io.github.libxposed.api.XposedInterface.Chain
 import io.github.libxposed.api.XposedInterface.Hooker
 import io.github.libxposed.api.XposedModule
@@ -13,8 +12,10 @@ import java.util.Collections
 import java.util.WeakHashMap
 
 object AodSurfaceHook {
-    private const val AOD_VIEW_CLASS = "com.miui.aod.AODView"
     private const val FEATURE_ID = "aod-surface"
+    /** SystemUI creates hundreds of dynamic loaders; an unresolved host is worth one warning. */
+    @Volatile
+    private var loggedMissingHost = false
     private val hookedClassLoaders = Collections.synchronizedSet(
         Collections.newSetFromMap(WeakHashMap<ClassLoader, Boolean>())
     )
@@ -41,20 +42,32 @@ object AodSurfaceHook {
     private val restoreTargets = WeakHashMap<View, Int>()
 
     fun install(module: XposedModule, classLoader: ClassLoader) {
-        val aodViewClass = SymbolResolver.resolveClass(
-            classLoader, FEATURE_ID, AOD_VIEW_CLASS
-        ) ?: return
+        // Exact com.miui.aod.AODView first; HyperOS 4 builds that moved the host resolve by
+        // structure through the shared resolver (same class the capability probes use).
+        val aodViewClass = AodHostResolver.resolve(classLoader) ?: run {
+            if (!loggedMissingHost) {
+                loggedMissingHost = true
+                HookLogger.w(
+                    TAG,
+                    "AOD host class unresolved (checked AODView + structure) " +
+                        "loader=${loaderTag(classLoader)}"
+                )
+            }
+            return
+        }
         if (!hookedClassLoaders.add(classLoader)) return
-        val attached = SymbolResolver.resolveMethod(
-            classLoader, FEATURE_ID, SymbolRequest.method(AOD_VIEW_CLASS, "onAttachedToWindow")
-        ) ?: return
-        val detached = SymbolResolver.resolveMethod(
-            classLoader, FEATURE_ID, SymbolRequest.method(AOD_VIEW_CLASS, "onDetachedFromWindow")
-        ) ?: return
+        val attached = runCatching { aodViewClass.getDeclaredMethod("onAttachedToWindow") }.getOrNull()
+            ?: return missingHostMethod(aodViewClass, "onAttachedToWindow")
+        val detached = runCatching { aodViewClass.getDeclaredMethod("onDetachedFromWindow") }.getOrNull()
+            ?: return missingHostMethod(aodViewClass, "onDetachedFromWindow")
         HookRegistry.hook(module, FEATURE_ID, attached, AttachedHooker())
         HookRegistry.hook(module, FEATURE_ID, detached, DetachedHooker())
         installStockVisibilitySeam(module)
-        HookLogger.i(TAG, "Direct AOD hooks installed")
+        HookLogger.i(TAG, "Direct AOD hooks installed host=${aodViewClass.name}")
+    }
+
+    private fun missingHostMethod(host: Class<*>, name: String) {
+        HookLogger.w(TAG, "AOD host ${host.name} missing $name")
     }
 
     /**

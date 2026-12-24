@@ -2,6 +2,7 @@ package com.eza.hyperglow.hmc
 
 import android.content.Context
 import com.eza.hyperglow.root.HookLogger
+import com.eza.hyperglow.root.utils.PlatformVersion
 import io.github.libxposed.api.XposedModule
 import java.util.Collections
 import java.util.WeakHashMap
@@ -20,6 +21,13 @@ internal object HmcIslandEntry {
     )
 
     fun install(module: XposedModule, classLoader: ClassLoader, appContext: Context?) {
+        // Upstream HyperMusicCover explicitly supports HyperOS 4 only ("HyperOS 3 及其他 ROM
+        // 未适配"): its notification-stack / full-AOD / shortcut shapes are OS4-only. Keep OS3
+        // on HyperGlow's own lockscreen path instead of installing half-working OS4 hooks.
+        if (!PlatformVersion.isHyperOs4OrNewer) {
+            HookLogger.w(TAG, "HMC island runtime skipped: requires HyperOS 4")
+            return
+        }
         HmcXp.module = module
         if (appContext != null) HmcMain.sAppCtx = appContext
         if (!installed.add(classLoader)) return
@@ -43,20 +51,31 @@ internal object HmcIslandEntry {
         if (appContext == null) {
             // The Application is created after this callback: give Main its real context as
             // soon as it exists, so notification icons are read with it (not a null context).
-            runCatching {
-                val cls = HmcXp.findClass("com.android.systemui.SystemUIApplication", classLoader)
-                HmcXp.hookAll("sysui.hmc.app_context", cls, "onCreate") { chain ->
-                    val result = chain.proceed()
-                    val application = chain.thisObject as? Context
-                    if (application != null && HmcMain.sAppCtx == null) {
-                        HmcMain.sAppCtx = application
-                        LockIslands.appContextAvailable()
-                        MiniPlayerRuntime.enableForModule(application)
-                        HookLogger.w(TAG, "app context ${application.packageName} onCreate")
+            // OS3 uses SystemUIApplication; OS4 / Android 17 names it SystemUIApplicationImpl
+            // (same dual-class list as SystemUiLifecycleHook). Try both without version guess.
+            for (className in APPLICATION_CLASS_CANDIDATES) {
+                runCatching {
+                    val cls = HmcXp.findClass(className, classLoader)
+                    HmcXp.hookAll("sysui.hmc.app_context", cls, "onCreate") { chain ->
+                        val result = chain.proceed()
+                        val application = chain.thisObject as? Context
+                        if (application != null && HmcMain.sAppCtx == null) {
+                            HmcMain.sAppCtx = application
+                            LockIslands.appContextAvailable()
+                            MiniPlayerRuntime.enableForModule(application)
+                            HookLogger.w(TAG, "app context ${application.packageName} onCreate")
+                        }
+                        result
                     }
-                    result
-                }
-            }.onFailure { HookLogger.w(TAG, "app context hook unavailable", it) }
+                    HookLogger.w(TAG, "app context hook installed class=$className")
+                }.onFailure { HookLogger.w(TAG, "app context hook unavailable class=$className", it) }
+            }
         }
     }
+
+    /** Application classes seen on OS3 and OS4 (see SystemUiLifecycleHook). */
+    private val APPLICATION_CLASS_CANDIDATES = listOf(
+        "com.android.systemui.SystemUIApplication",
+        "com.android.systemui.application.impl.SystemUIApplicationImpl"
+    )
 }

@@ -4,10 +4,12 @@
 
 HyperGlow does not send diagnostic data anywhere on its own. When you open **Report a problem**, the
 app collects the data described below into a local draft, shows you the exact payload for review,
-and — after you accept this policy — finalizes it locally into a receipt plus a ready-to-open
-GitHub issue draft. Nothing leaves the device unless you personally attach or paste it somewhere.
-There are no background uploads, analytics, remote configuration, automatic GitHub issues, cookies,
-or embedded API credentials.
+and — after you accept this policy — either finalizes it locally into a receipt plus a ready-to-open
+GitHub issue draft, or, if you have configured a self-hosted anonymous upload Hub in Cloud settings
+and tap Upload, sends the reviewed JSON to that Hub. The Hub stores it with its server-side token in
+the maintainer's private GitHub repository. Nothing leaves the device unless you manually upload or
+attach it. There are no background uploads, analytics, remote configuration, automatic GitHub
+issues, cookies, or embedded API credentials in the app.
 
 ## Included data
 
@@ -41,9 +43,12 @@ or embedded API credentials.
 
 ## Storage and retention
 
-The report exists only on your device. HyperGlow operates no intake endpoint and stores nothing
-server-side. The temporary draft expires after 30 minutes and is deleted after cancellation or
-finalization; the finalized receipt and issue draft are kept only while the screen is open.
+The report exists only on your device unless you configured an anonymous upload Hub and tap Upload;
+in that case the Hub writes it to a private GitHub Release asset in the maintainer's private
+repository, where it is retained until a maintainer manually deletes or redacts it. HyperGlow
+operates no public intake endpoint. The temporary draft expires after 30 minutes and is deleted
+after cancellation or finalization; the finalized receipt and issue draft are kept only while the
+screen is open.
 
 If you choose to open a GitHub issue, you share exactly what the draft shows — voluntarily. The
 report ID is a local reference for correlating issues; it cannot retrieve report contents from
@@ -64,9 +69,11 @@ maintainer through the issue. Do not post additional private diagnostic data in 
 # 中文 / Chinese
 
 HyperGlow 自身不会向任何地方发送诊断数据。当您打开**报告问题（Report a problem）**时，应用会把
-下述数据收集为一个本地草稿，向您展示确切的载荷内容，并在您接受本政策后于本地定稿为回执与一份
-可直接开启的 GitHub issue 草稿。除非您亲自把内容附加或粘贴到某处，否则任何数据都不会离开设备。
-不存在后台上传、分析统计、远程配置、自动创建 GitHub issue、Cookie 或内嵌的 API 凭据。
+下述数据收集为一个本地草稿，向您展示确切的载荷内容；在您接受本政策后，应用会于本地定稿为回执与
+一份可直接开启的 GitHub issue 草稿，或者——如果您在云端设置里配置了自部署的匿名上传 Hub 并点击
+上传——把您审核过的 JSON 发给该 Hub，由 Hub 用服务端 Token 写入维护者的私有 GitHub 仓库。
+除非您亲自上传、附加或粘贴到某处，否则任何数据都不会离开设备。不存在后台上传、分析统计、
+远程配置、自动创建 GitHub issue、Cookie 或内嵌的 API 凭据。
 
 ## 包含的数据
 
@@ -96,8 +103,9 @@ HyperGlow 自身不会向任何地方发送诊断数据。当您打开**报告�
 
 ## 存储与保留
 
-报告仅存在于您的设备上。HyperGlow 不运营任何接收端点，也不在服务端存储任何内容。临时草稿在
-30 分钟后过期，并在取消或定稿后删除；定稿的回执与 issue 草稿仅在页面打开期间保留。
+除非您配置了匿名上传 Hub 并点击上传，否则报告仅存在于您的设备上；上传时 Hub 会把报告写入维护者
+私有 GitHub 仓库的 Release 资产，并保留到维护者手动删除或脱敏。HyperGlow 不运营任何公开接收端点。
+临时草稿在 30 分钟后过期，并在取消或定稿后删除；定稿的回执与 issue 草稿仅在页面打开期间保留。
 
 如果您选择开启 GitHub issue，您分享的就是草稿所展示的内容——完全自愿。报告 ID 只是用于关联
 issue 的本地引用，无法从任何地方取回报告内容。

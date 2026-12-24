@@ -183,6 +183,11 @@ class PresetHubTest {
         assertFalse(PresetHubConfig(anonymousUrl = "http://hub.example").canUpload)
         assertFalse(PresetHubConfig(anonymousUrl = "").canUpload)
         assertTrue(PresetHubConfig(token = "ghp_test").canUpload)
+        // 未显式保存匿名地址时默认走官方主 Hub。
+        assertEquals(
+            "https://presets.aodianjun.cn",
+            PresetHubConfig().anonymousUrl
+        )
     }
 
     @Test
@@ -199,10 +204,16 @@ class PresetHubTest {
         assertTrue(config.hasAnonymousUpload)
         assertTrue(config.canUpload)
         assertFalse(
-            PresetHubConfig(anonymousBackupUrl = "http://backup.example").canUpload
+            PresetHubConfig(
+                anonymousUrl = "",
+                anonymousBackupUrl = "http://backup.example"
+            ).canUpload
         )
         assertTrue(
-            PresetHubConfig(anonymousBackupUrl = "https://backup.example").canUpload
+            PresetHubConfig(
+                anonymousUrl = "",
+                anonymousBackupUrl = "https://backup.example"
+            ).canUpload
         )
     }
 

@@ -30,6 +30,7 @@ import kotlinx.serialization.json.longOrNull
  */
 internal const val PRESET_HUB_DEFAULT_REPO = "aodianjun/com.aodianjun.hyperglow.cnplus"
 internal const val PRESET_HUB_DEFAULT_TAG = "presets"
+internal const val PRESET_HUB_DEFAULT_ANONYMOUS_URL = "https://presets.aodianjun.cn"
 internal const val PRESET_HUB_ASSET_NAME = "presets.json"
 internal const val PRESET_HUB_FORMAT = "hyperglow-preset-hub"
 internal const val PRESET_HUB_VERSION = 1
@@ -78,7 +79,7 @@ internal data class PresetHubConfig(
     val tag: String = PRESET_HUB_DEFAULT_TAG,
     val token: String = "",
     val login: String = "",
-    val anonymousUrl: String = "",
+    val anonymousUrl: String = PRESET_HUB_DEFAULT_ANONYMOUS_URL,
     /** 备用匿名 Hub（例如 EdgeOne）；主地址网络不可用时自动回退。 */
     val anonymousBackupUrl: String = ""
 ) {
@@ -144,7 +145,12 @@ internal object PresetHubPreferences {
                 ?: PRESET_HUB_DEFAULT_TAG,
             token = prefs.getString(KEY_TOKEN, "").orEmpty(),
             login = prefs.getString(KEY_LOGIN, "").orEmpty(),
-            anonymousUrl = prefs.getString(KEY_ANONYMOUS_URL, "").orEmpty(),
+            // 未保存过匿名地址时用官方主 Hub；用户显式保存空串则保持空（可禁用匿名上传）。
+            anonymousUrl = if (prefs.contains(KEY_ANONYMOUS_URL)) {
+                prefs.getString(KEY_ANONYMOUS_URL, "").orEmpty()
+            } else {
+                PRESET_HUB_DEFAULT_ANONYMOUS_URL
+            },
             anonymousBackupUrl = prefs.getString(KEY_ANONYMOUS_BACKUP_URL, "").orEmpty()
         )
     }
