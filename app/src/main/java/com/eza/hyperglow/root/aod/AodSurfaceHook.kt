@@ -13,7 +13,9 @@ import java.util.WeakHashMap
 
 object AodSurfaceHook {
     private const val FEATURE_ID = "aod-surface"
-    private val loggedMissingHost = Collections.synchronizedSet(mutableSetOf<String>())
+    /** SystemUI creates hundreds of dynamic loaders; an unresolved host is worth one warning. */
+    @Volatile
+    private var loggedMissingHost = false
     private val hookedClassLoaders = Collections.synchronizedSet(
         Collections.newSetFromMap(WeakHashMap<ClassLoader, Boolean>())
     )
@@ -43,9 +45,13 @@ object AodSurfaceHook {
         // Exact com.miui.aod.AODView first; HyperOS 4 builds that moved the host resolve by
         // structure through the shared resolver (same class the capability probes use).
         val aodViewClass = AodHostResolver.resolve(classLoader) ?: run {
-            val tag = loaderTag(classLoader)
-            if (loggedMissingHost.add(tag)) {
-                HookLogger.w(TAG, "AOD host class unresolved (checked AODView + structure) loader=$tag")
+            if (!loggedMissingHost) {
+                loggedMissingHost = true
+                HookLogger.w(
+                    TAG,
+                    "AOD host class unresolved (checked AODView + structure) " +
+                        "loader=${loaderTag(classLoader)}"
+                )
             }
             return
         }

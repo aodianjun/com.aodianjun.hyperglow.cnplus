@@ -45,8 +45,15 @@ internal object AodHostResolver {
             resolved[classLoader] = WeakReference(exact)
             return exact
         }
-        // OS3 does not have a relocated host: don't spend a DexKit scan on it.
+        // OS3 does not have a relocated host; don't spend a DexKit scan on it.
         if (!PlatformVersion.isHyperOs4OrNewer) {
+            missing.add(classLoader)
+            return null
+        }
+        // ClassLoaderHooker calls this for every dynamic loader SystemUI creates (hundreds on
+        // boot). Only a loader that can actually see the AOD package deserves a DexKit census;
+        // otherwise a single boot would run hundreds of identical scans and log floods.
+        if (!looksLikeAodLoader(classLoader)) {
             missing.add(classLoader)
             return null
         }
@@ -63,6 +70,18 @@ internal object AodHostResolver {
         )
         return fallback
     }
+
+    private fun looksLikeAodLoader(classLoader: ClassLoader): Boolean =
+        AOD_LOADER_MARKERS.any { marker ->
+            runCatching { Class.forName(marker, false, classLoader) }.isSuccess
+        }
+
+    private val AOD_LOADER_MARKERS = arrayOf(
+        "com.miui.aod.AODApplication",
+        "com.miui.aod.DozeHost",
+        "com.miui.aod.AODUpdatePositionController",
+        "com.miui.aod.doze.DozeMachine"
+    )
 
     private fun findByStructure(classLoader: ClassLoader): Class<*>? {
         val names = runCatching {
