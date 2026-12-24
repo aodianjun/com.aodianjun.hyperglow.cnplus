@@ -25,7 +25,18 @@ wrangler login                 # 登录你的 Cloudflare 账号
    ```
    绑定 KV 后：每 IP 每小时 10 次限流；删除旧资产前会写一份 `manifest_backup`，
    若上传新资产失败，下一次上传会从备份恢复整份清单。不绑 KV 也能用，但没有限流/恢复。
-4. 部署：
+4. 可选：报告问题匿名上传（发到**私人仓库**）。在 `wrangler.toml` 配 `REPORT_REPO`，
+   需要时给该私有仓库单独配 `REPORT_TOKEN` secret（不配则回落到 `GITHUB_TOKEN`，
+   但默认的 `GITHUB_TOKEN` 只授权了公开预设仓库）：
+   ```bash
+   wrangler secret put REPORT_TOKEN
+   # wrangler.toml:
+   # REPORT_REPO = "your-account/private-reports"
+   # REPORT_TAG = "reports"
+   ```
+   没配 `REPORT_REPO` 时 `/api/reports` 返回 `500 server_not_configured`，不影响预设功能。
+   报告仓库必须是私有仓库（Worker 会调 GitHub API 确认 `private: true`，公开仓库直接拒绝）。
+5. 部署：
    ```bash
    wrangler deploy
    ```
@@ -96,6 +107,27 @@ wrangler login                 # 登录你的 Cloudflare 账号
 Worker 用 `SHA-256(device + OWNER_SALT)` 与条目的 `owner` 比对，一致才删除；没有 `owner`
 的精选/Token 条目或换设备删除都返回 `403 not_owner`。成功：`200 {"ok":true,"id":"..."}`；
 条目不存在：`404 not_found`。App 侧只有本机上传成功的条目才会显示「删除云端预设」。
+
+### `POST /api/reports`
+
+报告问题匿名上传。请求头与 preset 上传相同（`Content-Type: application/json` +
+`X-HyperGlow-Device`），body 是 `DiagnosticReportEnvelope` JSON，上限 384 KiB。
+服务端校验 `envelopeVersion=1`、`product=hyperglow`、`productReportVersion=2` 和
+`reportId` 格式后，写入 `REPORT_REPO` 私有仓库的 `REPORT_TAG` Release 资产
+`report-<reportId>.json`，按 `reportId` 幂等。
+
+成功：新报告 `201`，重复 `reportId` `200`，返回：
+`{"reportId":"R1-...","receivedAtUtc":"...","rawExpiresAtUtc":null,"retentionPolicy":"indefinite"}`。
+
+失败：
+
+| HTTP | error | 含义 |
+| --- | --- | --- |
+| 400 | `invalid_json` / `invalid_report` / `missing_device` | 请求不合法 |
+| 413 | `too_large` | 超过 384 KiB |
+| 429 | `rate_limited` | 每 IP 每小时 10 次（需绑定 KV） |
+| 500 | `server_not_configured` / `report_repo_not_private` | 没配报告仓库或仓库不是私有 |
+| 502 | `github_*` / `upload_*` | GitHub 侧失败 |
 
 ### `GET /api/presets`
 

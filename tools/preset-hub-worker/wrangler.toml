@@ -7,6 +7,11 @@ compatibility_date = "2025-01-01"
 GITHUB_REPO = "aodianjun/com.aodianjun.hyperglow.cnplus"
 GITHUB_TAG = "presets"
 
+# 报告问题匿名上传：写入私有仓库（REPORT_REPO 已指向 aodianjun/hyperglow-reports）。
+# token 用 secret REPORT_TOKEN（只授权该私有仓库 Contents: Read and write）；不配则回落到 GITHUB_TOKEN。
+REPORT_REPO = "aodianjun/hyperglow-reports"
+REPORT_TAG = "reports"
+
 # 可选：给匿名归属哈希加盐（wrangler secret put OWNER_SALT）。不设也能用：
 # 归属值本身是设备 UUID 的 SHA-256，反推不出来。
 #

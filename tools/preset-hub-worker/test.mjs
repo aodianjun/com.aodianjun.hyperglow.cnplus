@@ -6,7 +6,15 @@ import worker from "./worker.js";
 let manifestText = null;
 let releaseCreated = false;
 let rateBlocked = false;
+let reportReleaseCreated = false;
+const reportAssets = new Map();
 const kv = new Map();
+
+const reportReleaseJson = () => ({
+  id: 2,
+  upload_url: "https://uploads.test/private/reports/2/assets{?name,label}",
+  assets: [...reportAssets.entries()].map(([name], index) => ({ id: 100 + index, name })),
+});
 
 const releaseJson = () => ({
   id: 1,
@@ -18,6 +26,26 @@ globalThis.fetch = async (url, init = {}) => {
   const target = String(url);
   const method = (init.method || "GET").toUpperCase();
 
+  if (target === "https://api.github.com/repos/me/private-reports" && method === "GET") {
+    return json({ private: true });
+  }
+  if (target === "https://api.github.com/repos/me/public-reports" && method === "GET") {
+    return json({ private: false });
+  }
+  if (target.includes("/repos/me/private-reports/releases/tags/reports") && method === "GET") {
+    return reportReleaseCreated
+      ? json(reportReleaseJson())
+      : new Response("{}", { status: 404 });
+  }
+  if (target === "https://api.github.com/repos/me/private-reports/releases" && method === "POST") {
+    reportReleaseCreated = true;
+    return json(reportReleaseJson(), 201);
+  }
+  if (target.startsWith("https://uploads.test/private/") && method === "POST") {
+    const name = new URL(target).searchParams.get("name");
+    reportAssets.set(name, String(init.body || ""));
+    return json({ id: 200 + reportAssets.size, name }, 201);
+  }
   if (target.includes("/releases/tags/presets") && method === "GET") {
     return releaseCreated
       ? json(releaseJson())
@@ -221,5 +249,80 @@ const options = await worker.fetch(
 );
 assert.equal(options.status, 204);
 assert.equal(options.headers.get("Access-Control-Allow-Origin"), "*");
+
+// 9. 报告问题上传：只写 REPORT_REPO 指向的私有仓库，按 reportId 幂等
+const reportEnv = {
+  GITHUB_TOKEN: "test-token",
+  REPORT_REPO: "me/private-reports",
+  REPORT_TAG: "reports",
+};
+const reportId = "R1-0123456789ABCDEFGHJKMNPQRS";
+const reportBody = {
+  envelopeVersion: 1,
+  product: "hyperglow",
+  productReportVersion: 2,
+  reportId,
+  description: "AOD 歌词不同步",
+};
+function reportRequest(device, body = reportBody, raw = false) {
+  return new Request("https://hub.test/api/reports", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(device ? { "X-HyperGlow-Device": device } : {}),
+    },
+    body: raw ? body : JSON.stringify(body),
+  });
+}
+async function uploadReport(envForRequest, device, body) {
+  const response = await worker.fetch(reportRequest(device, body), envForRequest);
+  return { status: response.status, body: await parse(response) };
+}
+
+result = await uploadReport(reportEnv, "device-A");
+assert.equal(result.status, 201);
+assert.equal(result.body.reportId, reportId);
+assert.equal(result.body.rawExpiresAtUtc, null);
+assert.equal(result.body.retentionPolicy, "indefinite");
+assert.ok(reportReleaseCreated);
+assert.ok(reportAssets.has(`report-${reportId}.json`));
+
+// 同一 reportId 重试返回 200，不会重复上传
+const assetCountBefore = reportAssets.size;
+result = await uploadReport(reportEnv, "device-A");
+assert.equal(result.status, 200);
+assert.equal(reportAssets.size, assetCountBefore);
+
+// 没有配置 REPORT_REPO 时不启用
+result = await uploadReport(env, "device-A");
+assert.equal(result.status, 500);
+assert.equal(result.body.error, "server_not_configured");
+
+// 目标仓库不是私有仓库时拒绝
+result = await uploadReport(
+  { GITHUB_TOKEN: "test-token", REPORT_REPO: "me/public-reports" },
+  "device-A",
+);
+assert.equal(result.status, 500);
+assert.equal(result.body.error, "report_repo_not_private");
+
+// 缺设备头 / 非法 reportId / 空描述
+result = await uploadReport(reportEnv, "");
+assert.equal(result.status, 400);
+assert.equal(result.body.error, "missing_device");
+result = await uploadReport(reportEnv, "device-A", { ...reportBody, reportId: "R1-BAD" });
+assert.equal(result.status, 400);
+assert.equal(result.body.error, "invalid_report");
+result = await uploadReport(reportEnv, "device-A", { ...reportBody, description: "  " });
+assert.equal(result.status, 400);
+assert.equal(result.body.error, "invalid_report");
+
+// 超过 384 KiB 上限
+result = await uploadReport(reportEnv, "device-A", {
+  ...reportBody,
+  description: "x".repeat(384 * 1024),
+});
+assert.equal(result.status, 413);
+assert.equal(result.body.error, "too_large");
 
 console.log("worker smoke tests passed");

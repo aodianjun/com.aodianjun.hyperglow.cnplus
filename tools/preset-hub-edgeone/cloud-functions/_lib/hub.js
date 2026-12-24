@@ -10,6 +10,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 const DEFAULT_REPO = "aodianjun/com.aodianjun.hyperglow.cnplus";
 const DEFAULT_TAG = "presets";
+const DEFAULT_REPORT_TAG = "reports";
 const ASSET_NAME = "presets.json";
 const MANIFEST_FORMAT = "hyperglow-preset-hub";
 const MANIFEST_VERSION = 1;
@@ -26,6 +27,8 @@ const MAX_NAME = 20;
 const MAX_NOTE = 60;
 const MAX_AUTHOR = 20;
 const MAX_PRESETS = 100;
+const MAX_REPORT_BYTES = 384 * 1024;
+const REPORT_ID_PATTERN = /^R1-[0-9A-HJKMNP-TV-Z]{26}$/;
 
 const GITHUB_API = "https://api.github.com";
 
@@ -44,6 +47,14 @@ export function configFromEnv(env = {}) {
     token: String(env.GITHUB_TOKEN || "").trim(),
     // 两个通道必须用同一个盐，owner 哈希才能互相识别。
     salt: String(env.OWNER_SALT || "").trim(),
+  };
+}
+
+export function reportConfigFromEnv(env = {}) {
+  return {
+    repo: String(env.REPORT_REPO || "").trim(),
+    tag: String(env.REPORT_TAG || DEFAULT_REPORT_TAG).trim(),
+    token: String(env.REPORT_TOKEN || env.GITHUB_TOKEN || "").trim(),
   };
 }
 
@@ -202,6 +213,89 @@ export async function deletePreset(env, request) {
   return { ok: true, id };
 }
 
+/**
+ * 报告问题匿名上传：与 Cloudflare Worker 版同协议，写入 REPORT_REPO 指向的私有仓库。
+ * 每条报告一个 Release 资产 `report-<reportId>.json`，按 reportId 幂等；
+ * 报告仓库不是私有仓库时拒绝写入。返回 { status, body } 供路由按 201/200 输出。
+ */
+export async function uploadDiagnosticReport(env, request) {
+  const base = reportConfigFromEnv(env);
+  if (!base.repo || !base.token) throw new HttpError(500, "server_not_configured");
+  const config = {
+    ...base,
+    releaseName: "HyperGlow diagnostic reports",
+    releaseBody: "HyperGlow 诊断报告私有归档。该 Release 刻意标记为预发布，避免被应用更新检查误判为最新版本。",
+  };
+
+  const device = String(request.headers.get("x-hyperglow-device") || "").trim();
+  if (!device || device.length > 128) throw new HttpError(400, "missing_device");
+
+  const declared = Number(request.headers.get("content-length") || "0");
+  if (declared && declared > MAX_REPORT_BYTES + 4096) {
+    throw new HttpError(413, "too_large");
+  }
+  const rawBody = await request.text();
+  if (Buffer.byteLength(rawBody, "utf8") > MAX_REPORT_BYTES) {
+    throw new HttpError(413, "too_large");
+  }
+
+  let body;
+  try {
+    body = JSON.parse(rawBody);
+  } catch {
+    throw new HttpError(400, "invalid_json");
+  }
+  if (!isValidDiagnosticReport(body)) throw new HttpError(400, "invalid_report");
+
+  try {
+    const repoResponse = await fetch(`${GITHUB_API}/repos/${config.repo}`, {
+      headers: githubHeaders(config),
+    });
+    if (!repoResponse.ok) throw new HttpError(502, `github_${repoResponse.status}`);
+    const repoInfo = await repoResponse.json();
+    if (repoInfo?.private !== true) throw new HttpError(500, "report_repo_not_private");
+
+    let release = await getRelease(config);
+    if (!release) release = await createRelease(config);
+    const assetName = `report-${body.reportId}.json`;
+    if (release.assets.some((item) => item.name === assetName)) {
+      return { status: 200, body: reportReceipt(body.reportId) };
+    }
+    try {
+      await uploadAsset(config, release.uploadUrl, rawBody, assetName);
+    } catch (error) {
+      // 上传请求可能已成功但响应丢失：回查一次同名资产。
+      const refreshed = await getRelease(config).catch(() => null);
+      if (!refreshed || !refreshed.assets.some((item) => item.name === assetName)) {
+        throw error;
+      }
+    }
+    return { status: 201, body: reportReceipt(body.reportId) };
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(502, "github_failed");
+  }
+}
+
+function isValidDiagnosticReport(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return false;
+  if (body.envelopeVersion !== 1 || body.product !== "hyperglow" || body.productReportVersion !== 2) {
+    return false;
+  }
+  if (typeof body.reportId !== "string" || !REPORT_ID_PATTERN.test(body.reportId)) return false;
+  if (typeof body.description !== "string" || body.description.trim().length === 0) return false;
+  return true;
+}
+
+function reportReceipt(reportId) {
+  return {
+    reportId,
+    receivedAtUtc: new Date().toISOString(),
+    rawExpiresAtUtc: null,
+    retentionPolicy: "indefinite",
+  };
+}
+
 function normalizePreset(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return null;
   const name = cleanText(body.name, MAX_NAME);
@@ -284,8 +378,8 @@ async function createRelease(config) {
     headers: { ...githubHeaders(config), "Content-Type": "application/json; charset=utf-8" },
     body: JSON.stringify({
       tag_name: config.tag,
-      name: "HyperGlow preset hub",
-      body: "HyperGlow 配置预设云端通道（presets.json）。该 Release 刻意标记为预发布，避免被应用更新检查误判为最新版本。",
+      name: config.releaseName || "HyperGlow preset hub",
+      body: config.releaseBody || "HyperGlow 配置预设云端通道（presets.json）。该 Release 刻意标记为预发布，避免被应用更新检查误判为最新版本。",
       draft: false,
       prerelease: true,
     }),
@@ -328,9 +422,9 @@ async function downloadAsset(config, assetId) {
   return text;
 }
 
-async function uploadAsset(config, uploadUrl, manifestJson) {
+async function uploadAsset(config, uploadUrl, manifestJson, assetName = ASSET_NAME) {
   const base = uploadUrl.split("{")[0];
-  const url = `${base}?name=${encodeURIComponent(ASSET_NAME)}`;
+  const url = `${base}?name=${encodeURIComponent(assetName)}`;
   const response = await fetch(url, {
     method: "POST",
     headers: { ...githubHeaders(config), "Content-Type": "application/json; charset=utf-8" },
@@ -338,7 +432,7 @@ async function uploadAsset(config, uploadUrl, manifestJson) {
   });
   if (response.status === 201) return;
   const release = await getRelease(config);
-  if (release && release.assets.some((item) => item.name === ASSET_NAME)) return;
+  if (release && release.assets.some((item) => item.name === assetName)) return;
   throw new HttpError(502, `upload_${response.status}`);
 }
 

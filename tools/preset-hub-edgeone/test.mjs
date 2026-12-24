@@ -5,11 +5,20 @@ import {
   HttpError,
   deletePreset,
   listManifest,
+  uploadDiagnosticReport,
   uploadPreset,
 } from "./cloud-functions/_lib/hub.js";
 
 let manifestText = null;
 let releaseCreated = false;
+let reportReleaseCreated = false;
+const reportAssets = new Map();
+
+const reportReleaseJson = () => ({
+  id: 2,
+  upload_url: "https://uploads.test/private/reports/2/assets{?name,label}",
+  assets: [...reportAssets.entries()].map(([name], index) => ({ id: 100 + index, name })),
+});
 
 const releaseJson = () => ({
   id: 1,
@@ -20,6 +29,26 @@ const releaseJson = () => ({
 globalThis.fetch = async (url, init = {}) => {
   const target = String(url);
   const method = (init.method || "GET").toUpperCase();
+  if (target === "https://api.github.com/repos/me/private-reports" && method === "GET") {
+    return json({ private: true });
+  }
+  if (target === "https://api.github.com/repos/me/public-reports" && method === "GET") {
+    return json({ private: false });
+  }
+  if (target.includes("/repos/me/private-reports/releases/tags/reports") && method === "GET") {
+    return reportReleaseCreated
+      ? json(reportReleaseJson())
+      : new Response("{}", { status: 404 });
+  }
+  if (target === "https://api.github.com/repos/me/private-reports/releases" && method === "POST") {
+    reportReleaseCreated = true;
+    return json(reportReleaseJson(), 201);
+  }
+  if (target.startsWith("https://uploads.test/private/") && method === "POST") {
+    const name = new URL(target).searchParams.get("name");
+    reportAssets.set(name, String(init.body || ""));
+    return json({ id: 200 + reportAssets.size, name }, 201);
+  }
   if (target.includes("/releases/tags/presets") && method === "GET") {
     return releaseCreated ? json(releaseJson()) : new Response("{}", { status: 404 });
   }
@@ -188,5 +217,70 @@ assert.equal(listed.presets.length, 3);
 assert.ok(listed.presets.some((item) => item.id === "preset-4"));
 assert.ok(listed.presets.some((item) => item.id === "preset-2"));
 assert.ok(!listed.presets.some((item) => item.id === "preset-3"));
+
+// 6. 报告问题匿名上传：只写 REPORT_REPO 指向的私有仓库，按 reportId 幂等
+const reportEnv = {
+  GITHUB_TOKEN: "test-token",
+  REPORT_REPO: "me/private-reports",
+  REPORT_TAG: "reports",
+};
+const reportId = "R1-0123456789ABCDEFGHJKMNPQRS";
+const reportBody = {
+  envelopeVersion: 1,
+  product: "hyperglow",
+  productReportVersion: 2,
+  reportId,
+  description: "AOD 歌词不同步",
+};
+function reportRequest(device, body = reportBody) {
+  return new Request("https://hub.test/api/reports", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(device ? { "X-HyperGlow-Device": device } : {}),
+    },
+    body: JSON.stringify(body),
+  });
+}
+async function uploadReport(envForRequest, device, body) {
+  try {
+    const result = await uploadDiagnosticReport(envForRequest, reportRequest(device, body));
+    return { status: result.status, body: result.body };
+  } catch (error) {
+    if (error instanceof HttpError) return { status: error.status, body: { error: error.code } };
+    throw error;
+  }
+}
+
+let reportResult = await uploadReport(reportEnv, "device-A");
+assert.equal(reportResult.status, 201);
+assert.equal(reportResult.body.reportId, reportId);
+assert.equal(reportResult.body.rawExpiresAtUtc, null);
+assert.equal(reportResult.body.retentionPolicy, "indefinite");
+assert.ok(reportReleaseCreated);
+assert.ok(reportAssets.has(`report-${reportId}.json`));
+
+const assetCountBefore = reportAssets.size;
+reportResult = await uploadReport(reportEnv, "device-A");
+assert.equal(reportResult.status, 200);
+assert.equal(reportAssets.size, assetCountBefore);
+
+reportResult = await uploadReport(env, "device-A");
+assert.equal(reportResult.status, 500);
+assert.equal(reportResult.body.error, "server_not_configured");
+
+reportResult = await uploadReport(
+  { GITHUB_TOKEN: "test-token", REPORT_REPO: "me/public-reports" },
+  "device-A",
+);
+assert.equal(reportResult.status, 500);
+assert.equal(reportResult.body.error, "report_repo_not_private");
+
+reportResult = await uploadReport(reportEnv, "");
+assert.equal(reportResult.status, 400);
+assert.equal(reportResult.body.error, "missing_device");
+reportResult = await uploadReport(reportEnv, "device-A", { ...reportBody, reportId: "R1-BAD" });
+assert.equal(reportResult.status, 400);
+assert.equal(reportResult.body.error, "invalid_report");
 
 console.log("edgeone hub smoke tests passed");
