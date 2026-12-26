@@ -11,6 +11,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -66,6 +67,11 @@ class RuntimeCustomizationHashTest {
         // 只切「诊断日志」开关(独立的 diagnostics prefs)时,文档和 AodRenderPreferences 都没变;
         // 旧缓存的键只看 compiled/preferences 身份,会把 diagnosticLogging=false 一直下发到
         // SystemUI,导致 SystemUI 侧 HookLogger.traceEnabled 永远不开(issue #275 的取证依赖它)。
+        // notrace 变体(-PtraceLogging=false)里诊断日志根本不可用,开关写不进去,跳过。
+        assumeTrue(
+            "trace logging is not available in this build variant",
+            BuildConfig.TRACE_LOGGING_AVAILABLE
+        )
         val context = RuntimeEnvironment.getApplication()
         CustomizationRepository.saveDocument(
             context,
@@ -82,7 +88,7 @@ class RuntimeCustomizationHashTest {
         // 第一次编译把 RuntimeCustomization 缓存填上(diagnosticLogging=false)。
         assertFalse(RuntimeCustomization.loadCompiled(context).diagnosticLogging)
 
-        assertTrue("DEBUG builds expose trace logging", DiagnosticLoggingPreferences.write(context, true))
+        assertTrue(DiagnosticLoggingPreferences.write(context, true))
         assertTrue(
             "toggling diagnostic logging must invalidate the runtime cache",
             RuntimeCustomization.loadCompiled(context).diagnosticLogging
