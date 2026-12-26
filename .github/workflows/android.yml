@@ -21,8 +21,23 @@ env:
   SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
 
 jobs:
+  # 仓库内容安全门禁:文件类型/路径白名单 + 内容级危险能力扫描。
+  # 新文件、新 JSON 选项只要不触发越界执行能力就自动通过,无需维护逐文件哈希或逐键白名单;
+  # 只拦截下载后执行、动态加载、越权 root/shell、网络客户端等危险能力。
+  repo-security:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Verify repository content allowlists
+        run: python3 scripts/check-repo-security.py
+
   build:
     runs-on: ubuntu-latest
+    needs: repo-security
     strategy:
       fail-fast: false
       matrix:

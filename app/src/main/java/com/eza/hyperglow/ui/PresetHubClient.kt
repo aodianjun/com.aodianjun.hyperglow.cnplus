@@ -114,6 +114,9 @@ internal object PresetHubClient {
     ): Result<CloudPresetManifest> = withContext(Dispatchers.IO) {
         guarded {
             if (!config.canUpload) throw PresetHubException(PresetHubFailure.INVALID_CONFIG)
+            if (PresetPayloadGuard.violation(preset.payload) != null) {
+                throw PresetHubException(PresetHubFailure.INVALID_CONFIG)
+            }
             var release = getRelease(config) ?: createRelease(config)
             val asset = release.assets.firstOrNull { it.name == PRESET_HUB_ASSET_NAME }
             val current = if (asset != null) {
@@ -154,11 +157,16 @@ internal object PresetHubClient {
         config: PresetHubConfig,
         preset: ConfigPreset,
         author: String,
-        deviceId: String
+        deviceId: String,
+        legacyDeviceId: String? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         guarded {
             val endpoints = config.anonymousEndpoints
             if (endpoints.isEmpty()) throw PresetHubException(PresetHubFailure.INVALID_CONFIG)
+            if (deviceId.isBlank()) throw PresetHubException(PresetHubFailure.INVALID_CONFIG)
+            if (PresetPayloadGuard.violation(preset.payload) != null) {
+                throw PresetHubException(PresetHubFailure.INVALID_CONFIG)
+            }
             val cloudId = preset.id.removePrefix(CLOUD_PRESET_PREFIX)
             if (cloudId.isBlank()) throw PresetHubException(PresetHubFailure.INVALID_CONFIG)
             val body = buildJsonObject {
@@ -171,6 +179,12 @@ internal object PresetHubClient {
             if (body.size > CONFIG_PRESET_MAX_BYTES + 8 * 1024) {
                 throw PresetHubException(PresetHubFailure.TOO_LARGE)
             }
+            val headers = buildMap {
+                put("X-HyperGlow-Device", deviceId)
+                legacyDeviceId?.takeIf { it.isNotBlank() }?.let {
+                    put("X-HyperGlow-Legacy-Device", it)
+                }
+            }
             var lastError: PresetHubException? = null
             endpoints.forEachIndexed { index, endpoint ->
                 val response = try {
@@ -178,7 +192,7 @@ internal object PresetHubClient {
                         method = "POST",
                         url = endpoint.trimEnd('/') + "/api/presets",
                         body = body,
-                        headers = mapOf("X-HyperGlow-Device" to deviceId)
+                        headers = headers
                     )
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -278,15 +292,23 @@ internal object PresetHubClient {
     suspend fun deleteAnonymous(
         config: PresetHubConfig,
         cloudId: String,
-        deviceId: String
+        deviceId: String,
+        legacyDeviceId: String? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         guarded {
             val endpoints = config.anonymousEndpoints
             if (endpoints.isEmpty()) throw PresetHubException(PresetHubFailure.INVALID_CONFIG)
+            if (deviceId.isBlank()) throw PresetHubException(PresetHubFailure.INVALID_CONFIG)
             val id = cloudId.removePrefix(CLOUD_PRESET_PREFIX).trim()
             if (id.isBlank()) throw PresetHubException(PresetHubFailure.INVALID_CONFIG)
             val body = buildJsonObject { put("id", id) }
                 .toString().toByteArray(Charsets.UTF_8)
+            val headers = buildMap {
+                put("X-HyperGlow-Device", deviceId)
+                legacyDeviceId?.takeIf { it.isNotBlank() }?.let {
+                    put("X-HyperGlow-Legacy-Device", it)
+                }
+            }
             var lastError: PresetHubException? = null
             endpoints.forEachIndexed { index, endpoint ->
                 val response = try {
@@ -294,7 +316,7 @@ internal object PresetHubClient {
                         method = "POST",
                         url = endpoint.trimEnd('/') + "/api/presets/delete",
                         body = body,
-                        headers = mapOf("X-HyperGlow-Device" to deviceId)
+                        headers = headers
                     )
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -315,6 +337,39 @@ internal object PresetHubClient {
                 if (!retryable || index == endpoints.lastIndex) throw failure
             }
             throw lastError ?: PresetHubException(PresetHubFailure.NETWORK)
+        }
+    }
+
+    /**
+     * 用 GitHub Token 删除任意云端预设（不限匿名 Hub 的设备归属，可删精选/他人上传条目）。
+     * 读取 Release 当前清单、移除目标 id 后删旧资产并上传新清单；目标已不存在时直接返回。
+     */
+    suspend fun deleteWithToken(
+        config: PresetHubConfig,
+        cloudId: String
+    ): Result<CloudPresetManifest> = withContext(Dispatchers.IO) {
+        guarded {
+            if (!config.hasRepo || config.token.isBlank()) {
+                throw PresetHubException(PresetHubFailure.INVALID_CONFIG)
+            }
+            val id = cloudId.removePrefix(CLOUD_PRESET_PREFIX).trim()
+            if (id.isBlank()) throw PresetHubException(PresetHubFailure.INVALID_CONFIG)
+            val release = getRelease(config)
+                ?: throw PresetHubException(PresetHubFailure.NOT_FOUND)
+            val asset = release.assets.firstOrNull { it.name == PRESET_HUB_ASSET_NAME }
+                ?: throw PresetHubException(PresetHubFailure.NOT_FOUND)
+            val raw = downloadAsset(config, asset).toString(Charsets.UTF_8)
+            val current = parseCloudManifest(raw)
+                ?: throw PresetHubException(PresetHubFailure.MALFORMED)
+            val next = removeCloudPreset(current, id, System.currentTimeMillis())
+            if (next == current) return@guarded current
+            val bytes = json.encodeToString(next).toByteArray(Charsets.UTF_8)
+            if (bytes.size > PRESET_HUB_MAX_MANIFEST_BYTES) {
+                throw PresetHubException(PresetHubFailure.TOO_LARGE)
+            }
+            deleteAsset(config, asset.id)
+            uploadAsset(config, release.uploadUrl, bytes)
+            next
         }
     }
 
@@ -487,11 +542,17 @@ internal object PresetHubClient {
     }
 
     private fun anonymousError(response: HttpResponse): PresetHubException {
+        val bodyText = response.body.toString(Charsets.UTF_8)
         val failure = when (response.code) {
             400, 422 -> PresetHubFailure.MALFORMED
             HttpURLConnection.HTTP_UNAUTHORIZED -> PresetHubFailure.UNAUTHORIZED
-            // 匿名 Hub 的 403 只用于 owner 校验失败（上传冲突走 409）。
-            HttpURLConnection.HTTP_FORBIDDEN -> PresetHubFailure.NOT_OWNER
+            HttpURLConnection.HTTP_FORBIDDEN -> when {
+                bodyText.contains("device_banned", ignoreCase = true) ->
+                    PresetHubFailure.DEVICE_BANNED
+                bodyText.contains("unsafe_payload", ignoreCase = true) ->
+                    PresetHubFailure.UNSAFE_PAYLOAD
+                else -> PresetHubFailure.NOT_OWNER
+            }
             HttpURLConnection.HTTP_NOT_FOUND -> PresetHubFailure.NOT_FOUND
             409 -> PresetHubFailure.CONFLICT
             413 -> PresetHubFailure.TOO_LARGE

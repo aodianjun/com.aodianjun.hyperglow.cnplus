@@ -565,6 +565,8 @@ internal fun ConfigPresetDetailScreen(
     var pendingUploadSource by remember { mutableStateOf<ConfigPreset?>(null) }
     // 本机匿名上传过这条云端预设：可覆盖/删除。
     var ownedCloud by remember(presetId) { mutableStateOf(false) }
+    // 云端清单里是否带 owner 哈希：本地已读记录丢失时仍可向匿名 Hub 尝试按设备归属删除。
+    var cloudOwner by remember(presetId) { mutableStateOf(false) }
     var capturing by remember { mutableStateOf(false) }
     var deletingCloud by remember { mutableStateOf(false) }
     var applying by remember { mutableStateOf(false) }
@@ -572,14 +574,18 @@ internal fun ConfigPresetDetailScreen(
 
     // 本地预设在独立 prefs 里，云端预设在清单缓存里；两者都可能在主线程解析大 JSON，统一搬 IO。
     LaunchedEffect(presetId) {
-        val loaded = withContext(Dispatchers.IO) {
+        val loadedResult = withContext(Dispatchers.IO) {
             if (cloudId != null) {
                 val config = PresetHubPreferences.read(context)
-                PresetHubStore.find(context, config, cloudId)?.toConfigPreset(presetId)
+                val cloudPreset = PresetHubStore.find(context, config, cloudId)
+                (cloudPreset?.toConfigPreset(presetId)) to
+                    (cloudPreset?.owner?.isNotBlank() == true)
             } else {
-                ConfigPresetStore.find(context, presetId)
+                ConfigPresetStore.find(context, presetId) to false
             }
         }
+        val loaded = loadedResult.first
+        cloudOwner = loadedResult.second
         preset = loaded
         // 云端预设默认不勾选「插件设置」：里面可能有上传者的 API Key，误应用会覆盖本机凭证。
         selected = loaded?.sections.orEmpty().let { sections ->
@@ -719,11 +725,24 @@ internal fun ConfigPresetDetailScreen(
             // 匿名 Hub：完全不需要 GitHub 凭证，署名取上传弹窗里的输入。
             if (hub.hasAnonymousUpload) {
                 val author = authorInput.ifBlank { "anonymous" }
+                val deviceCodeHash = withContext(Dispatchers.IO) {
+                    PresetDeviceSignature.deviceCodeHash(context)
+                }
+                if (deviceCodeHash == null) {
+                    uploading = false
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.preset_hub_device_signature_required),
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@launch
+                }
                 val result = PresetHubClient.uploadAnonymous(
                     config = hub,
                     preset = payloadPreset,
                     author = author,
-                    deviceId = PresetHubPreferences.deviceId(context)
+                    deviceId = deviceCodeHash,
+                    legacyDeviceId = PresetHubPreferences.deviceId(context)
                 )
                 if (result.isSuccess) {
                     // 记下本机上传成功的云端 id：列表标「我的」，详情页可覆盖/删除。
@@ -812,19 +831,45 @@ internal fun ConfigPresetDetailScreen(
         deletingCloud = true
         scope.launch {
             val currentHub = PresetHubPreferences.read(context)
-            val result = PresetHubClient.deleteAnonymous(
-                config = currentHub,
-                cloudId = id,
-                deviceId = PresetHubPreferences.deviceId(context)
-            )
+            // 本机匿名上传优先走匿名 Hub（设备标识 + local owned id）；若本地记录缺失但
+            // 云端条目带 owner、且没配 GitHub Token，则尝试匿名 Hub 按设备归属删除兜底。
+            val useAnonymous = currentHub.hasAnonymousUpload &&
+                (ownedCloud || (currentHub.token.isBlank() && cloudOwner))
+            val result: Result<CloudPresetManifest?> = if (useAnonymous) {
+                val deviceCodeHash = withContext(Dispatchers.IO) {
+                    PresetDeviceSignature.deviceCodeHash(context)
+                }
+                if (deviceCodeHash == null) {
+                    deletingCloud = false
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.preset_hub_device_signature_required),
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@launch
+                }
+                PresetHubClient.deleteAnonymous(
+                    config = currentHub,
+                    cloudId = id,
+                    deviceId = deviceCodeHash,
+                    legacyDeviceId = PresetHubPreferences.deviceId(context)
+                ).map { null }
+            } else {
+                PresetHubClient.deleteWithToken(
+                    config = currentHub,
+                    cloudId = id
+                ).map { it }
+            }
             deletingCloud = false
-            result.onSuccess {
+            result.onSuccess { updatedManifest ->
                 PresetHubPreferences.forgetOwnedCloudId(context, id)
                 ownedCloud = false
                 // 删除接口只返回 ok；把本地缓存的清单同步剔除，返回列表时不会闪回旧条目。
                 withContext(Dispatchers.IO) {
                     val cached = PresetHubStore.load(context, currentHub)
-                    if (cached != null) {
+                    if (updatedManifest != null) {
+                        PresetHubStore.save(context, currentHub, updatedManifest)
+                    } else if (cached != null) {
                         PresetHubStore.save(
                             context,
                             currentHub,
@@ -1075,7 +1120,10 @@ internal fun ConfigPresetDetailScreen(
                             onClick = { upload() }
                         )
                     }
-                    if (isCloud && ownedCloud && hub.hasAnonymousUpload) {
+                    if (isCloud &&
+                        (hub.token.isNotBlank() ||
+                            (hub.hasAnonymousUpload && (ownedCloud || cloudOwner)))
+                    ) {
                         TextButton(
                             text = stringResource(
                                 if (deletingCloud) {

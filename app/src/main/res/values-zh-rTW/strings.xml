@@ -468,6 +468,7 @@
     <string name="preset_hub_uploading">正在上傳…</string>
     <string name="preset_hub_uploaded">已上傳到雲端</string>
     <string name="preset_hub_upload_failed">上傳失敗</string>
+    <string name="preset_hub_device_signature_required">無法讀取裝置簽名，請授予 Root 權限後重試。</string>
     <string name="preset_hub_upload_summary">雲端清單公開可讀，請選擇要公開的分節。</string>
     <string name="preset_hub_upload_secret_warning">插件設置預設不上傳：其中可能包含 API Key 或權杖。</string>
     <string name="preset_hub_upload_empty">請至少勾選一個分節。</string>
@@ -497,6 +498,8 @@
     <string name="preset_hub_deleted_cloud">雲端預設已刪除</string>
     <string name="preset_hub_delete_cloud_failed">雲端預設刪除失敗</string>
     <string name="preset_hub_error_not_owner">只有上傳這條預設的裝置能管理它。</string>
+    <string name="preset_hub_error_device_banned">該裝置簽名已被禁止上傳。</string>
+    <string name="preset_hub_error_unsafe_payload">雲端安全檢查拒絕了這條預設。</string>
     <string name="preset_hub_cloud_badge">雲端</string>
     <string name="preset_hub_tap_preview">點按查看即時預覽與分節</string>
     <string name="preset_hub_no_appearance">此預設不含外觀文件。</string>

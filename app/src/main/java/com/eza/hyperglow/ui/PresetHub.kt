@@ -67,6 +67,8 @@ internal data class CloudPresetManifest(
     val format: String = PRESET_HUB_FORMAT,
     val version: Int = PRESET_HUB_VERSION,
     val updatedAt: Long = 0L,
+    /** 服务端封禁的设备签名；客户端只原样保留，避免 Token 上传时把黑名单洗掉。 */
+    val bannedSignatures: List<String> = emptyList(),
     val presets: List<CloudPreset> = emptyList()
 )
 
@@ -123,6 +125,8 @@ private fun isValidAnonymousUrl(value: String): Boolean =
             value.length in 9..300 &&
             value.none { it.isWhitespace() })
 
+private val DEVICE_CODE_HASH_PATTERN = Regex("^[0-9a-f]{64}$")
+
 internal object PresetHubPreferences {
     private const val PREFS = "hyperglow_preset_hub"
     private const val KEY_REPO = "repo"
@@ -132,6 +136,8 @@ internal object PresetHubPreferences {
     private const val KEY_ANONYMOUS_URL = "anonymous_url"
     private const val KEY_ANONYMOUS_BACKUP_URL = "anonymous_backup_url"
     private const val KEY_DEVICE_ID = "device_id"
+    /** root 设备码归一化后的 SHA-256；只发哈希，不保存原始序列号/Android ID。 */
+    private const val KEY_DEVICE_CODE_HASH = "device_code_hash_v1"
     /** 本机匿名上传成功的云端 id；用于「我的上传」标记、覆盖与删除入口。 */
     private const val KEY_OWNED_CLOUD_IDS = "owned_cloud_ids"
     private const val MAX_OWNED_CLOUD_IDS = 200
@@ -180,6 +186,19 @@ internal object PresetHubPreferences {
         val generated = java.util.UUID.randomUUID().toString()
         prefs.edit().putString(KEY_DEVICE_ID, generated).apply()
         return generated
+    }
+
+    /** 缓存的 root 设备码哈希；只有 64 位小写 hex 才视为有效。 */
+    fun cachedDeviceCodeHash(context: Context): String? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_DEVICE_CODE_HASH, null)
+            ?.takeIf { DEVICE_CODE_HASH_PATTERN.matches(it) }
+
+    fun updateDeviceCodeHash(context: Context, value: String) {
+        if (!DEVICE_CODE_HASH_PATTERN.matches(value)) return
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_DEVICE_CODE_HASH, value)
+            .apply()
     }
 
     fun updateLogin(context: Context, login: String) {
@@ -305,6 +324,11 @@ internal fun parseCloudManifest(raw: String): CloudPresetManifest? {
     val version = (root["version"] as? JsonPrimitive)?.intOrNull ?: return null
     if (version != PRESET_HUB_VERSION) return null
     val updatedAt = (root["updatedAt"] as? JsonPrimitive)?.longOrNull ?: 0L
+    val bannedSignatures = (root["bannedSignatures"] as? JsonArray).orEmpty()
+        .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+        .filter { DEVICE_CODE_HASH_PATTERN.matches(it) }
+        .distinct()
+        .take(10000)
     val presets = (root["presets"] as? JsonArray).orEmpty()
         .mapNotNull { element ->
             val preset = runCatching {
@@ -318,6 +342,9 @@ internal fun parseCloudManifest(raw: String): CloudPresetManifest? {
             ) {
                 return@mapNotNull null
             }
+            if (PresetPayloadGuard.violation(preset.payload) != null) {
+                return@mapNotNull null
+            }
             preset
         }
         .sortedByDescending { it.updatedAt }
@@ -327,6 +354,7 @@ internal fun parseCloudManifest(raw: String): CloudPresetManifest? {
         format = format,
         version = version,
         updatedAt = updatedAt,
+        bannedSignatures = bannedSignatures,
         presets = presets
     )
 }
@@ -370,6 +398,21 @@ internal fun mergeCloudPreset(
 }
 
 /**
+ * 从云端清单移除一条预设（GitHub Token 删除路径）。目标不存在时返回原清单，
+ * 调用方可据此跳过无意义的 Release 资产替换。
+ */
+internal fun removeCloudPreset(
+    manifest: CloudPresetManifest,
+    cloudId: String,
+    now: Long
+): CloudPresetManifest {
+    val id = cloudId.removePrefix(CLOUD_PRESET_PREFIX).trim()
+    val remaining = manifest.presets.filterNot { it.id == id }
+    if (remaining.size == manifest.presets.size) return manifest
+    return manifest.copy(updatedAt = now, presets = remaining)
+}
+
+/**
  * 把云端失败归一到界面能翻译的几类；网络客户端不直接产生用户文案。
  */
 internal enum class PresetHubFailure {
@@ -381,6 +424,10 @@ internal enum class PresetHubFailure {
     CONFLICT,
     /** 匿名 Hub 的 owner 校验失败：这条预设由另一台设备上传，当前设备不能覆盖/删除。 */
     NOT_OWNER,
+    /** 设备签名已被服务端封禁（上传过恶意载荷）。 */
+    DEVICE_BANNED,
+    /** 服务端安全检查判定载荷含越界执行内容。 */
+    UNSAFE_PAYLOAD,
     MALFORMED,
     TOO_LARGE,
     SERVER

@@ -217,7 +217,11 @@ internal object ConfigPresetStore {
         return runCatching {
             json.decodeFromString<List<ConfigPreset>>(raw)
         }.getOrDefault(emptyList())
-            .filter { it.id.isNotBlank() && it.name.isNotBlank() }
+            .filter {
+                it.id.isNotBlank() &&
+                    it.name.isNotBlank() &&
+                    PresetPayloadGuard.violation(it.payload) == null
+            }
             .distinctBy { it.id }
             .sortedByDescending { it.createdAt }
     }
@@ -226,6 +230,7 @@ internal object ConfigPresetStore {
         load(context).firstOrNull { it.id == id }
 
     fun save(context: Context, preset: ConfigPreset): Boolean {
+        if (PresetPayloadGuard.violation(preset.payload) != null) return false
         val current = load(context).toMutableList()
         current.removeAll { it.id == preset.id }
         current.add(0, preset)
@@ -394,6 +399,7 @@ internal object ConfigPresetStore {
         preset: ConfigPreset,
         selected: Set<ConfigPresetSection>
     ): ConfigBackupDecodeResult? {
+        if (PresetPayloadGuard.violation(preset.payload) != null) return null
         val envelope = filteredEnvelope(preset, selected)
         if (envelope.size <= 2) return null
         return runCatching {

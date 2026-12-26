@@ -6,7 +6,7 @@
 //
 // 存储不在 EdgeOne Blob，而是直接改 GitHub 的 `presets` Release 资产，保证两个入口
 // 看到的是同一份 presets.json；EdgeOne 只是备用边缘与备用凭证通道。
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 
 const DEFAULT_REPO = "aodianjun/com.aodianjun.hyperglow.cnplus";
 const DEFAULT_TAG = "presets";
@@ -29,6 +29,8 @@ const MAX_AUTHOR = 20;
 const MAX_PRESETS = 100;
 const MAX_REPORT_BYTES = 384 * 1024;
 const REPORT_ID_PATTERN = /^R1-[0-9A-HJKMNP-TV-Z]{26}$/;
+const DEVICE_HASH_PATTERN = /^[0-9a-f]{64}$/;
+const MAX_BANNED_SIGNATURES = 10000;
 
 const GITHUB_API = "https://api.github.com";
 
@@ -47,6 +49,10 @@ export function configFromEnv(env = {}) {
     token: String(env.GITHUB_TOKEN || "").trim(),
     // 两个通道必须用同一个盐，owner 哈希才能互相识别。
     salt: String(env.OWNER_SALT || "").trim(),
+    // 设备签名密钥；未配置时回退 OWNER_SALT，保证旧部署升级后仍可用。
+    signatureSecret: String(env.DEVICE_SIGNATURE_SECRET || env.OWNER_SALT || "").trim(),
+    validatorUrl: String(env.PRESET_VALIDATOR_URL || "").trim(),
+    validatorToken: String(env.PRESET_VALIDATOR_TOKEN || "").trim(),
   };
 }
 
@@ -59,7 +65,13 @@ export function reportConfigFromEnv(env = {}) {
 }
 
 export function emptyManifest() {
-  return { format: MANIFEST_FORMAT, version: MANIFEST_VERSION, presets: [] };
+  return {
+    format: MANIFEST_FORMAT,
+    version: MANIFEST_VERSION,
+    updatedAt: 0,
+    bannedSignatures: [],
+    presets: [],
+  };
 }
 
 export async function listManifest(env) {
@@ -79,7 +91,11 @@ export async function uploadPreset(env, request) {
   if (!config.token) throw new HttpError(500, "server_not_configured");
 
   const device = String(request.headers.get("x-hyperglow-device") || "").trim();
-  if (!device || device.length > 128) throw new HttpError(400, "missing_device");
+  if (!DEVICE_HASH_PATTERN.test(device)) throw new HttpError(400, "invalid_device");
+  const legacyDevice = String(
+    request.headers.get("x-hyperglow-legacy-device") || "",
+  ).trim();
+  const legacyOwner = legacyDevice ? ownerHash(legacyDevice, config.salt) : null;
 
   const declared = Number(request.headers.get("content-length") || "0");
   if (declared && declared > MAX_PRESET_BYTES + 8192) {
@@ -100,7 +116,8 @@ export async function uploadPreset(env, request) {
   const preset = normalizePreset(body);
   if (!preset) throw new HttpError(400, "invalid_preset");
 
-  const owner = ownerHash(device, config.salt);
+  const signature = deviceSignature(device, config.signatureSecret);
+  if (!signature) throw new HttpError(500, "server_not_configured");
   let release = await getRelease(config);
   if (!release) release = await createRelease(config);
 
@@ -112,10 +129,44 @@ export async function uploadPreset(env, request) {
     if (!current) throw new HttpError(502, "bad_manifest");
   }
 
+  const banned = Array.isArray(current.bannedSignatures)
+    ? current.bannedSignatures
+    : [];
+  if (banned.includes(signature)) {
+    throw new HttpError(403, "device_banned");
+  }
+
   const now = Date.now();
+  if (!config.validatorUrl) throw new HttpError(500, "server_not_configured");
+  const verdict = await validatePayload(config, preset.payload, signature);
+  if (verdict === "error") throw new HttpError(503, "validator_unavailable");
+  if (verdict === "deny") {
+    const bannedJson = JSON.stringify({
+      format: MANIFEST_FORMAT,
+      version: MANIFEST_VERSION,
+      updatedAt: now,
+      bannedSignatures: Array.from(new Set([...banned, signature]))
+        .slice(-MAX_BANNED_SIGNATURES),
+      presets: current.presets,
+    });
+    if (Buffer.byteLength(bannedJson, "utf8") <= MAX_MANIFEST_BYTES) {
+      try {
+        if (asset) await deleteAsset(config, asset.id);
+        await uploadAsset(config, release.uploadUrl, bannedJson);
+      } catch (error) {
+        console.error(`ban persist failed: ${error?.message || error}`);
+      }
+    }
+    throw new HttpError(403, "unsafe_payload");
+  }
+
   const existing = current.presets.find((item) => item.id === preset.id);
-  if (existing && (!existing.owner || existing.owner !== owner)) {
-    throw new HttpError(409, "id_taken");
+  if (existing) {
+    const ownerMatches = existing.owner === signature ||
+      (legacyOwner && existing.owner === legacyOwner);
+    if (!existing.owner || !ownerMatches) {
+      throw new HttpError(409, "id_taken");
+    }
   }
 
   const entry = {
@@ -125,13 +176,14 @@ export async function uploadPreset(env, request) {
     author: preset.author,
     createdAt: existing?.createdAt || now,
     updatedAt: now,
-    owner: existing?.owner || owner,
+    owner: signature,
     payload: preset.payload,
   };
   const next = {
     format: MANIFEST_FORMAT,
     version: MANIFEST_VERSION,
     updatedAt: now,
+    bannedSignatures: banned,
     presets: [entry, ...current.presets.filter((item) => item.id !== preset.id)]
       .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
       .slice(0, MAX_PRESETS),
@@ -161,7 +213,10 @@ export async function deletePreset(env, request) {
 
   const device = String(request.headers.get("x-hyperglow-device") || "").trim();
   if (!device || device.length > 128) throw new HttpError(400, "missing_device");
-
+  const legacyDevice = String(
+    request.headers.get("x-hyperglow-legacy-device") || "",
+  ).trim();
+  const legacyOwner = legacyDevice ? ownerHash(legacyDevice, config.salt) : null;
   const declared = Number(request.headers.get("content-length") || "0");
   if (declared > 4096) throw new HttpError(413, "too_large");
   const rawBody = await request.text();
@@ -176,7 +231,8 @@ export async function deletePreset(env, request) {
   const id = typeof body?.id === "string" ? body.id.trim() : "";
   if (!/^[A-Za-z0-9._-]{1,80}$/.test(id)) throw new HttpError(400, "invalid_id");
 
-  const owner = ownerHash(device, config.salt);
+  const signature = deviceSignature(device, config.signatureSecret);
+  if (!signature) throw new HttpError(500, "server_not_configured");
   const release = await getRelease(config);
   if (!release) throw new HttpError(404, "not_found");
   const asset = release.assets.find((item) => item.name === ASSET_NAME);
@@ -186,7 +242,9 @@ export async function deletePreset(env, request) {
   if (!current) throw new HttpError(502, "bad_manifest");
   const existing = current.presets.find((item) => item.id === id);
   if (!existing) throw new HttpError(404, "not_found");
-  if (!existing.owner || existing.owner !== owner) {
+  const ownerMatches = existing.owner === signature ||
+    (legacyOwner && existing.owner === legacyOwner);
+  if (!existing.owner || !ownerMatches) {
     throw new HttpError(403, "not_owner");
   }
 
@@ -194,6 +252,7 @@ export async function deletePreset(env, request) {
     format: MANIFEST_FORMAT,
     version: MANIFEST_VERSION,
     updatedAt: Date.now(),
+    bannedSignatures: current.bannedSignatures,
     presets: current.presets.filter((item) => item.id !== id),
   };
   const nextJson = JSON.stringify(next);
@@ -342,16 +401,51 @@ function parseManifest(raw) {
       Buffer.byteLength(JSON.stringify(item.payload), "utf8") <= MAX_PRESET_BYTES)
     .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
     .slice(0, MAX_PRESETS);
+  const bannedSignatures = Array.isArray(root.bannedSignatures)
+    ? root.bannedSignatures
+        .filter((value) => typeof value === "string" && DEVICE_HASH_PATTERN.test(value))
+        .slice(-MAX_BANNED_SIGNATURES)
+    : [];
   return {
     format: MANIFEST_FORMAT,
     version: MANIFEST_VERSION,
     updatedAt: Number(root.updatedAt) || 0,
+    bannedSignatures,
     presets,
   };
 }
 
 function ownerHash(device, salt) {
   return createHash("sha256").update(`${device}${salt}`).digest("hex");
+}
+
+/** 设备签名 = HMAC-SHA256(root 设备码哈希, 服务端密钥)。 */
+function deviceSignature(device, secret) {
+  if (!secret) return null;
+  return createHmac("sha256", secret).update(device).digest("hex");
+}
+
+/** 调用私有 validator；allow/deny/error 三态，error 不封禁设备。 */
+async function validatePayload(config, payload, signature) {
+  if (!config.validatorUrl) return "error";
+  try {
+    const headers = { "Content-Type": "application/json; charset=utf-8" };
+    if (config.validatorToken) {
+      headers.Authorization = `Bearer ${config.validatorToken}`;
+    }
+    const response = await fetch(config.validatorUrl, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ payload, signature }),
+    });
+    if (!response.ok) return "error";
+    const data = await response.json();
+    if (data?.allow === true) return "allow";
+    if (data?.allow === false) return "deny";
+    return "error";
+  } catch {
+    return "error";
+  }
 }
 
 function cleanText(value, maxLength) {

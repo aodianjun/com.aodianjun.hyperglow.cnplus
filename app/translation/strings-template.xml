@@ -494,6 +494,7 @@
     <string name="preset_hub_uploading">Uploading…</string>
     <string name="preset_hub_uploaded">Uploaded to cloud</string>
     <string name="preset_hub_upload_failed">Upload failed</string>
+    <string name="preset_hub_device_signature_required">Could not read the device signature. Grant root access and try again.</string>
     <string name="preset_hub_upload_summary">The cloud manifest is public. Choose which sections to publish.</string>
     <string name="preset_hub_upload_secret_warning">Plugin settings are off by default: they may contain API keys or tokens.</string>
     <string name="preset_hub_upload_empty">Select at least one section.</string>
@@ -523,6 +524,8 @@
     <string name="preset_hub_deleted_cloud">Cloud preset deleted</string>
     <string name="preset_hub_delete_cloud_failed">Could not delete the cloud preset</string>
     <string name="preset_hub_error_not_owner">Only the device that uploaded this preset can manage it.</string>
+    <string name="preset_hub_error_device_banned">This device signature is banned from uploading.</string>
+    <string name="preset_hub_error_unsafe_payload">The cloud security check rejected this preset.</string>
     <string name="preset_hub_cloud_badge">Cloud</string>
     <string name="preset_hub_tap_preview">Tap for live preview and sections</string>
     <string name="preset_hub_no_appearance">This preset has no appearance document.</string>

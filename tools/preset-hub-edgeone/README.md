@@ -30,8 +30,11 @@ App 的匿名上传地址切到 EdgeOne（或填成「备用地址」，App 会�
    - `GITHUB_TOKEN`（Secret）：GitHub fine-grained PAT，仓库 `Contents: Read and write`
    - `GITHUB_REPO`：`aodianjun/com.aodianjun.hyperglow.cnplus`
    - `GITHUB_TAG`：`presets`
-   - `OWNER_SALT`：随机长串，**必须与 Cloudflare Worker 的 `OWNER_SALT` 相同**，否则同一条预设
-     在两个入口的 `owner` 哈希对不上，会被判成 `id_taken`
+   - `DEVICE_SIGNATURE_SECRET`（Secret，必配）：设备签名 HMAC 密钥；不配时回退 `OWNER_SALT`，
+     两者都没有则匿名上传返回 `500 server_not_configured`
+   - `OWNER_SALT`（Secret，可选）：旧版归属盐，仅用于迁移旧条目；**必须与 Cloudflare Worker 相同**
+   - `PRESET_VALIDATOR_URL`（Secret，必配）：私有安全校验服务地址
+   - `PRESET_VALIDATOR_TOKEN`（Secret，必配）：私有 validator 的 Bearer Token
    - 可选报告上传：`REPORT_REPO`（私有仓库 `owner/repo`）、`REPORT_TAG`（默认 `reports`）、
      `REPORT_TOKEN`（Secret，只授权该私有仓库 `Contents: Read and write`；不配则回落到
      `GITHUB_TOKEN`）。没配 `REPORT_REPO` 时不启用 `/api/reports`；仓库不是 private 会拒绝写入。

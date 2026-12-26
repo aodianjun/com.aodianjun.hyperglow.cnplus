@@ -498,6 +498,7 @@
     <string name="preset_hub_uploading">正在上传…</string>
     <string name="preset_hub_uploaded">已上传到云端</string>
     <string name="preset_hub_upload_failed">上传失败</string>
+    <string name="preset_hub_device_signature_required">无法读取设备签名，请授予 Root 权限后重试。</string>
     <string name="preset_hub_upload_summary">云端清单公开可读，请选择要公开的分节。</string>
     <string name="preset_hub_upload_secret_warning">插件设置默认不上传：其中可能包含 API Key 或令牌。</string>
     <string name="preset_hub_upload_empty">请至少勾选一个分节。</string>
@@ -527,6 +528,8 @@
     <string name="preset_hub_deleted_cloud">云端预设已删除</string>
     <string name="preset_hub_delete_cloud_failed">云端预设删除失败</string>
     <string name="preset_hub_error_not_owner">只有上传这条预设的设备能管理它。</string>
+    <string name="preset_hub_error_device_banned">该设备签名已被禁止上传。</string>
+    <string name="preset_hub_error_unsafe_payload">云端安全检查拒绝了这条预设。</string>
     <string name="preset_hub_cloud_badge">云端</string>
     <string name="preset_hub_tap_preview">点按查看实时预览与分节</string>
     <string name="preset_hub_no_appearance">该预设不含外观文档。</string>

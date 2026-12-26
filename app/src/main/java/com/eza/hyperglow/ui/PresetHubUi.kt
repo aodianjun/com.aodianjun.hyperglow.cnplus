@@ -64,6 +64,8 @@ internal fun hubFailureText(context: Context, error: Throwable): String {
         PresetHubFailure.NOT_FOUND -> context.getString(R.string.preset_hub_error_repo)
         PresetHubFailure.CONFLICT -> context.getString(R.string.preset_hub_error_conflict)
         PresetHubFailure.NOT_OWNER -> context.getString(R.string.preset_hub_error_not_owner)
+        PresetHubFailure.DEVICE_BANNED -> context.getString(R.string.preset_hub_error_device_banned)
+        PresetHubFailure.UNSAFE_PAYLOAD -> context.getString(R.string.preset_hub_error_unsafe_payload)
         PresetHubFailure.MALFORMED -> context.getString(R.string.preset_hub_error_malformed)
         PresetHubFailure.TOO_LARGE -> context.getString(R.string.preset_hub_error_too_large)
         PresetHubFailure.SERVER -> context.getString(

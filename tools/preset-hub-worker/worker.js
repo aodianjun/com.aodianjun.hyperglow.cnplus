@@ -10,8 +10,8 @@
 //   只有用户明确选择才会进入公开清单。
 // - 单条 256 KiB、清单 8 MiB / 100 条。
 // - 每 IP 每小时 10 次（需要绑定 KV；未绑定则跳过限流，见 README）。
-// - 匿名上传用 `X-HyperGlow-Device` 的哈希做归属：只有同一设备能覆盖自己上传的条目，
-//   不能凭 id 劫持/覆盖别人。
+// - 匿名上传用 root 设备码哈希 + 服务端 HMAC 得到设备签名：只有同一设备能覆盖/删除
+//   自己上传的条目；上传恶意载荷的签名会被写入清单黑名单，后续直接拒绝。
 // - Token 只存在 Worker secret 里；响应与日志都不包含它。
 
 const DEFAULT_REPO = "aodianjun/com.aodianjun.hyperglow.cnplus";
@@ -36,6 +36,8 @@ const MAX_PRESETS = 100;
 const MAX_REPORT_BYTES = 384 * 1024;
 const REPORT_ID_PATTERN = /^R1-[0-9A-HJKMNP-TV-Z]{26}$/;
 const RATE_LIMIT_PER_HOUR = 10;
+const DEVICE_HASH_PATTERN = /^[0-9a-f]{64}$/;
+const MAX_BANNED_SIGNATURES = 10000;
 
 const GITHUB_API = "https://api.github.com";
 const GITHUB_UPLOADS = "https://uploads.github.com";
@@ -107,14 +109,22 @@ async function uploadPreset(request, env) {
   }
 
   const device = (request.headers.get("X-HyperGlow-Device") || "").trim();
-  if (!device || device.length > 128) return json({ error: "missing_device" }, 400);
+  if (!DEVICE_HASH_PATTERN.test(device)) return json({ error: "invalid_device" }, 400);
+  const legacyDevice = (request.headers.get("X-HyperGlow-Legacy-Device") || "").trim();
 
   const preset = normalizePreset(body);
   if (!preset) return json({ error: "invalid_preset" }, 400);
 
   try {
-    const owner = await ownerHash(device, env.OWNER_SALT || "");
-    const manifest = await updateManifest(env, preset, owner);
+    const signature = await deviceSignature(device, env);
+    if (!signature) throw new HttpError(500, "server_not_configured");
+    const legacyOwner = legacyDevice
+      ? await ownerHash(legacyDevice, env.OWNER_SALT || "")
+      : null;
+    if (!String(env.PRESET_VALIDATOR_URL || "").trim()) {
+      throw new HttpError(500, "server_not_configured");
+    }
+    const manifest = await updateManifest(env, preset, signature, legacyOwner);
     return json({ ok: true, id: preset.id, updatedAt: manifest.updatedAt });
   } catch (error) {
     const status = error instanceof HttpError ? error.status : 502;
@@ -263,9 +273,14 @@ async function deletePreset(request, env) {
 
   const device = (request.headers.get("X-HyperGlow-Device") || "").trim();
   if (!device || device.length > 128) return json({ error: "missing_device" }, 400);
+  const legacyDevice = (request.headers.get("X-HyperGlow-Legacy-Device") || "").trim();
 
   try {
-    const owner = await ownerHash(device, env.OWNER_SALT || "");
+    const signature = await deviceSignature(device, env);
+    if (!signature) throw new HttpError(500, "server_not_configured");
+    const legacyOwner = legacyDevice
+      ? await ownerHash(legacyDevice, env.OWNER_SALT || "")
+      : null;
     const gh = github(env);
     const release = await getRelease(gh);
     if (!release) return json({ error: "not_found" }, 404);
@@ -276,7 +291,9 @@ async function deletePreset(request, env) {
     if (!manifest) throw new HttpError(502, "bad_manifest");
     const existing = manifest.presets.find((item) => item.id === id);
     if (!existing) return json({ error: "not_found" }, 404);
-    if (!existing.owner || existing.owner !== owner) {
+    const ownerMatches = existing.owner === signature ||
+      (legacyOwner && existing.owner === legacyOwner);
+    if (!existing.owner || !ownerMatches) {
       return json({ error: "not_owner" }, 403);
     }
 
@@ -284,6 +301,7 @@ async function deletePreset(request, env) {
       format: MANIFEST_FORMAT,
       version: MANIFEST_VERSION,
       updatedAt: Date.now(),
+      bannedSignatures: manifest.bannedSignatures,
       presets: manifest.presets.filter((item) => item.id !== id),
     };
     const nextJson = JSON.stringify(next);
@@ -304,7 +322,7 @@ async function deletePreset(request, env) {
   }
 }
 
-async function updateManifest(env, preset, owner) {
+async function updateManifest(env, preset, signature, legacyOwner) {
   const gh = github(env);
   let release = await getRelease(gh);
   if (!release) release = await createRelease(gh);
@@ -324,11 +342,53 @@ async function updateManifest(env, preset, owner) {
     }
   }
 
+  const banned = Array.isArray(manifest.bannedSignatures)
+    ? manifest.bannedSignatures
+    : [];
+  if (banned.includes(signature)) {
+    throw new HttpError(403, "device_banned");
+  }
+
   const now = Date.now();
+  // 安全检查完全交给私有 validator；公开 Worker 不保存具体规则。
+  // validator 不可用/鉴权失败不封禁设备，只有明确的 deny 才拉黑。
+  const verdict = await validatePayload(env, preset.payload, signature);
+  if (verdict === "error") {
+    throw new HttpError(503, "validator_unavailable");
+  }
+  if (verdict === "deny") {
+    const nextBanned = Array.from(new Set([...banned, signature]))
+      .slice(-MAX_BANNED_SIGNATURES);
+    const bannedManifest = {
+      format: MANIFEST_FORMAT,
+      version: MANIFEST_VERSION,
+      updatedAt: now,
+      bannedSignatures: nextBanned,
+      presets: manifest.presets,
+    };
+    const bannedJson = JSON.stringify(bannedManifest);
+    if (byteLength(bannedJson) <= MAX_MANIFEST_BYTES) {
+      try {
+        if (env.RATE_LIMIT) {
+          await env.RATE_LIMIT.put("manifest_backup", bannedJson, {
+            expirationTtl: 30 * 86_400,
+          });
+        }
+        if (asset) await deleteAsset(gh, asset.id);
+        await uploadAsset(gh, release.uploadUrl, bannedJson);
+      } catch (error) {
+        console.error(`ban persist failed: ${error?.message || error}`);
+      }
+    }
+    throw new HttpError(403, "unsafe_payload");
+  }
+
   const existing = manifest.presets.find((item) => item.id === preset.id);
   if (existing) {
     // Token 上传的条目没有 owner：匿名通道不允许认领/覆盖它。
-    if (!existing.owner || existing.owner !== owner) {
+    const ownerMatches = existing.owner === signature ||
+      (legacyOwner && existing.owner === legacyOwner);
+    if (!existing.owner || !ownerMatches) {
       throw new HttpError(409, "id_taken");
     }
   }
@@ -340,7 +400,7 @@ async function updateManifest(env, preset, owner) {
     author: preset.author || existing?.author || "anonymous",
     createdAt: existing?.createdAt || now,
     updatedAt: now,
-    owner: existing?.owner || owner,
+    owner: signature,
     payload: preset.payload,
   };
   const presets = [entry, ...manifest.presets.filter((item) => item.id !== preset.id)]
@@ -350,6 +410,7 @@ async function updateManifest(env, preset, owner) {
     format: MANIFEST_FORMAT,
     version: MANIFEST_VERSION,
     updatedAt: now,
+    bannedSignatures: banned,
     presets,
   };
   const nextJson = JSON.stringify(next);
@@ -384,16 +445,28 @@ function parseManifest(raw) {
       byteLength(JSON.stringify(item.payload)) <= MAX_PRESET_BYTES)
     .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
     .slice(0, MAX_PRESETS);
+  const bannedSignatures = Array.isArray(root.bannedSignatures)
+    ? root.bannedSignatures
+        .filter((value) => typeof value === "string" && DEVICE_HASH_PATTERN.test(value))
+        .slice(-MAX_BANNED_SIGNATURES)
+    : [];
   return {
     format: MANIFEST_FORMAT,
     version: MANIFEST_VERSION,
     updatedAt: Number(root.updatedAt) || 0,
+    bannedSignatures,
     presets,
   };
 }
 
 function emptyManifest() {
-  return { format: MANIFEST_FORMAT, version: MANIFEST_VERSION, updatedAt: 0, presets: [] };
+  return {
+    format: MANIFEST_FORMAT,
+    version: MANIFEST_VERSION,
+    updatedAt: 0,
+    bannedSignatures: [],
+    presets: [],
+  };
 }
 
 async function getRelease(gh) {
@@ -536,6 +609,55 @@ async function ownerHash(device, salt) {
   return [...new Uint8Array(digest)]
     .map((value) => value.toString(16).padStart(2, "0"))
     .join("");
+}
+
+/**
+ * 设备签名 = HMAC-SHA256(root 设备码哈希, 服务端密钥)。
+ * 客户端拿不到密钥，无法为别人的设备码伪造签名；设备码不变，签名不变。
+ */
+async function deviceSignature(device, env) {
+  const secret = String(env.DEVICE_SIGNATURE_SECRET || env.OWNER_SALT || "").trim();
+  if (!secret) return null;
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, encoder.encode(device));
+  return [...new Uint8Array(signature)]
+    .map((value) => value.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+/**
+ * 调用私有 validator。返回 allow / deny / error：
+ * - allow：继续写入清单
+ * - deny：明确恶意，调用方封禁设备签名
+ * - error：validator 未配置、不可用、鉴权失败或响应异常；不封禁
+ */
+async function validatePayload(env, payload, signature) {
+  const url = String(env.PRESET_VALIDATOR_URL || "").trim();
+  const token = String(env.PRESET_VALIDATOR_TOKEN || "").trim();
+  if (!url) return "error";
+  try {
+    const headers = { "Content-Type": "application/json; charset=utf-8" };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const response = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ payload, signature }),
+    });
+    if (!response.ok) return "error";
+    const data = await response.json();
+    if (data?.allow === true) return "allow";
+    if (data?.allow === false) return "deny";
+    return "error";
+  } catch {
+    return "error";
+  }
 }
 
 function cleanText(value, maxLength) {

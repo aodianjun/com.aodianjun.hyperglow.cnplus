@@ -12,8 +12,9 @@ GITHUB_TAG = "presets"
 REPORT_REPO = "aodianjun/hyperglow-reports"
 REPORT_TAG = "reports"
 
-# 可选：给匿名归属哈希加盐（wrangler secret put OWNER_SALT）。不设也能用：
-# 归属值本身是设备 UUID 的 SHA-256，反推不出来。
+# 必配：私有安全校验服务（代码/规则在私有仓库 hyperglow-preset-validator）。
+# PRESET_VALIDATOR_URL / PRESET_VALIDATOR_TOKEN 用 secret 配置，不写进本文件。
+# 可选：旧部署迁移用 OWNER_SALT。
 #
 # 可选：绑定 KV 后启用「每 IP 每小时 10 次」限流。
 # [[kv_namespaces]]

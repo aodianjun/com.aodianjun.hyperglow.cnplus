@@ -1,0 +1,112 @@
+{
+  "format": "hyperglow-repo-security-v2",
+  "allowedExtensions": [
+    ".aidl",
+    ".bat",
+    ".fingerprint",
+    ".gif",
+    ".gradle",
+    ".html",
+    ".jar",
+    ".java",
+    ".jks",
+    ".jpeg",
+    ".jpg",
+    ".js",
+    ".json",
+    ".kt",
+    ".kts",
+    ".list",
+    ".md",
+    ".mjs",
+    ".png",
+    ".pro",
+    ".prop",
+    ".properties",
+    ".ps1",
+    ".py",
+    ".sh",
+    ".toml",
+    ".ttf",
+    ".ttml",
+    ".txt",
+    ".webp",
+    ".xml",
+    ".yaml",
+    ".yml"
+  ],
+  "allowedExtensionless": [
+    ".gitignore",
+    "LICENSE",
+    "NOTICE",
+    "gradlew"
+  ],
+  "allowedExecutablePaths": [
+    "gradlew"
+  ],
+  "binaryPathRules": {
+    "exact": {
+      ".jar": [
+        "gradle/wrapper/gradle-wrapper.jar"
+      ],
+      ".jks": [
+        "app/keystore/hyperglow-dbg.jks"
+      ]
+    },
+    "prefix": {
+      ".ttf": [
+        "app/src/main/assets/fonts/"
+      ]
+    }
+  },
+  "nulByteAllowlist": [
+    "app/src/main/java/com/eza/hyperglow/effect/EffectProgram.kt",
+    "app/src/main/java/com/eza/hyperglow/effect/EffectRuntime.kt",
+    "tools/word-effect-editor/engine.js"
+  ],
+  "trustedScopes": {
+    "processExecution": [
+      "app/src/main/java/com/eza/hyperglow/diagnostics/**",
+      "app/src/main/java/com/eza/hyperglow/root/utils/**",
+      "app/src/main/java/com/eza/hyperglow/ui/PermissionStatusSection.kt",
+      "app/src/main/java/com/eza/hyperglow/ui/PresetPayloadGuard.kt",
+      "app/src/test/**"
+    ],
+    "rootOrShellCommand": [
+      "app/src/main/java/com/eza/hyperglow/customization/**",
+      "app/src/main/java/com/eza/hyperglow/diagnostics/**",
+      "app/src/main/java/com/eza/hyperglow/effect/**",
+      "app/src/main/java/com/eza/hyperglow/root/**",
+      "app/src/main/java/com/eza/hyperglow/ui/**",
+      "app/src/test/**",
+      "scripts/check-repo-security.py",
+      "tools/preset-hub-edgeone/cloud-functions/_lib/hub.js",
+      "tools/preset-hub-edgeone/test.mjs",
+      "tools/preset-hub-worker/worker.js",
+      "tools/preset-hub-worker/test.mjs",
+      "tools/word-effect-editor/engine.js"
+    ],
+    "dynamicCodeLoading": [
+      "app/src/main/java/com/eza/hyperglow/plugin/**",
+      "app/src/main/java/com/eza/hyperglow/provider/**",
+      "app/src/main/java/com/eza/hyperglow/root/**",
+      "app/src/main/java/com/eza/hyperglow/ui/PresetPayloadGuard.kt",
+      "app/src/main/java/com/juren233/**",
+      "app/src/test/**"
+    ],
+    "networkClient": [
+      "app/src/main/java/com/eza/hyperglow/diagnostics/**",
+      "app/src/main/java/com/eza/hyperglow/hmc/**",
+      "app/src/main/java/com/eza/hyperglow/provider/**",
+      "app/src/main/java/com/eza/hyperglow/ui/**",
+      "plugins/**",
+      "app/src/test/**"
+    ],
+    "gradleExec": [
+      "plugins/*/build.gradle.kts"
+    ],
+    "pythonDangerous": [
+      "scripts/check-repo-security.py"
+    ]
+  }
+}
