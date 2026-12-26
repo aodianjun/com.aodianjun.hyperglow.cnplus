@@ -10,6 +10,7 @@ import com.eza.hyperglow.root.projection.LyricKeepAliveSignal
 import com.eza.hyperglow.root.projection.LyricSnapshot
 import com.eza.hyperglow.root.projection.LyricSurfaceKind
 import com.eza.hyperglow.root.projection.SystemUiLyricSubscriber
+import com.eza.hyperglow.root.transition.LinkageTransitionCoordinator
 
 internal object AodPowerCoordinator : SystemUiLyricSubscriber {
     override val surfaceKind = LyricSurfaceKind.AOD
@@ -111,6 +112,16 @@ internal object AodPowerCoordinator : SystemUiLyricSubscriber {
             )
         }
         if (!off || lastWakeSignal == Long.MIN_VALUE) return
+        if (LinkageTransitionCoordinator.isTransitioningToAod() ||
+            AodEarlyDozeReset.isResetPulseActive()
+        ) {
+            // The lock->AOD early reset intentionally drops the screen to OFF for ~100ms
+            // before DOZE so the 6s keep-on timeout can be skipped. Treating that OFF edge as
+            // a system hide race fired an emergency keycode-goto wake right before DOZE,
+            // producing a visible bright pulse after the lyric arrived.
+            HookLogger.i(TAG, "Skip AOD hide race recovery during intentional forward reset")
+            return
+        }
         if (!shouldRecoverRacedAodHide(
                 surfaceAttached = surfaceAttached,
                 keepAliveRequested = keepAliveRequested,

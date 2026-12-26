@@ -109,6 +109,14 @@ class MainActivity : ComponentActivity() {
                                 mutableStateOf(OnboardingPreferences.shouldShow(this@MainActivity))
                             }
                             var onboardingManual by rememberSaveable { mutableStateOf(false) }
+                            // 本次更新提示:老用户升级后首次启动弹一次;全新安装不弹(引导优先)。
+                            var showUpdateNotice by rememberSaveable {
+                                mutableStateOf(
+                                    UpdateNoticePreferences.shouldShowOnLaunch(this@MainActivity)
+                                )
+                            }
+                            // 「本次更新」页快捷跳转回主页后的定位目标。
+                            var homeDeepLink by remember { mutableStateOf<HomeDeepLink?>(null) }
                             var selectedTabName by rememberSaveable {
                                 mutableStateOf(SettingsTab.STATUS.name)
                             }
@@ -132,6 +140,77 @@ class MainActivity : ComponentActivity() {
                             val navTransition = remember { appNavTransition(backGestureTracker) }
                             // 否决恢复:pop 被组合观察到之后再压回同一路由(见 AppBackVetoState)。
                             LaunchedEffect(backStack.size) { backVeto.restoreIfPending(backStack) }
+                            fun popToHome() {
+                                while (backStack.size > 1) backStack.removeLastOrNull()
+                            }
+
+                            fun openUpdateTarget(target: UpdateQuickJumpTarget) {
+                                when (target) {
+                                    UpdateQuickJumpTarget.LOCKSCREEN_HMC -> {
+                                        popToHome()
+                                        homeDeepLink = HomeDeepLink.AppearanceTarget(
+                                            section = 1,
+                                            anchor = GlobalSearchAnchor.APPEARANCE_HMC_FEATURES,
+                                            rowAnchor = SearchRowKeys.APPEARANCE_SURFACE_TRANSITION_ANIMATION
+                                        )
+                                    }
+                                    UpdateQuickJumpTarget.LYRIC_APPEARANCE -> {
+                                        popToHome()
+                                        homeDeepLink = HomeDeepLink.AppearanceTarget(
+                                            section = 1,
+                                            anchor = GlobalSearchAnchor.APPEARANCE_TEXT_STYLE,
+                                            rowAnchor = SearchRowKeys.APPEARANCE_LYRIC_TEXT_SHADOW
+                                        )
+                                    }
+                                    UpdateQuickJumpTarget.AOD_BEHAVIOR -> {
+                                        if (backStack.lastOrNull() is AppRoute.WhatsNew) {
+                                            backStack.popRoute()
+                                        }
+                                        backStack.pushRoute(AppRoute.AodBehavior)
+                                    }
+                                    UpdateQuickJumpTarget.PLUGINS -> {
+                                        if (backStack.lastOrNull() is AppRoute.WhatsNew) {
+                                            backStack.popRoute()
+                                        }
+                                        backStack.pushRoute(AppRoute.Plugins)
+                                    }
+                                    UpdateQuickJumpTarget.PROVIDER_PACKS -> {
+                                        if (backStack.lastOrNull() is AppRoute.WhatsNew) {
+                                            backStack.popRoute()
+                                        }
+                                        backStack.pushRoute(AppRoute.ProviderPacks)
+                                    }
+                                    UpdateQuickJumpTarget.APP_APPEARANCE -> {
+                                        if (backStack.lastOrNull() is AppRoute.WhatsNew) {
+                                            backStack.popRoute()
+                                        }
+                                        backStack.pushRoute(AppRoute.AppAppearance)
+                                    }
+                                    UpdateQuickJumpTarget.CLOUD_PRESET_UPLOAD -> {
+                                        if (backStack.lastOrNull() is AppRoute.WhatsNew) {
+                                            backStack.popRoute()
+                                        }
+                                        backStack.pushRoute(AppRoute.ConfigPresets)
+                                    }
+                                    UpdateQuickJumpTarget.LYRIC_SOURCE -> {
+                                        popToHome()
+                                        homeDeepLink = HomeDeepLink.TabTarget(
+                                            tab = SettingsTab.STATUS,
+                                            anchor = GlobalSearchAnchor.STATUS_SOURCE
+                                        )
+                                    }
+                                    UpdateQuickJumpTarget.LOCKSCREEN_SONG_INFO -> {
+                                        popToHome()
+                                        homeDeepLink = HomeDeepLink.AppearanceTarget(
+                                            section = 1,
+                                            anchor = GlobalSearchAnchor.APPEARANCE_SONG_INFO,
+                                            rowAnchor = SearchRowKeys.APPEARANCE_METADATA_VISIBLE,
+                                            multiLine = false
+                                        )
+                                    }
+                                }
+                            }
+
                             val navCornerRadius = rememberNavSystemCornerRadius()
                             val navEffects = remember(navCornerRadius) {
                                 NavDisplayEffects(
@@ -182,6 +261,9 @@ class MainActivity : ComponentActivity() {
                                                     onboardingManual = true
                                                     showOnboarding = true
                                                 },
+                                                onOpenWhatsNew = {
+                                                    backStack.pushRoute(AppRoute.WhatsNew())
+                                                },
                                                 onOpenConfigPresets = {
                                                     backStack.pushRoute(AppRoute.ConfigPresets)
                                                 },
@@ -219,7 +301,9 @@ class MainActivity : ComponentActivity() {
                                                             normalized
                                                         )
                                                     }
-                                                }
+                                                },
+                                                deepLink = homeDeepLink,
+                                                onDeepLinkConsumed = { homeDeepLink = null }
                                             )
                                         }
                                     }
@@ -279,6 +363,18 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                     entry<AppRoute.Help> { HelpScreen(onBack = { backStack.popRoute() }) }
+                                    entry<AppRoute.WhatsNew> { route ->
+                                        WhatsNewScreen(
+                                            previousVersion = route.previousVersionName?.let {
+                                                UpdateNoticePreferences.RecordedVersion(
+                                                    it,
+                                                    route.previousVersionCode
+                                                )
+                                            },
+                                            onBack = { backStack.popRoute() },
+                                            onQuickJump = ::openUpdateTarget
+                                        )
+                                    }
                                     entry<AppRoute.Changelog> { ChangelogScreen(onBack = { backStack.popRoute() }) }
                                     entry<AppRoute.Contributors> { ContributorsScreen(onBack = { backStack.popRoute() }) }
                                     entry<AppRoute.Licenses> { LicensesScreen(onBack = { backStack.popRoute() }) }
@@ -350,6 +446,28 @@ class MainActivity : ComponentActivity() {
                                         }
                                     } else {
                                         null
+                                    }
+                                )
+                            }
+                            if (!showOnboarding && showUpdateNotice) {
+                                UpdateNoticeDialog(
+                                    onDismiss = {
+                                        UpdateNoticePreferences.markSeen(this@MainActivity)
+                                        showUpdateNotice = false
+                                    },
+                                    onOpenDetails = {
+                                        val previous =
+                                            UpdateNoticePreferences.lastRecordedVersion(
+                                                this@MainActivity
+                                            )
+                                        UpdateNoticePreferences.markSeen(this@MainActivity)
+                                        showUpdateNotice = false
+                                        backStack.pushRoute(
+                                            AppRoute.WhatsNew(
+                                                previous?.name,
+                                                previous?.code ?: -1
+                                            )
+                                        )
                                     }
                                 )
                             }

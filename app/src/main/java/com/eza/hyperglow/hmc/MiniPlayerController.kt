@@ -141,7 +141,7 @@ internal class MiniPlayerController(
         binding.lottiesFollowSight()
         edgeOverlay?.let { overlay ->
             val motion = !followMatrixIsIdentity()
-            overlay.setFollowMotion(motion)
+            overlay.setFollowMotion(motion, if (motion) lastFollow else null)
             overlay.syncTarget()
         }
         true
@@ -2292,6 +2292,16 @@ internal class MiniPlayerController(
     }
 
     /**
+     * Read the stored HMC config again on the next refresh. applyConfig calls this before its
+     * own refresh because the SharedPreferences callback can be delivered on a later loop turn;
+     * without it a style switch written now rendered with the stale config until restart.
+     */
+    fun invalidateConfig() {
+        configStale = true
+        scheduleRefresh()
+    }
+
+    /**
      * Busy for the row switching to an island that has just taken the pill's place: the motions
      * that keep it from starting (M0, the subset as it was).
      */
@@ -3110,6 +3120,11 @@ internal class MiniPlayerController(
             view.layoutParams = view.layoutParams.apply { this.width = pillWidth; this.height = height }
             schedulePosition()
         }
+    }
+
+    override fun musicCapsuleTap() {
+        if (sessionSource.switchMediaSession()) return
+        cardExchange.openCover()
     }
 
     override fun togglePlayback() = command(

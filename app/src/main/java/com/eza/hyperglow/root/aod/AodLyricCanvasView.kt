@@ -39,6 +39,7 @@ import com.eza.hyperglow.root.HookLogger
 import com.eza.hyperglow.root.SurfaceEvidence
 import com.eza.hyperglow.root.projection.LyricSurfaceKind
 import com.eza.hyperglow.root.spectrum.SystemUiSpectrumCapture
+import com.eza.hyperglow.root.transition.TransitionSnapshotRenderable
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -51,7 +52,7 @@ internal class AodLyricCanvasView(
     private val powerSaverProvider: () -> Boolean = { false },
     private val refreshRateCapProvider: () -> Int = { 0 },
     private val surfaceKind: LyricSurfaceKind = LyricSurfaceKind.AOD
-) : View(context) {
+) : View(context), TransitionSnapshotRenderable {
     enum class Alignment { START, CENTER, END }
 
     // 绘制热路径性能聚合(issue #68 #13):默认跟随诊断日志开关,关闭时零开销;
@@ -227,6 +228,12 @@ internal class AodLyricCanvasView(
         return if (line === candidate) incoming else incoming.copy(duetLine = line)
     }
     private var handoffActive = false
+    private var handoffMaskActiveLine = false
+    private var handoffContentIntroActive = false
+    private var handoffContentIntroStartedAtMs = 0L
+    private var handoffMetadataAlpha = 1f
+    private var handoffSpectrumAlpha = 1f
+    private var snapshotDrawActive = false
     private var suppressNextLineTransition = false
     private var timingEffectEnabled = false
     /** [wakeContentProfile] 计算的纯行级扫光状态；帧回调据此限到约 24fps。 */
@@ -884,6 +891,112 @@ internal class AodLyricCanvasView(
     fun contentWidthPx(): Float = widestContentLineWidth(layout)
 
     /**
+     * 当前主唱歌词行(ORIGINAL)的视觉包围盒,view 本地坐标,已含横屏旋转/缩放变换与少量
+     * 投影余量。用于 AOD↔锁屏共享元素动画:把这一行从源曲面搬到目标曲面时裁出它。
+     * 无主行或无有效行宽时返回 null。
+     */
+    fun activeLineCount(): Int {
+        val state = layout
+        val original = state.rows.firstOrNull {
+            it.row.kind == RowKind.ORIGINAL && !it.row.duet
+        } ?: return 0
+        return state.original.lines.size
+    }
+
+    /** Per-character glyph cells of the active original row in this view's local coordinates. */
+    fun activeLineGlyphsInView(): List<LyricGlyphBox>? {
+        val state = layout
+        val originalRow = state.rows.firstOrNull {
+            it.row.kind == RowKind.ORIGINAL && !it.row.duet
+        } ?: return null
+        val lines = state.original.lines
+        if (lines.isEmpty() || lines.any { it.ruby.isNotEmpty() }) return null
+        // Landscape rotation is drawn inside onDraw's canvas transform; glyph cells must go
+        // through the same logical->view mapping so the handoff overlay can move each glyph
+        // from a rotated AOD line into the portrait lockscreen line instead of falling back
+        // to a stretched whole-line bitmap.
+        val landscapeTransform = if (rotationEnabled && rotationStep != AodOrientationStep.PORTRAIT) {
+            landscapeRotationTransform(width, height, rotationStep, effectiveLandscapeScale())
+                ?: return null
+        } else {
+            null
+        }
+        val result = ArrayList<LyricGlyphBox>()
+        var precedingRuby = 0f
+        val offsets = state.original.baselineOffsets()
+        for (index in lines.indices) {
+            val line = lines[index]
+            val paint = line.paint ?: originalPaint
+            val baseline = originalLineBaseline(
+                originalRow.baseline,
+                index,
+                state.original.lineHeight,
+                precedingRuby,
+                line.rubyHeight,
+                state.original.lineGap,
+                offsets
+            )
+            val metrics = paint.fontMetrics
+            val top = baseline + metrics.ascent
+            val bottom = baseline + metrics.descent
+            val text = line.text
+            var previousWidth = 0f
+            for (charIndex in text.indices) {
+                val nextWidth = paint.measureText(text, 0, charIndex + 1)
+                val width = nextWidth - previousWidth
+                val char = text[charIndex]
+                if (!char.isWhitespace() && width > 0f) {
+                    val left = line.startX + previousWidth
+                    val rect = if (landscapeTransform != null) {
+                        val mapped = mapLandscapeLogicalRect(
+                            landscapeTransform,
+                            left,
+                            top,
+                            left + width,
+                            bottom
+                        )
+                        android.graphics.RectF(mapped.minX, mapped.minY, mapped.maxX, mapped.maxY)
+                    } else {
+                        android.graphics.RectF(left, top, left + width, bottom)
+                    }
+                    result += LyricGlyphBox(char, rect)
+                }
+                previousWidth = nextWidth
+            }
+            precedingRuby += line.rubyHeight
+        }
+        return result.takeIf { it.isNotEmpty() }
+    }
+
+    fun activeLineBoundsInView(): RectF? {
+        val state = layout
+        val original = state.rows.firstOrNull {
+            it.row.kind == RowKind.ORIGINAL && !it.row.duet
+        } ?: return null
+        val lines = state.original.lines
+        if (lines.isEmpty()) return null
+        val left = lines.minOf { it.startX }
+        val right = lines.maxOf { it.startX + it.width }
+        if (right <= left) return null
+        val metrics = original.row.paint.fontMetrics
+        val top = original.baseline + metrics.ascent
+        // row.height is the full row box (ascent..descent + line extra); it must be added to
+        // the row top, not to the baseline. baseline + height added another ascent below the
+        // row and swallowed the showNextLine preview row into the active-line snapshot.
+        val bottom = top + original.row.height
+        val pad = 6f * density
+        val logical = RectF(left - pad, top - pad, right + pad, bottom + pad)
+        if (!rotationEnabled || rotationStep == AodOrientationStep.PORTRAIT) return logical
+        val transform = landscapeRotationTransform(
+            width, height, rotationStep, effectiveLandscapeScale()
+        ) ?: return null
+        val mapped = mapLandscapeLogicalRect(
+            transform, logical.left, logical.top, logical.right, logical.bottom
+        )
+        return RectF(mapped.minX, mapped.minY, mapped.maxX, mapped.maxY)
+    }
+
+    /**
      * 主行(ORIGINAL)的纵向中心相对内容块上沿的偏移(view 坐标,px)。多行栈用它把
      * 当前演唱行锚在槽位中心,并让并发/对唱行插到主行下方与下一行之间的间隙里;
      * 没有主行时回落内容块中心。
@@ -1085,6 +1198,86 @@ internal class AodLyricCanvasView(
         syncCadence()
     }
 
+    /**
+     * Lockscreen -> AOD hides only the destination active-line band while the travelling glyph
+     * overlay owns that line; metadata/cover/spectrum can fade in immediately so the screen
+     * never dips to an empty black gap waiting for the destination surface.
+     */
+    fun setHandoffMaskActiveLine(mask: Boolean) {
+        if (handoffMaskActiveLine == mask) return
+        handoffMaskActiveLine = mask
+        invalidate()
+    }
+
+    /**
+     * Lockscreen -> AOD target intro: the destination lyric backdrop is already visible while
+     * the active line travels, but song metadata and spectrum stay hidden until the travelling
+     * line has reached its destination. Call [startHandoffContentIntro] on line arrival.
+     */
+    fun prepareHandoffContentIntro() {
+        handoffContentIntroActive = false
+        handoffContentIntroStartedAtMs = 0L
+        handoffMetadataAlpha = 0f
+        handoffSpectrumAlpha = 0f
+        invalidate()
+    }
+
+    /**
+     * Starts the metadata/spectrum fade-in once the travelling line has arrived at its AOD
+     * destination.
+     */
+    fun startHandoffContentIntro() {
+        handoffContentIntroActive = true
+        handoffContentIntroStartedAtMs = SystemClock.elapsedRealtime()
+        handoffMetadataAlpha = 0f
+        handoffSpectrumAlpha = 0f
+        invalidate()
+    }
+
+    fun clearHandoffContentIntro() {
+        if (!handoffContentIntroActive &&
+            handoffMetadataAlpha == 1f &&
+            handoffSpectrumAlpha == 1f
+        ) return
+        handoffContentIntroActive = false
+        handoffMetadataAlpha = 1f
+        handoffSpectrumAlpha = 1f
+        invalidate()
+    }
+
+    private fun updateHandoffContentIntro(nowElapsedMs: Long) {
+        if (!handoffContentIntroActive) return
+        val elapsed = (nowElapsedMs - handoffContentIntroStartedAtMs).coerceAtLeast(0L)
+        val metadataLinear = (
+            (elapsed - HANDOFF_METADATA_DELAY_MS).toFloat() /
+                HANDOFF_METADATA_FADE_MS.toFloat()
+            ).coerceIn(0f, 1f)
+        handoffMetadataAlpha = smoothHandoffContentFade(metadataLinear)
+        val spectrumLinear = (elapsed.toFloat() / HANDOFF_SPECTRUM_FADE_MS.toFloat())
+            .coerceIn(0f, 1f)
+        handoffSpectrumAlpha = smoothHandoffContentFade(spectrumLinear)
+        if (elapsed >= HANDOFF_METADATA_DELAY_MS + HANDOFF_METADATA_FADE_MS &&
+            elapsed >= HANDOFF_SPECTRUM_FADE_MS
+        ) {
+            handoffContentIntroActive = false
+            handoffMetadataAlpha = 1f
+            handoffSpectrumAlpha = 1f
+        }
+    }
+
+    private fun smoothHandoffContentFade(progress: Float): Float =
+        progress.coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+
+    override fun drawForTransitionSnapshot(canvas: Canvas) {
+        val previous = snapshotDrawActive
+        snapshotDrawActive = true
+        try {
+            draw(canvas)
+        } finally {
+            snapshotDrawActive = previous
+        }
+    }
+
     fun setSceneActive(active: Boolean) {
         if (sceneActive == active) return
         sceneActive = active
@@ -1138,23 +1331,39 @@ internal class AodLyricCanvasView(
 
     override fun onDraw(canvas: Canvas) {
         val drawStartedAt = perfSampler.begin()
-        super.onDraw(canvas)
-        val rotationSave = beginRotationTransform(canvas, applyScale = true)
-        try {
-            drawOrientedContent(canvas)
-        } finally {
-            if (rotationSave != NO_ROTATION_SAVE) canvas.restoreToCount(rotationSave)
+        val maskBounds = if (handoffMaskActiveLine && !snapshotDrawActive) {
+            runCatching { activeLineBoundsInView() }.getOrNull()
+        } else {
+            null
         }
-        // issue #44:调试边框独立于全屏缩放绘制。边框与内容共用 scale 时,scale>1 会把本就
-        // 铺满 view 的逻辑帧边界推出可视区,恰好最需要看边界时反而不可见;这里用不含 scale
-        // 的变换单独描边框,使其始终落在逻辑帧/视口上。
-        if (debugShowCanvasFrame) {
-            val frameSave = beginRotationTransform(canvas, applyScale = false)
+        val maskSave = if (maskBounds != null) {
+            val save = canvas.save()
+            canvas.clipOutRect(maskBounds)
+            save
+        } else {
+            NO_ROTATION_SAVE
+        }
+        try {
+            super.onDraw(canvas)
+            val rotationSave = beginRotationTransform(canvas, applyScale = true)
             try {
-                drawDebugCanvasFrame(canvas)
+                drawOrientedContent(canvas)
             } finally {
-                if (frameSave != NO_ROTATION_SAVE) canvas.restoreToCount(frameSave)
+                if (rotationSave != NO_ROTATION_SAVE) canvas.restoreToCount(rotationSave)
             }
+            // issue #44:调试边框独立于全屏缩放绘制。边框与内容共用 scale 时,scale>1 会把本就
+            // 铺满 view 的逻辑帧边界推出可视区,恰好最需要看边界时反而不可见;这里用不含 scale
+            // 的变换单独描边框,使其始终落在逻辑帧/视口上。
+            if (debugShowCanvasFrame) {
+                val frameSave = beginRotationTransform(canvas, applyScale = false)
+                try {
+                    drawDebugCanvasFrame(canvas)
+                } finally {
+                    if (frameSave != NO_ROTATION_SAVE) canvas.restoreToCount(frameSave)
+                }
+            }
+        } finally {
+            if (maskSave != NO_ROTATION_SAVE) canvas.restoreToCount(maskSave)
         }
         perfSampler.end(AodPerfSampler.Metric.DRAW, drawStartedAt)
     }
@@ -1404,7 +1613,9 @@ internal class AodLyricCanvasView(
      */
     private fun drawOrientedContent(canvas: Canvas) {
         super.onDraw(canvas)
-        lastDrawAtElapsedMs = SystemClock.elapsedRealtime()
+        val drawNowMs = SystemClock.elapsedRealtime()
+        lastDrawAtElapsedMs = drawNowMs
+        updateHandoffContentIntro(drawNowMs)
         recordDozeDraw()
         syncCadence()
         // 背景层模式先画频谱，歌词随后覆盖上去；条带模式在文字之后画。
@@ -1435,7 +1646,7 @@ internal class AodLyricCanvasView(
         }
         val snapshot = exitSnapshot
         if (snapshot == null) {
-            drawMetadata(canvas, layout)
+            drawMetadata(canvas, layout, handoffMetadataAlpha)
             // 并发行自己的退场层先于当前层绘制(它画在下面):只有并发行自己换行时存在,
             // 与当前层共用同一槽位列表(退场/入场同槽位)。
             if (duetExitSnapshot != null) {
@@ -1481,10 +1692,15 @@ internal class AodLyricCanvasView(
             snapshot.content.metadataVisible != content.metadataVisible ||
             snapshot.content.metadataAnchor != content.metadataAnchor
         ) {
-            drawMetadata(canvas, snapshot.layout, 1f - exitProgress, snapshot.renderStyle)
-            drawMetadata(canvas, layout, enterProgress)
+            drawMetadata(
+                canvas,
+                snapshot.layout,
+                (1f - exitProgress) * handoffMetadataAlpha,
+                snapshot.renderStyle
+            )
+            drawMetadata(canvas, layout, enterProgress * handoffMetadataAlpha)
         } else {
-            drawMetadata(canvas, layout)
+            drawMetadata(canvas, layout, handoffMetadataAlpha)
         }
         // 并发行有自己独立的时间轴:主行过渡期间它不参与退场/位移/进场(各层的行集都排除
         // 并发行行,见下),按起点快照的槽位静止画在原地。画在过渡层之下:主行块从它旁边
@@ -1759,7 +1975,7 @@ internal class AodLyricCanvasView(
         }
         if (fade <= 0f) return
         if (maxDisplay < 0.004f && fade < 1f) return
-        val alpha = (255f * fade).roundToInt().coerceIn(0, 255)
+        val alpha = (255f * fade * handoffSpectrumAlpha).roundToInt().coerceIn(0, 255)
         if (alpha == 0) return
 
         val left = padLeft.toFloat()
@@ -1965,7 +2181,8 @@ internal class AodLyricCanvasView(
             )
             spectrumShaderKey = shaderKey
         }
-        val alpha = (255f * (spectrumSpec.opacity / 100f) * fade).roundToInt().coerceIn(0, 255)
+        val alpha = (255f * (spectrumSpec.opacity / 100f) * fade * handoffSpectrumAlpha)
+            .roundToInt().coerceIn(0, 255)
         if (alpha == 0) return
         spectrumPaint.shader = spectrumShader
         spectrumPaint.alpha = alpha
@@ -6263,6 +6480,9 @@ internal class AodLyricCanvasView(
 
         /** 对唱并发行加入淡入时长(毫秒);期间静音态绘制,完成恢复共享发光管线。 */
         private const val DUET_JOIN_FADE_MS = 180L
+        private const val HANDOFF_METADATA_DELAY_MS = 500L
+        private const val HANDOFF_METADATA_FADE_MS = 300L
+        private const val HANDOFF_SPECTRUM_FADE_MS = 560L
 
         /** 并发行加入淡入的续帧间隔:≈60Hz 一帧(淡入不在节奏门内,靠自己续帧走完)。 */
         private const val DUET_ANIMATION_FRAME_MS = 16L

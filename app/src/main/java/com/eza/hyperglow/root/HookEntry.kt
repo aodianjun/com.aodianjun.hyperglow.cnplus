@@ -29,6 +29,8 @@ import com.eza.hyperglow.root.utils.PlatformVersion
 import com.eza.hyperglow.root.symbols.SymbolSourceLog
 import com.eza.hyperglow.root.spectrum.FullRateCaptureHooks
 import com.eza.hyperglow.root.transition.LinkageTransitionHook
+import com.eza.hyperglow.root.transition.NativeFadeSuppressionHook
+import com.eza.hyperglow.root.transition.SystemServerDisplayHold
 import com.eza.hyperglow.root.transition.SystemUiClockMorphHook
 import io.github.libxposed.api.XposedInterface.Chain
 import io.github.libxposed.api.XposedInterface.Hooker
@@ -75,6 +77,11 @@ class HookEntry : XposedModule() {
             } catch (error: Exception) {
                 HookLogger.w(TAG, "spectrum loopback hooks unavailable at module load", error)
             }
+            try {
+                SystemServerDisplayHold.install(this, ClassLoader.getSystemClassLoader())
+            } catch (error: Exception) {
+                HookLogger.w(TAG, "display hold hook unavailable at module load", error)
+            }
         }
         HookLogger.bootstrap(TAG, "module_loaded_complete")
     }
@@ -90,6 +97,11 @@ class HookEntry : XposedModule() {
             FullRateCaptureHooks.install(this, param.classLoader, systemServer = true)
         } catch (error: Exception) {
             HookLogger.w(TAG, "spectrum loopback hooks unavailable in system_server", error)
+        }
+        try {
+            SystemServerDisplayHold.install(this, param.classLoader)
+        } catch (error: Exception) {
+            HookLogger.w(TAG, "display hold hook unavailable in system_server", error)
         }
     }
 
@@ -276,6 +288,11 @@ class HookEntry : XposedModule() {
             HookLogger.w(TAG, "SystemUI clock morph geometry hook unavailable", error)
         }
         try {
+            NativeFadeSuppressionHook.install(module, classLoader)
+        } catch (error: Exception) {
+            HookLogger.w(TAG, "Native fade suppression hook unavailable", error)
+        }
+        try {
             RaiseToAodHook.install(module, classLoader)
         } catch (error: Exception) {
             HookLogger.w(TAG, "Raise-to-AOD hook unavailable", error)
@@ -376,6 +393,24 @@ class HookEntry : XposedModule() {
             XiaomiCapabilityResolver.observeAodLoader(loader)
             SystemUiLyricProjectionRuntime.projection.reportCapabilities()
             installAodHooks(module, loader)
+            // HyperOS 4 splits SystemUI/keyguard classes across MIUISystemUIPlugin; install the
+            // linkage seams on every loader that actually owns those classes, not only the
+            // default package loader observed in onPackageLoaded.
+            try {
+                LinkageTransitionHook.install(module, loader)
+            } catch (error: Exception) {
+                HookLogger.w(TAG, "Linkage hook unavailable on dynamic loader", error)
+            }
+            try {
+                SystemUiClockMorphHook.install(module, loader)
+            } catch (error: Exception) {
+                HookLogger.w(TAG, "Clock morph hook unavailable on dynamic loader", error)
+            }
+            try {
+                NativeFadeSuppressionHook.install(module, loader)
+            } catch (error: Exception) {
+                HookLogger.w(TAG, "Native fade suppression hook unavailable on dynamic loader", error)
+            }
             return result
         }
     }

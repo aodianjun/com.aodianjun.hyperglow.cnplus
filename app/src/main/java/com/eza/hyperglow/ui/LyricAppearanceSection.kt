@@ -188,12 +188,21 @@ import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
+ * 分段尾部插入的外观分组:每个分组独立成一个 LazyColumn item,导航栏/全局搜索都可直接滚到它。
+ */
+internal data class AppearanceFooterSection(
+    @param:StringRes val titleRes: Int? = null,
+    val anchor: String,
+    val content: @Composable () -> Unit
+)
+
+/**
  * 歌词外观设置本体(息屏/锁屏共用一份实现,[surface] 决定编辑哪一面):顶部常驻可折叠实时预览
  * + 位置/文字与语言/效果/颜色/锁屏卡片/两个显示区域全部外观项 + 各选项弹窗。
  *
  * 原独立外观编辑器页已整块并入「设置」页的息屏/锁屏分段(去掉入口行),本组件即该分段的内容:
  * 自带滚动(预览常驻在列表上方,调节下方选项时效果实时可见),调用方以 weight 占满剩余高度,
- * [header]/[footer] 用来把分段自己的条目(息屏歌词开关 / 息屏行为入口 / 锁屏唤醒)插在列表首尾。
+ * [header]/[footerSections] 用来把分段自己的条目(息屏歌词开关 / 息屏行为入口 / 锁屏唤醒)插在列表首尾。
  */
 @Composable
 internal fun LyricAppearanceSection(
@@ -206,7 +215,7 @@ internal fun LyricAppearanceSection(
     multiLineStyle: Boolean = false,
     modifier: Modifier = Modifier,
     header: (@Composable () -> Unit)? = null,
-    footer: (@Composable () -> Unit)? = null,
+    footerSections: List<AppearanceFooterSection> = emptyList(),
     listState: LazyListState = rememberLazyListState(),
     onRegisterAnchor: ((String, Int) -> Unit)? = null
 ) {
@@ -533,6 +542,25 @@ internal fun LyricAppearanceSection(
             if (!multiLineStyle && surface == SceneCompiler.SURFACE_LOCKSCREEN) {
                 add(R.string.section_lockscreen_card to GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_CARD)
             }
+            if (surface == SceneCompiler.SURFACE_AOD) {
+                add(
+                    R.string.title_aod_behavior_settings to
+                        GlobalSearchAnchor.APPEARANCE_BOTH_SURFACES
+                )
+            } else {
+                add(
+                    R.string.section_lockscreen_wake to
+                        GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_WAKE
+                )
+                add(
+                    R.string.section_lockscreen_material to
+                        GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_MATERIAL
+                )
+                add(
+                    R.string.section_hmc_features to
+                        GlobalSearchAnchor.APPEARANCE_HMC_FEATURES
+                )
+            }
         }
     }
     val jumpIndices = remember { mutableStateMapOf<String, Int>() }
@@ -825,6 +853,22 @@ internal fun LyricAppearanceSection(
                 // 媒体卡上/下是 OS4 专属:OS4 只保留这两项,OS3 保持原来的 5 项。
                 val supportsMediaPlacement = lockscreenSurface &&
                     com.eza.hyperglow.root.utils.PlatformVersion.isHyperOs4OrNewer
+                val followLockscreen = surface == SceneCompiler.SURFACE_AOD &&
+                    selectedProfile.aodAlignLockscreenLayout
+                if (surface == SceneCompiler.SURFACE_AOD) {
+                    SwitchPreference(
+                        selectedProfile.aodAlignLockscreenLayout,
+                        { enabled ->
+                            updateSelected { it.copy(aodAlignLockscreenLayout = enabled) }
+                        },
+                        stringResource(R.string.setting_aod_align_lockscreen),
+                        modifier = Modifier.searchRowAnchor(
+                            SearchRowKeys.APPEARANCE_AOD_ALIGN_LOCKSCREEN
+                        ),
+                        summary = stringResource(R.string.summary_aod_align_lockscreen)
+                    )
+                }
+                if (!followLockscreen) {
                 val positionValue = when {
                     !supportsMediaPlacement -> selectedProfile.anchor
                     lockscreenCardPlacement == "above_media" -> "above_media_card"
@@ -878,21 +922,17 @@ internal fun LyricAppearanceSection(
                         selectedProfile.widthFraction.toString()
                     ) { value -> updateSelected { it.copy(widthFraction = value.toFloat()) } }
                 }
-                // 息屏没有卡片背景,高度档位无视觉意义(编译期固定为最小档),
-                // 不提供高度设置;锁屏卡片保留高度档位。
-                if (surface != SceneCompiler.SURFACE_AOD) {
-                    AodChoiceRow(
+                AodChoiceRow(
+                    AodChoiceKind.HEIGHT,
+                    selectedProfile.maxHeightFraction.toString()
+                ) {
+                    openChoice(
                         AodChoiceKind.HEIGHT,
+                        listOf("0.3", "0.4", "0.5", "0.6", "0.7", "0.8"),
                         selectedProfile.maxHeightFraction.toString()
-                    ) {
-                        openChoice(
-                            AodChoiceKind.HEIGHT,
-                            listOf("0.4", "0.5", "0.6", "0.7"),
-                            selectedProfile.maxHeightFraction.toString()
-                        ) { value ->
-                            updateSelected {
-                                it.copy(maxHeightFraction = value.toFloat())
-                            }
+                    ) { value ->
+                        updateSelected {
+                            it.copy(maxHeightFraction = value.toFloat())
                         }
                     }
                 }
@@ -913,6 +953,7 @@ internal fun LyricAppearanceSection(
                     valueRange = 0f..100f,
                     steps = 20
                 )
+                }
                 AodChoiceRow(AodChoiceKind.OVERLAP, selectedProfile.collisionPolicy) {
                     openChoice(
                         AodChoiceKind.OVERLAP,
@@ -1258,6 +1299,9 @@ internal fun LyricAppearanceSection(
                     }
                     TextSizePreference(
                         title = stringResource(R.string.setting_song_info_size),
+                        modifier = Modifier.searchRowAnchor(
+                            SearchRowKeys.APPEARANCE_METADATA_SIZE
+                        ),
                         percent = selectedProfile.metadataSizePercent.coerceIn(50, 200),
                         onDecrease = {
                             updateSelected {
@@ -1296,6 +1340,9 @@ internal fun LyricAppearanceSection(
                     ) {
                         TextSizePreference(
                             title = stringResource(R.string.setting_song_info_artist_size),
+                            modifier = Modifier.searchRowAnchor(
+                                SearchRowKeys.APPEARANCE_METADATA_ARTIST_SIZE
+                            ),
                             percent = selectedProfile.metadataArtistSizePercent.coerceIn(
                                 MIN_SONG_INFO_ARTIST_SIZE_PERCENT,
                                 MAX_SONG_INFO_ARTIST_SIZE_PERCENT
@@ -1330,6 +1377,9 @@ internal fun LyricAppearanceSection(
                     // 内容编辑:勾选/排序显示部分(歌名/歌手/专辑),并逐槽独立选择相邻两项之间的分隔符。
                     ArrowPreference(
                         title = stringResource(R.string.setting_song_info_parts),
+                        modifier = Modifier.searchRowAnchor(
+                            SearchRowKeys.APPEARANCE_METADATA_PARTS
+                        ),
                         summary = metadataPartsDisplayLabel(context, effectiveMetadataParts),
                         onClick = { activePartsEditor = true }
                     )
@@ -2042,6 +2092,9 @@ internal fun LyricAppearanceSection(
                     if (selectedProfile.spectrum.source == "capture") {
                         SpectrumCaptureSwitch(
                             pending = spectrumCapturePending,
+                            modifier = Modifier.searchRowAnchor(
+                                SearchRowKeys.APPEARANCE_SPECTRUM_CAPTURE
+                            ),
                             onToggle = { enabled ->
                                 if (enabled) {
                                     requestSpectrumRecordAudio()
@@ -2249,8 +2302,15 @@ internal fun LyricAppearanceSection(
                 }
             }
         }
-        footer?.let { slot ->
-            trackedItem(GlobalSearchAnchor.APPEARANCE_BOTH_SURFACES) { slot() }
+        footerSections.forEach { section ->
+            trackedItem(section.anchor) {
+                Column {
+                    section.titleRes?.let { title ->
+                        SmallTitle(text = stringResource(title))
+                    }
+                    section.content()
+                }
+            }
         }
         }
     }
@@ -3643,7 +3703,8 @@ private fun choiceDisplayLabel(
 @Composable
 private fun SpectrumCaptureSwitch(
     pending: Boolean,
-    onToggle: (Boolean) -> Unit
+    onToggle: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val running by SpectrumCaptureState.running.collectAsState()
     val error by SpectrumCaptureState.error.collectAsState()
@@ -3651,6 +3712,7 @@ private fun SpectrumCaptureSwitch(
         running || pending,
         onToggle,
         stringResource(R.string.setting_spectrum_capture),
+        modifier = modifier,
         summary = stringResource(R.string.summary_spectrum_capture)
     )
     val message = error
@@ -3947,6 +4009,10 @@ private fun appearanceSectionIcon(anchor: String): VariableSymbol = when (anchor
     GlobalSearchAnchor.APPEARANCE_SPRITES -> AppSymbols.Layers
     GlobalSearchAnchor.APPEARANCE_COLORS -> AppSymbols.Photos
     GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_CARD -> AppSymbols.Lock
+    GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_WAKE -> AppSymbols.Lock
+    GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_MATERIAL -> AppSymbols.Layers
+    GlobalSearchAnchor.APPEARANCE_HMC_FEATURES -> AppSymbols.Music
+    GlobalSearchAnchor.APPEARANCE_BOTH_SURFACES -> AppSymbols.Settings
     GlobalSearchAnchor.APPEARANCE_MULTI_LINE_LAYOUT -> AppSymbols.Layers
     else -> AppSymbols.Sidebar
 }

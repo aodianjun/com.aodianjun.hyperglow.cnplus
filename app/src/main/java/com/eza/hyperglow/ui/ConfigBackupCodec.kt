@@ -127,6 +127,7 @@ internal object ConfigBackupCodec {
             it.suppressLockscreenEditorLongPress
         },
         BackupBooleanField(AodRenderPreferences.HIDE_FINGERPRINT) { it.hideFingerprint },
+        BackupBooleanField(AodRenderPreferences.HYPERLIGHT_SYNC) { it.hyperLightSync },
         BackupBooleanField(AodRenderPreferences.EXPERIMENTAL_MODE) { it.experimentalMode },
         BackupBooleanField(AodRenderPreferences.PERSISTENT_NOTIFICATION) {
             it.persistentNotification
@@ -780,6 +781,11 @@ internal object ConfigBackupCodec {
                     base.lockscreenCardPlacement,
                     DEFAULTS.lockscreenCardPlacement
                 )
+            ),
+            hyperLightSync = stored.resolveBoolean(
+                AodRenderPreferences.HYPERLIGHT_SYNC,
+                base.hyperLightSync,
+                DEFAULTS.hyperLightSync
             )
         )
 

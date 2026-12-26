@@ -21,15 +21,36 @@ internal object AodDisplayStateHook {
     private var installed = false
 
     fun install(module: XposedModule, classLoader: ClassLoader) {
+        if (!hookedClassLoaders.add(classLoader)) return
         val method = SymbolResolver.resolveMethod(
             classLoader,
             FEATURE_ID,
             SymbolRequest.method(DOZE_SERVICE_CLASS, "setDozeScreenState", "int")
-        ) ?: return
-        if (!hookedClassLoaders.add(classLoader)) return
-        HookRegistry.hook(module, FEATURE_ID, method, DisplayStateHooker)
-        installed = true
-        HookLogger.i(TAG, "AOD doze-state ownership hook installed")
+        )
+        if (method != null) {
+            HookRegistry.hook(module, FEATURE_ID, method, DisplayStateHooker)
+        }
+        val screenState = SymbolResolver.resolveClass(
+            classLoader,
+            FEATURE_ID,
+            DOZE_SCREEN_STATE_CLASS
+        )
+        val screenStateHook = screenState?.declaredMethods?.firstOrNull {
+            it.name == "applyScreenState" &&
+                it.parameterCount == 1 &&
+                it.parameterTypes[0] == Int::class.javaPrimitiveType
+        }
+        if (screenStateHook != null) {
+            HookRegistry.hook(module, FEATURE_ID, screenStateHook, ScreenStateHooker)
+        }
+        if (method != null || screenStateHook != null) {
+            installed = true
+            HookLogger.w(
+                TAG,
+                "AOD doze-state hooks installed service=${method != null} " +
+                    "screenState=${screenStateHook != null}"
+            )
+        }
     }
 
     fun isInstalled(): Boolean = installed
@@ -45,6 +66,19 @@ internal object AodDisplayStateHook {
         }
     }
 
+    private object ScreenStateHooker : Hooker {
+        override fun intercept(chain: Chain): Any? {
+            val state = (chain.args.firstOrNull() as? Number)?.toInt()
+            val result = chain.proceed()
+            if (state == DISPLAY_STATE_ON) {
+                AodEarlyDozeReset.onDozeKeepOn(chain.thisObject)
+            }
+            return result
+        }
+    }
+
+    private const val DISPLAY_STATE_ON = 2
     private const val DOZE_SERVICE_CLASS = "com.miui.aod.doze.DozeService"
+    private const val DOZE_SCREEN_STATE_CLASS = "com.miui.aod.doze.DozeScreenState"
     private const val TAG = "AodDisplayStateHook"
 }

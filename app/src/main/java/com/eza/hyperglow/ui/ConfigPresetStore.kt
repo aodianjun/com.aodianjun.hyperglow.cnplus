@@ -7,6 +7,7 @@ import com.eza.hyperglow.customization.CompiledSurfaceProfile
 import com.eza.hyperglow.customization.CustomizationDocument
 import com.eza.hyperglow.customization.CustomizationRepository
 import com.eza.hyperglow.customization.SceneCompiler
+import com.eza.hyperglow.customization.SurfaceProfile
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -346,7 +347,18 @@ internal object ConfigPresetStore {
         }
         val document = if (ConfigPresetSection.APPEARANCE in selected) {
             (preset.payload[ConfigBackupCodec.CUSTOMIZATION_KEY] as? JsonObject)
-                ?.let { SceneCompiler.decodeDocumentElement(it) }
+                ?.let { raw ->
+                    SceneCompiler.decodeDocumentElement(raw)?.let { incoming ->
+                        val live = runCatching {
+                            CustomizationRepository.loadDocument(context)
+                        }.getOrNull()
+                        if (live != null) {
+                            mergePresetDocument(live, incoming, preset.payload)
+                        } else {
+                            incoming
+                        }
+                    }
+                }
         } else {
             null
         }
@@ -393,79 +405,301 @@ internal object ConfigPresetStore {
      * 应用已解码的预设。写在主线程（与配置导入一致：插件 onConfigChanged 等回调的线程
      * 与设置页同源），成功后把运行时配置推给 SystemUI。
      */
-    fun apply(context: Context, decoded: ConfigBackupDecodeResult): Boolean {
-        val applied = applyImportedConfig(context, keepLockScreenFeatures(context, decoded))
+    fun apply(
+        context: Context,
+        decoded: ConfigBackupDecodeResult,
+        preset: ConfigPreset? = null
+    ): Boolean {
+        val applied = applyImportedConfig(
+            context,
+            keepLockScreenFeatures(context, decoded, preset?.payload)
+        )
         if (applied) publishRuntimeConfiguration(context)
         return applied
     }
 
     /**
-     * A preset carries an appearance document; the lock screen's behaviour switches
-     * (multi-line lyrics, clock give-way, music island, island gestures, card title tap) are
-     * not part of it. Applying one used to decode `null` for all five and silently turn the
-     * HMC island off. Keep the user's current choices unless the preset names them itself.
+     * A preset carries appearance only for the fields it explicitly names. The lock screen's
+     * behaviour switches (multi-line renderer, clock give-way, music island, surface transition,
+     * stacked capsule, island gestures, card title tap) always belong to the user and survive
+     * every preset apply. Newer appearance fields are kept from the live document when an older
+     * preset omits their keys; when a completed preset names a key explicitly, its value wins.
      */
     internal fun keepLockScreenFeatures(
         context: Context,
-        decoded: ConfigBackupDecodeResult
+        decoded: ConfigBackupDecodeResult,
+        presetPayload: JsonObject? = null
     ): ConfigBackupDecodeResult {
         if (decoded !is ConfigBackupDecodeResult.Success) return decoded
         val incoming = decoded.customizationDocument ?: return decoded
         val current = runCatching { CustomizationRepository.loadDocument(context) }.getOrNull()
             ?: return decoded
-        val currentProfile =
-            current.profiles[SceneCompiler.SURFACE_LOCKSCREEN] ?: return decoded
-        val presetProfile =
-            incoming.profiles[SceneCompiler.SURFACE_LOCKSCREEN] ?: return decoded
+        val merged = mergePresetDocument(current, incoming, presetPayload)
+        return if (merged == incoming) {
+            decoded
+        } else {
+            decoded.copy(customizationDocument = merged)
+        }
+    }
+
+    /**
+     * 把用户当前持有点合并进预设文档:预设显式携带的字段按预设,缺省的新字段与行为开关保持现值。
+     * 应用与预览共用,保证预览与落盘结果一致。
+     */
+    private fun mergePresetDocument(
+        current: CustomizationDocument,
+        incoming: CustomizationDocument,
+        presetPayload: JsonObject?
+    ): CustomizationDocument {
+        val currentProfiles = current.profiles
+        var profiles = incoming.profiles
+        var changed = false
+        profiles.forEach { (surface, incomingProfile) ->
+            val currentProfile = currentProfiles[surface] ?: return@forEach
+            val rawProfile = profileJson(presetPayload, surface)
+            val has = { key: String -> rawProfile?.containsKey(key) == true }
+            val merged = mergePresetProfile(
+                current = currentProfile,
+                incoming = incomingProfile,
+                has = has,
+                keepLockScreenSwitches = surface == SceneCompiler.SURFACE_LOCKSCREEN
+            )
+            if (merged != incomingProfile) {
+                profiles = profiles + (surface to merged)
+                changed = true
+            }
+        }
+        return if (changed) incoming.copy(profiles = profiles) else incoming
+    }
+
+    /** Raw `customization.profiles[surface]` object from the preset payload, if present. */
+    private fun profileJson(payload: JsonObject?, surface: String): JsonObject? {
+        val customization = payload?.get(ConfigBackupCodec.CUSTOMIZATION_KEY) as? JsonObject
+            ?: return null
+        val profiles = customization["profiles"] as? JsonObject ?: return null
+        return profiles[surface] as? JsonObject
+    }
+
+    private fun mergePresetProfile(
+        current: SurfaceProfile,
+        incoming: SurfaceProfile,
+        has: (String) -> Boolean,
+        keepLockScreenSwitches: Boolean
+    ): SurfaceProfile {
+        fun <T> from(key: String, currentValue: T, presetValue: T): T =
+            if (has(key)) presetValue else currentValue
         fun keep(currentValue: Boolean?, presetValue: Boolean?): Boolean? =
             currentValue ?: presetValue
-        val merged = presetProfile.copy(
-            // multiLineLyrics is non-null on SurfaceProfile: presets never set it, so the
-            // user's current renderer choice is what a preset must keep.
-            multiLineLyrics = currentProfile.multiLineLyrics,
-            // 行数属于多行栈的呈现参数,预设不携带;应用预设时保持用户当前值。
-            multiLineHistoryLines = currentProfile.multiLineHistoryLines,
-            multiLineNextLines = currentProfile.multiLineNextLines,
-            multiLineBlur = currentProfile.multiLineBlur,
-            multiLineLineSpacing = currentProfile.multiLineLineSpacing,
-            multiLineActiveYPercent = currentProfile.multiLineActiveYPercent,
-            multiLineDistanceBlur = currentProfile.multiLineDistanceBlur,
-            multiLineBlurScalePercent = currentProfile.multiLineBlurScalePercent,
-            multiLineDistanceBlurStartLine = currentProfile.multiLineDistanceBlurStartLine,
-            multiLineDarkenPercent = currentProfile.multiLineDarkenPercent,
-            multiLineTextSizePercent = currentProfile.multiLineTextSizePercent,
-            multiLineActiveTextSizePercent = currentProfile.multiLineActiveTextSizePercent,
-            multiLineInactiveTextSizePercent = currentProfile.multiLineInactiveTextSizePercent,
-            multiLineTextShadow = currentProfile.multiLineTextShadow,
-            lyricTextShadow = currentProfile.lyricTextShadow,
-            lyricTextShadowOpacityPercent = currentProfile.lyricTextShadowOpacityPercent,
-            lyricTextShadowBlurPercent = currentProfile.lyricTextShadowBlurPercent,
-            lyricTextShadowOffsetXPercent = currentProfile.lyricTextShadowOffsetXPercent,
-            lyricTextShadowOffsetYPercent = currentProfile.lyricTextShadowOffsetYPercent,
-            lyricActiveSungOpacityPercent = currentProfile.lyricActiveSungOpacityPercent,
-            lyricActiveUnsungOpacityPercent = currentProfile.lyricActiveUnsungOpacityPercent,
-            lyricUnsungOpacityPercent = currentProfile.lyricUnsungOpacityPercent,
-            lyricSungOpacityPercent = currentProfile.lyricSungOpacityPercent,
-            lyricGlassFont = currentProfile.lyricGlassFont,
-            clockCollapse = keep(currentProfile.clockCollapse, presetProfile.clockCollapse),
-            musicIsland = keep(currentProfile.musicIsland, presetProfile.musicIsland),
-            islandGestures = keep(currentProfile.islandGestures, presetProfile.islandGestures),
-            mediaCardTitleTap = keep(
-                currentProfile.mediaCardTitleTap,
-                presetProfile.mediaCardTitleTap
+        var merged = incoming.copy(
+            aodAlignLockscreenLayout = from(
+                "aodAlignLockscreenLayout",
+                current.aodAlignLockscreenLayout,
+                incoming.aodAlignLockscreenLayout
             ),
-            islandProgressGlow = currentProfile.islandProgressGlow,
-            islandGlowCoverColor = currentProfile.islandGlowCoverColor,
-            islandProgressGradient = currentProfile.islandProgressGradient,
-            islandProgressColor = currentProfile.islandProgressColor,
-            islandProgressStyle = currentProfile.islandProgressStyle
-        )
-        if (merged == presetProfile) return decoded
-        return decoded.copy(
-            customizationDocument = incoming.copy(
-                profiles = incoming.profiles + (SceneCompiler.SURFACE_LOCKSCREEN to merged)
+            lyricAutoSize = from(
+                "lyricAutoSize",
+                current.lyricAutoSize,
+                incoming.lyricAutoSize
+            ),
+            lyricAutoSizeMinPercent = from(
+                "lyricAutoSizeMinPercent",
+                current.lyricAutoSizeMinPercent,
+                incoming.lyricAutoSizeMinPercent
+            ),
+            lyricAutoSizeMaxPercent = from(
+                "lyricAutoSizeMaxPercent",
+                current.lyricAutoSizeMaxPercent,
+                incoming.lyricAutoSizeMaxPercent
+            ),
+            // 歌曲信息四项旧预设只有文档级默认:保持解码后的 null 继承语义,新预设已显式写入
+            // 每面值,两种形态都按预设生效,不在这里保留现值。
+            // 多行栈与投影/透明度/玻璃字体等新外观字段:预设显式携带时覆盖,旧预设缺省时保持现值。
+            multiLineHistoryLines = from(
+                "multiLineHistoryLines",
+                current.multiLineHistoryLines,
+                incoming.multiLineHistoryLines
+            ),
+            multiLineNextLines = from(
+                "multiLineNextLines",
+                current.multiLineNextLines,
+                incoming.multiLineNextLines
+            ),
+            multiLineBlur = from(
+                "multiLineBlur",
+                current.multiLineBlur,
+                incoming.multiLineBlur
+            ),
+            multiLineLineSpacing = from(
+                "multiLineLineSpacing",
+                current.multiLineLineSpacing,
+                incoming.multiLineLineSpacing
+            ),
+            multiLineActiveYPercent = from(
+                "multiLineActiveYPercent",
+                current.multiLineActiveYPercent,
+                incoming.multiLineActiveYPercent
+            ),
+            multiLineDistanceBlur = from(
+                "multiLineDistanceBlur",
+                current.multiLineDistanceBlur,
+                incoming.multiLineDistanceBlur
+            ),
+            multiLineBlurScalePercent = from(
+                "multiLineBlurScalePercent",
+                current.multiLineBlurScalePercent,
+                incoming.multiLineBlurScalePercent
+            ),
+            multiLineDistanceBlurStartLine = from(
+                "multiLineDistanceBlurStartLine",
+                current.multiLineDistanceBlurStartLine,
+                incoming.multiLineDistanceBlurStartLine
+            ),
+            multiLineDarkenPercent = from(
+                "multiLineDarkenPercent",
+                current.multiLineDarkenPercent,
+                incoming.multiLineDarkenPercent
+            ),
+            multiLineTextSizePercent = from(
+                "multiLineTextSizePercent",
+                current.multiLineTextSizePercent,
+                incoming.multiLineTextSizePercent
+            ),
+            multiLineActiveTextSizePercent = from(
+                "multiLineActiveTextSizePercent",
+                current.multiLineActiveTextSizePercent,
+                incoming.multiLineActiveTextSizePercent
+            ),
+            multiLineInactiveTextSizePercent = from(
+                "multiLineInactiveTextSizePercent",
+                current.multiLineInactiveTextSizePercent,
+                incoming.multiLineInactiveTextSizePercent
+            ),
+            multiLineTextShadow = from(
+                "multiLineTextShadow",
+                current.multiLineTextShadow,
+                incoming.multiLineTextShadow
+            ),
+            lyricTextShadow = from(
+                "lyricTextShadow",
+                current.lyricTextShadow,
+                incoming.lyricTextShadow
+            ),
+            lyricTextShadowOpacityPercent = from(
+                "lyricTextShadowOpacityPercent",
+                current.lyricTextShadowOpacityPercent,
+                incoming.lyricTextShadowOpacityPercent
+            ),
+            lyricTextShadowBlurPercent = from(
+                "lyricTextShadowBlurPercent",
+                current.lyricTextShadowBlurPercent,
+                incoming.lyricTextShadowBlurPercent
+            ),
+            lyricTextShadowOffsetXPercent = from(
+                "lyricTextShadowOffsetXPercent",
+                current.lyricTextShadowOffsetXPercent,
+                incoming.lyricTextShadowOffsetXPercent
+            ),
+            lyricTextShadowOffsetYPercent = from(
+                "lyricTextShadowOffsetYPercent",
+                current.lyricTextShadowOffsetYPercent,
+                incoming.lyricTextShadowOffsetYPercent
+            ),
+            lyricActiveSungOpacityPercent = from(
+                "lyricActiveSungOpacityPercent",
+                current.lyricActiveSungOpacityPercent,
+                incoming.lyricActiveSungOpacityPercent
+            ),
+            lyricActiveUnsungOpacityPercent = from(
+                "lyricActiveUnsungOpacityPercent",
+                current.lyricActiveUnsungOpacityPercent,
+                incoming.lyricActiveUnsungOpacityPercent
+            ),
+            lyricUnsungOpacityPercent = from(
+                "lyricUnsungOpacityPercent",
+                current.lyricUnsungOpacityPercent,
+                incoming.lyricUnsungOpacityPercent
+            ),
+            lyricSungOpacityPercent = from(
+                "lyricSungOpacityPercent",
+                current.lyricSungOpacityPercent,
+                incoming.lyricSungOpacityPercent
+            ),
+            lyricGlassFont = from(
+                "lyricGlassFont",
+                current.lyricGlassFont,
+                incoming.lyricGlassFont
+            ),
+            islandProgressGlow = from(
+                "islandProgressGlow",
+                current.islandProgressGlow,
+                incoming.islandProgressGlow
+            ),
+            islandGlowCoverColor = from(
+                "islandGlowCoverColor",
+                current.islandGlowCoverColor,
+                incoming.islandGlowCoverColor
+            ),
+            islandProgressGradient = from(
+                "islandProgressGradient",
+                current.islandProgressGradient,
+                incoming.islandProgressGradient
+            ),
+            islandProgressColor = from(
+                "islandProgressColor",
+                current.islandProgressColor,
+                incoming.islandProgressColor
+            ),
+            islandProgressStyle = from(
+                "islandProgressStyle",
+                current.islandProgressStyle,
+                incoming.islandProgressStyle
+            ),
+            wordEffect = from(
+                "wordEffect",
+                current.wordEffect,
+                incoming.wordEffect
+            ),
+            cardMaterial = from(
+                "cardMaterial",
+                current.cardMaterial,
+                incoming.cardMaterial
+            ),
+            cardHdrHighlight = from(
+                "cardHdrHighlight",
+                current.cardHdrHighlight,
+                incoming.cardHdrHighlight
+            ),
+            cardMaterialAlpha = from(
+                "cardMaterialAlpha",
+                current.cardMaterialAlpha,
+                incoming.cardMaterialAlpha
+            ),
+            cardMaterialTuning = from(
+                "cardMaterialTuning",
+                current.cardMaterialTuning,
+                incoming.cardMaterialTuning
+            ),
+            spectrum = from(
+                "spectrum",
+                current.spectrum,
+                incoming.spectrum
             )
         )
+        if (keepLockScreenSwitches) {
+            merged = merged.copy(
+                multiLineLyrics = current.multiLineLyrics,
+                clockCollapse = keep(current.clockCollapse, incoming.clockCollapse),
+                musicIsland = keep(current.musicIsland, incoming.musicIsland),
+                surfaceTransitionAnimation = current.surfaceTransitionAnimation,
+                stackedCapsule = current.stackedCapsule,
+                islandGestures = keep(current.islandGestures, incoming.islandGestures),
+                mediaCardTitleTap = keep(
+                    current.mediaCardTitleTap,
+                    incoming.mediaCardTitleTap
+                )
+            )
+        }
+        return merged
     }
 
     private fun currentEnvelope(context: Context): JsonObject? = runCatching {

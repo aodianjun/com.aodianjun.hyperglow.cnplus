@@ -156,10 +156,13 @@ internal object CapsuleEdgeProgress {
         height: Int,
         capsuleRadius: Float,
         density: Float,
-        scheduleView: View
+        scheduleView: View,
+        alphaMultiplier: Float = 1f
     ) {
         if (!enabled) return
         if (width <= 0 || height <= 0) return
+        val alphaFactor = alphaMultiplier.coerceIn(0f, 1f)
+        if (alphaFactor <= 0.001f) return
         val fraction = currentFraction() ?: return
         // 细亮线 + 外层柔光带:HMC 胶囊本身没有超级岛的原生描边,直接用粗线会变成「一圈」,
         // 这里用多层贴合边缘的细线叠出光效线,轨道只留非常淡的底。
@@ -191,7 +194,8 @@ internal object CapsuleEdgeProgress {
         val palette = paletteForCurrentConfig()
         trackPaint.strokeWidth = lineWidth * 0.45f
         trackPaint.color = palette.track
-        trackPaint.alpha = (Color.alpha(palette.track) * 0.45f).roundToInt().coerceIn(0, 255)
+        trackPaint.alpha = (Color.alpha(palette.track) * 0.45f * alphaFactor)
+            .roundToInt().coerceIn(0, 255)
         updateProgressPaint(left, right, palette.progress)
 
         val clipSave = canvas.save()
@@ -206,10 +210,10 @@ internal object CapsuleEdgeProgress {
             // 轨道保留很淡的轮廓(只在材质外沿之外)。
             canvas.drawPath(trackPath, trackPaint)
             if (fraction >= 1f) {
-                drawGlowLine(canvas, trackPath, lineWidth, palette.progress)
+                drawGlowLine(canvas, trackPath, lineWidth, palette.progress, alphaFactor)
             } else {
                 updateProgressPath(fraction)
-                drawGlowLine(canvas, progressPath, lineWidth, palette.progress)
+                drawGlowLine(canvas, progressPath, lineWidth, palette.progress, alphaFactor)
             }
             maybeScheduleFrame(scheduleView)
         } finally {
@@ -217,7 +221,13 @@ internal object CapsuleEdgeProgress {
         }
     }
 
-    private fun drawGlowLine(canvas: Canvas, path: Path, lineWidth: Float, colors: IntArray) {
+    private fun drawGlowLine(
+        canvas: Canvas,
+        path: Path,
+        lineWidth: Float,
+        colors: IntArray,
+        alphaFactor: Float = 1f
+    ) {
         val shader = progressPaint.shader
         val color = progressPaint.color
         // 由外到内多层描边叠出柔光边缘(不依赖硬件的 BlurMaskFilter)。
@@ -226,19 +236,19 @@ internal object CapsuleEdgeProgress {
         val layers = GLOW_LAYERS
         for ((index, layer) in layers.withIndex()) {
             glowPaint.strokeWidth = lineWidth * layer.first
-            glowPaint.alpha = layer.second
+            glowPaint.alpha = (layer.second * alphaFactor).roundToInt().coerceIn(0, 255)
             canvas.drawPath(path, glowPaint)
         }
         corePaint.shader = shader
         corePaint.color = color
-        corePaint.alpha = PROGRESS_ALPHA
+        corePaint.alpha = (PROGRESS_ALPHA * alphaFactor).roundToInt().coerceIn(0, 255)
         corePaint.strokeWidth = lineWidth
         canvas.drawPath(path, corePaint)
 
         val first = colors.firstOrNull() ?: DEFAULT_PROGRESS_COLOR
         hotCorePaint.shader = null
         hotCorePaint.color = lighten(first, 0.62f)
-        hotCorePaint.alpha = 200
+        hotCorePaint.alpha = (200 * alphaFactor).roundToInt().coerceIn(0, 255)
         hotCorePaint.strokeWidth = lineWidth * 0.32f
         canvas.drawPath(path, hotCorePaint)
     }

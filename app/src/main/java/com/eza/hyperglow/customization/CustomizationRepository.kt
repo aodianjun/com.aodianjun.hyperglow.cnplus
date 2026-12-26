@@ -187,6 +187,7 @@ object CustomizationRepository {
                 ),
                 SceneCompiler.SURFACE_AOD to common.copy(
                     enabled = config.aodEnabled,
+                    maxHeightFraction = 0.30f,
                     aodClockFollow = config.aodClockFollow
                 )
             )
@@ -248,6 +249,8 @@ object CustomizationRepository {
         val baseRaw = migrated.profiles[SceneCompiler.SURFACE_LOCKSCREEN]
             ?: SceneCompiler.safeLockscreenProfile()
         val multiRaw = migrated.profiles[SceneCompiler.SURFACE_LOCKSCREEN_MULTI] ?: baseRaw
+        val aodRaw = migrated.profiles[SceneCompiler.SURFACE_AOD]
+            ?: SceneCompiler.safeAodProfile()
         val seeded = migrated.copy(
             profiles = migrated.profiles + (
                 SceneCompiler.SURFACE_LOCKSCREEN_MULTI to multiRaw
@@ -287,9 +290,11 @@ object CustomizationRepository {
             profiles = linkedMapOf(
                 SceneCompiler.SURFACE_LOCKSCREEN to canonicalLockscreen,
                 SceneCompiler.SURFACE_LOCKSCREEN_MULTI to canonicalMulti,
-                SceneCompiler.SURFACE_AOD to compiled.profiles
-                    .getValue(SceneCompiler.SURFACE_AOD)
-                    .toSurfaceProfile()
+                SceneCompiler.SURFACE_AOD to SceneCompiler.canonicalizeSurfaceProfile(
+                    seeded,
+                    SceneCompiler.SURFACE_AOD,
+                    aodRaw
+                )
             )
         )
     }
@@ -310,6 +315,7 @@ object CustomizationRepository {
     internal fun CompiledSurfaceProfile.toSurfaceProfile(): SurfaceProfile = SurfaceProfile(
         enabled = enabled,
         anchor = anchor,
+        aodAlignLockscreenLayout = aodAlignLockscreenLayout,
         widthFraction = widthFraction,
         maxHeightFraction = maxHeightFraction,
         verticalBias = verticalBias,
@@ -405,6 +411,8 @@ object CustomizationRepository {
         lyricGlassFont = lyricGlassFont,
         clockCollapse = clockCollapse,
         musicIsland = musicIsland,
+        surfaceTransitionAnimation = surfaceTransitionAnimation,
+        stackedCapsule = stackedCapsule,
         islandGestures = islandGestures,
         mediaCardTitleTap = mediaCardTitleTap,
         islandProgressGlow = islandProgressGlow,

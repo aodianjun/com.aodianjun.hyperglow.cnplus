@@ -163,8 +163,89 @@ class GlobalSearchTest {
             it.titleRes == R.string.setting_glass_material
         }
         assertEquals(GlobalSearchDestination.APP_APPEARANCE, glassMaterial.destination)
-        // 全量索引应覆盖 160 条上下,避免后续新增开关时又退回只索引分组标题。
-        assertTrue(GLOBAL_SEARCH_ENTRIES.size >= 150)
+        // 全量索引应覆盖 170 条上下,避免后续新增开关时又退回只索引分组标题。
+        assertTrue(GLOBAL_SEARCH_ENTRIES.size >= 170)
+    }
+
+    @Test
+    fun indexCoversAodLandscapeSongInfoSpectrumAndPluginEntries() {
+        // 息屏横屏与旋转子页:新增项全部带 AOD_BEHAVIOR destination。
+        val aodLandscapeTitles = listOf(
+            R.string.setting_aod_padding_landscape_x,
+            R.string.setting_aod_padding_landscape_y,
+            R.string.setting_aod_landscape_hide_stock,
+            R.string.setting_aod_landscape_fullscreen,
+            R.string.setting_aod_landscape_fullscreen_safe_margin
+        )
+        for (titleRes in aodLandscapeTitles) {
+            val entry = GLOBAL_SEARCH_ENTRIES.first { it.titleRes == titleRes }
+            assertEquals(GlobalSearchDestination.AOD_BEHAVIOR, entry.destination)
+        }
+        // 歌曲信息字号/歌手行字号/内容编辑:原版锁屏专属,带精确行锚点。
+        assertEquals(
+            SearchRowKeys.APPEARANCE_METADATA_SIZE,
+            GLOBAL_SEARCH_ENTRIES.first {
+                it.titleRes == R.string.setting_song_info_size
+            }.rowAnchor
+        )
+        assertEquals(
+            SearchRowKeys.APPEARANCE_METADATA_ARTIST_SIZE,
+            GLOBAL_SEARCH_ENTRIES.first {
+                it.titleRes == R.string.setting_song_info_artist_size
+            }.rowAnchor
+        )
+        assertEquals(
+            SearchRowKeys.APPEARANCE_METADATA_PARTS,
+            GLOBAL_SEARCH_ENTRIES.first {
+                it.titleRes == R.string.setting_song_info_parts
+            }.rowAnchor
+        )
+        // 频谱系统回放捕获开关。
+        assertEquals(
+            SearchRowKeys.APPEARANCE_SPECTRUM_CAPTURE,
+            GLOBAL_SEARCH_ENTRIES.first {
+                it.titleRes == R.string.setting_spectrum_capture
+            }.rowAnchor
+        )
+        // 插件管理页固定开关:可直接打开插件管理子页。
+        val pluginTitles = listOf(
+            R.string.plugin_management_title,
+            R.string.setting_plugin_processing_enabled,
+            R.string.setting_plugin_result_cache,
+            R.string.setting_plugin_auto_update
+        )
+        for (titleRes in pluginTitles) {
+            assertEquals(
+                GlobalSearchDestination.PLUGIN_MANAGEMENT,
+                GLOBAL_SEARCH_ENTRIES.first { it.titleRes == titleRes }.destination
+            )
+        }
+        // 关于页「本次更新」入口也可被搜索并定位。
+        assertEquals(
+            SearchRowKeys.ABOUT_WHATS_NEW,
+            GLOBAL_SEARCH_ENTRIES.first {
+                it.titleRes == R.string.title_whats_new
+            }.rowAnchor
+        )
+        // 锁屏外观尾部三组使用独立导航/搜索锚点，顶部节点导航可直达。
+        assertEquals(
+            GlobalSearchAnchor.APPEARANCE_HMC_FEATURES,
+            GLOBAL_SEARCH_ENTRIES.first {
+                it.titleRes == R.string.setting_surface_transition_animation
+            }.anchor
+        )
+        assertEquals(
+            GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_WAKE,
+            GLOBAL_SEARCH_ENTRIES.first {
+                it.titleRes == R.string.setting_keep_lockscreen_awake
+            }.anchor
+        )
+        assertEquals(
+            GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_MATERIAL,
+            GLOBAL_SEARCH_ENTRIES.first {
+                it.titleRes == R.string.setting_hyperlight_sync
+            }.anchor
+        )
     }
 
     @Test

@@ -13,6 +13,9 @@ import com.eza.hyperglow.hmc.HmcTrackName
 import com.eza.hyperglow.hmc.HmcGen
 import com.eza.hyperglow.hmc.HmcXp
 import com.eza.hyperglow.hmc.HmcImmersiveHost
+import com.eza.hyperglow.root.material.HyperLightGlass
+import com.eza.hyperglow.root.material.HyperLightScene
+import com.eza.hyperglow.root.material.HyperLightTint
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Bitmap
@@ -286,6 +289,7 @@ object MiniPlayerRuntime {
      */
     @JvmStatic fun enableForModule(context: Context?) {
         moduleMini = true
+        runCatching { HyperLightGlass.start(context) }
         if (context == null) return
         val current = runCatching {
             JSONObject(prefs(context).getString("config", null).orEmpty().ifBlank { "{}" })
@@ -304,6 +308,8 @@ object MiniPlayerRuntime {
             HmcImmersiveHost.navKeepOnChanged()
         }
         syncNotificationGrouping(context)
+        synchronized(controllers) { controllers.values.map { it.controller } }
+            .forEach { runCatching { it.invalidateConfig() } }
         lastRoot?.get()?.let { root -> root.post { attach(root, lastShortcutController?.get()) } }
         refresh()
     }
@@ -315,6 +321,29 @@ object MiniPlayerRuntime {
             !config.optBoolean(MiniPlayerConfig.NORMALS_IN_STACK, true) &&
             config.optInt(MiniPlayerConfig.STYLE) == MiniPlayerConfig.STYLE_STACK &&
             config.optBoolean(MiniPlayerConfig.GROUP_NOTIFICATIONS_BY_APP))
+    }
+
+    /** Style the profile asked for last, so a refresh with a settled profile writes nothing. */
+    @Volatile private var stackedCapsuleSaved: Boolean? = null
+
+    /**
+     * Apply the module's 「堆叠胶囊」 switch to HMC's own config (`style`: row 0 / stack 1).
+     * The switch lives in the customization profile and is carried here once per change;
+     * writing through applyConfig is what makes the controller reload the new style.
+     */
+    @JvmStatic fun setStackedCapsule(enabled: Boolean) {
+        if (stackedCapsuleSaved == enabled) return
+        val context = HmcMain.sAppCtx ?: return
+        val current = runCatching { JSONObject(configJson(context)) }.getOrNull() ?: return
+        val wanted = if (enabled) MiniPlayerConfig.STYLE_STACK else MiniPlayerConfig.STYLE_ROW
+        stackedCapsuleSaved = enabled
+        if (current.optInt(MiniPlayerConfig.STYLE, MiniPlayerConfig.STYLE_ROW) == wanted) return
+        current.put(MiniPlayerConfig.STYLE, wanted)
+        runCatching { applyConfig(context, current.toString()) }
+            .onFailure {
+                stackedCapsuleSaved = null
+                HmcXp.w("MCMini: stacked capsule style failed: $it")
+            }
     }
 
     /** The old state file is migration data; current preferences must win on every restart. */
@@ -448,6 +477,10 @@ object MiniPlayerRuntime {
         loader = classLoader
         if (hooksInstalled) return
         hooksInstalled = true
+        // HyperLight SFG API:HyperLight 参数变化(拖滑杆、开关柔光)时给已穿材质的视图重下一次;
+        // 未安装 HyperLight 时一直拿不到快照,这个监听不会触发。
+        runCatching { HyperLightGlass.start(HmcMain.sAppCtx) }
+        HyperLightGlass.addListener(hyperLightListener)
         runCatching {
             val cls = HmcXp.findClass(
                 "com.android.systemui.statusbar.notification.mediacontrol.MiuiMediaHeaderView",
@@ -1091,7 +1124,18 @@ object MiniPlayerRuntime {
         aodDimFrames++
         val depth = runCatching { dimDepth(args) }.getOrNull()
         aodDimDepth = depth ?: -1f
-        run { for (view in dressedViews.toList()) dimView(view, args) }
+        run {
+            for (view in dressedViews.toList()) {
+                val owned = HyperLightGlass.owns(view)
+                val viaHyperLight = owned && applyHyperLightMaterial(view, depth ?: 0f)
+                if (viaHyperLight) {
+                    // HyperLight 接管:按这一帧的 doze 深度重下系统柔光参数(锁屏↔AOD 插值)。
+                } else {
+                    if (owned) HyperLightGlass.release(view)
+                    dimView(view, args)
+                }
+            }
+        }
         dimNote("frame ${Integer.toHexString(args[4] as Int)} ta=${"%.2f".format(args[13] as Float)} " +
             "d=${depth?.let { "%.2f".format(it) } ?: "?"}")
         // The run ends in completeFullAodAnim; should it be cut short, the last frame settles it.
@@ -2285,6 +2329,47 @@ object MiniPlayerRuntime {
     }
 
     /**
+     * HyperLight 快照变了(用户拖了柔光玻璃滑杆、开关了柔光):已穿材质的视图按新参数重下一次。
+     * 计算与写入都由 [HyperLightGlass.apply] 的值哈希去重,值没变不重复下发。
+     */
+    private val hyperLightListener: () -> Unit = {
+        HmcGen.post {
+            val cl = loader ?: return@post
+            for (view in dressedViews.toList()) {
+                if (view.isAttachedToWindow) {
+                    material(view, cl, view in notificationDressedViews)
+                }
+            }
+        }
+    }
+
+    /**
+     * HyperLight 柔光玻璃接管这层材质:已安装 HyperLight 且柔光玻璃开着时,用它的快照参数经系统
+     * Bionics 渲染(视图打 HLSG 标记,HyperLight 不再改写它);胶囊、岛、小岛和快捷圆盘因此与
+     * 系统锁屏的玻璃一致。返回 false 时调用方走本地的 IslandMaterial 回放。
+     *
+     * AOD 的过渡帧用同一套参数,按 doze 深度在锁屏亮度与 AOD 亮度间插值(SFG 的 LOCKSCREEN 场景)。
+     */
+    private fun applyHyperLightMaterial(view: ImageView, dozeAmount: Float? = null): Boolean {
+        if (!HyperLightGlass.isActive()) return false
+        val doze = dozeAmount ?: if (MiniPlayerScene.aodActive) 1f else 0f
+        return runCatching {
+            view.setImageDrawable(null)
+            view.background = null
+            HyperLightGlass.applyGlass(
+                view = view,
+                scene = HyperLightScene.LOCKSCREEN,
+                tint = HyperLightTint.NOTIFICATION,
+                dozeAmount = doze,
+                isLightBackground = false,
+                smallBlurRadius = 36,
+                bigBlurRadius = 500,
+                backgroundBlurRadius = 100,
+            )
+        }.getOrDefault(false)
+    }
+
+    /**
      * The pill's material: the recipe of the effect a lock screen row wears now
      * (IslandMaterial.replay) on the pill's layer, with the pill itself made the blur container
      * those calls expect above them.
@@ -2302,6 +2387,14 @@ object MiniPlayerRuntime {
         countDressing(view)
         if (notificationStyle) notificationDressedViews.add(view)
         else notificationDressedViews.remove(view)
+        // HyperLight 柔光玻璃可用时优先走系统 Bionics(和锁屏其它玻璃统一),否则回退到本地的
+        // 通知材质回放。
+        if (applyHyperLightMaterial(view)) {
+            dressedViews.add(view)
+            noteDressing(view, "hyperlight", missed)
+            return
+        }
+        if (HyperLightGlass.owns(view)) HyperLightGlass.release(view)
         runCatching {
             val res = ctx.resources
             fun id(type: String, name: String): Int =

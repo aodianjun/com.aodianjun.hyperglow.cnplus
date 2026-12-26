@@ -18,7 +18,8 @@ class CompiledCustomizationWirePayloadTest {
             available = true,
             pauseLingerMs = 30_000L,
             raiseToAod = true,
-            suppressLockscreenEditorLongPress = true
+            suppressLockscreenEditorLongPress = true,
+            hyperLightGlassSync = true
         )
         val payload = CompiledCustomizationBundleCodec.toWirePayload(configuration, userId = 10)
 
@@ -51,6 +52,12 @@ class CompiledCustomizationWirePayloadTest {
                 payload,
                 expectedUserId = 10
             )?.suppressLockscreenEditorLongPress == true
+        )
+        assertTrue(
+            CompiledCustomizationBundleCodec.fromWirePayload(
+                payload,
+                expectedUserId = 10
+            )?.hyperLightGlassSync == true
         )
         assertNull(
             CompiledCustomizationBundleCodec.fromWirePayload(payload, expectedUserId = 0)

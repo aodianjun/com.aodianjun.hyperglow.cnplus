@@ -685,9 +685,9 @@ class AodPositionUpdateTest {
     fun pinnedClockAppliedYAddsOffsetOnceWithoutAccumulating() {
         // 冻结:应用 Y = 锚定值 + 一次性偏移;锚定基准本身不随帧累积
         // (state.lastStockTranslationY 始终保留原始锚定值)。
-        assertEquals(1501f, pinnedClockAppliedY(1471f, 30, freeze = true, requestedY = 1942f))
+        assertEquals(30f, pinnedClockAppliedY(1471f, 30, freeze = true, requestedY = 1942f))
         // 连续多帧:同一锚定 + 同一偏移 = 同一应用值(不逐帧叠加)。
-        assertEquals(1501f, pinnedClockAppliedY(1471f, 30, freeze = true, requestedY = 2000f))
+        assertEquals(30f, pinnedClockAppliedY(1471f, 30, freeze = true, requestedY = 2000f))
         // 未冻结:原样透传请求值。
         assertEquals(1942f, pinnedClockAppliedY(1471f, 30, freeze = false, requestedY = 1942f))
     }
@@ -816,6 +816,23 @@ class AodPositionUpdateTest {
                 geometry.translationYStep * verticalStep - geometry.viewTop
             assertEquals(recomposed, natural.y, 0.001f)
         }
+    }
+
+    @Test
+    fun pinnedClockBaseTranslationCancelsSystemBurnInStep() {
+        val geometry = AodClockGeometry(
+            mode = 2,
+            baseTranslationY = 231f,
+            translationYStep = 52.5f,
+            viewTop = 510,
+            viewHeight = 1080
+        )
+        val base = pinnedClockBaseTranslation(-22f, geometry, moveCurrent = 6)
+        assertEquals(330.5f, base, 0.001f)
+        // 系统下一帧 f = step*vstep - viewTop + base 应恒等于 appliedY=-22。
+        assertEquals(-22f, 52.5f * 3 - 510f + base, 0.001f)
+        assertTrue(aodClockGeometryReady(geometry))
+        assertFalse(aodClockGeometryReady(geometry.copy(viewHeight = 0)))
     }
 
     @Test

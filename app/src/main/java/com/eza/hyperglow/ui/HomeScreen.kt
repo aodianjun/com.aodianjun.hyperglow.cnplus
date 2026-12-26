@@ -127,6 +127,7 @@ internal fun HomeScreen(
     onOpenAodBehavior: () -> Unit,
     onOpenAppAppearance: () -> Unit,
     onOpenOnboarding: () -> Unit,
+    onOpenWhatsNew: () -> Unit,
     onOpenConfigPresets: () -> Unit,
     onOpenHelp: () -> Unit,
     onOpenChangelog: () -> Unit,
@@ -139,7 +140,9 @@ internal fun HomeScreen(
     predictiveBackEnabled: Boolean,
     onPredictiveBackChanged: (Boolean) -> Unit,
     backTriggerPercent: Int,
-    onBackTriggerPercentChanged: (Int) -> Unit
+    onBackTriggerPercentChanged: (Int) -> Unit,
+    deepLink: HomeDeepLink? = null,
+    onDeepLinkConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -363,6 +366,9 @@ internal fun HomeScreen(
     var hideFingerprint by remember {
         mutableStateOf(initialConfig.hideFingerprint)
     }
+    var hyperLightSync by remember {
+        mutableStateOf(initialConfig.hyperLightSync)
+    }
     var pauseLingerMs by remember { mutableStateOf(initialConfig.pauseLingerMs) }
     var pauseShowContent by remember { mutableStateOf(initialConfig.pauseShowContent) }
     // 「视频/非音乐音频不显示歌词」:识别当前音频源,视频/播客等来源播放期间不显示歌词。
@@ -410,6 +416,9 @@ internal fun HomeScreen(
     val hmcMultiLine = hmcLockscreenProfile?.multiLineLyrics == true
     val hmcClockCollapse = hmcMultiLine && (hmcLockscreenProfile?.clockCollapse ?: true)
     val hmcMusicIsland = hmcLockscreenProfile?.musicIsland ?: hmcMultiLine
+    val hmcSurfaceTransitionAnimation =
+        hmcLockscreenProfile?.surfaceTransitionAnimation ?: true
+    val hmcStackedCapsule = hmcLockscreenProfile?.stackedCapsule == true
     val hmcIslandGestures = hmcLockscreenProfile?.islandGestures ?: hmcMultiLine
     val hmcMediaCardTap = hmcLockscreenProfile?.mediaCardTitleTap ?: hmcMultiLine
     val hmcIslandProgressGlow = hmcLockscreenProfile?.islandProgressGlow == true
@@ -423,6 +432,12 @@ internal fun HomeScreen(
     }
     var hmcMusicIslandChecked by remember(customizationDocument) {
         mutableStateOf(hmcMusicIsland)
+    }
+    var hmcSurfaceTransitionAnimationChecked by remember(customizationDocument) {
+        mutableStateOf(hmcSurfaceTransitionAnimation)
+    }
+    var hmcStackedCapsuleChecked by remember(customizationDocument) {
+        mutableStateOf(hmcStackedCapsule)
     }
     var hmcIslandGesturesChecked by remember(customizationDocument) {
         mutableStateOf(hmcIslandGestures)
@@ -477,6 +492,49 @@ internal fun HomeScreen(
     val openAppearanceSection: (String) -> Unit = { surface ->
         settingsSectionIndex = if (surface == SceneCompiler.SURFACE_AOD) 0 else 1
         onSelectTab(SettingsTab.SETTINGS.name)
+    }
+
+    // 「本次更新 / 本次更新」页的快捷跳转:定位到具体外观分组/行，或打开全局搜索。
+    LaunchedEffect(deepLink) {
+        val target = deepLink ?: return@LaunchedEffect
+        when (target) {
+            HomeDeepLink.OpenSearch -> {
+                showGlobalSearch = true
+            }
+            is HomeDeepLink.TabTarget -> {
+                onSelectTab(target.tab.name)
+                pendingSearchScroll = PendingSearchScroll(
+                    target.tab,
+                    target.anchor,
+                    target.rowAnchor
+                )
+                scope.launch { pagerState.animateScrollToPage(target.tab.ordinal) }
+            }
+            is HomeDeepLink.AppearanceTarget -> {
+                target.multiLine?.let { want ->
+                    if (hmcMultiLineChecked != want &&
+                        updateLockscreenFeature(
+                            context,
+                            LockscreenFeature.MULTI_LINE,
+                            want
+                        )
+                    ) {
+                        hmcMultiLineChecked = want
+                        customizationDocument =
+                            CustomizationRepository.loadDocument(context)
+                    }
+                }
+                settingsSectionIndex = target.section
+                onSelectTab(SettingsTab.SETTINGS.name)
+                pendingSearchScroll = PendingSearchScroll(
+                    SettingsTab.SETTINGS,
+                    target.anchor,
+                    target.rowAnchor
+                )
+                scope.launch { pagerState.animateScrollToPage(SettingsTab.SETTINGS.ordinal) }
+            }
+        }
+        onDeepLinkConsumed()
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -843,278 +901,349 @@ internal fun HomeScreen(
                                 }
                             }
                         },
-                        footer = {
-                            if (appearanceSurface == SceneCompiler.SURFACE_AOD) {
-                                SettingsCard {
-                                    ArrowPreference(
-                                        title = stringResource(R.string.title_aod_behavior_settings),
-                                        modifier = Modifier.searchRowAnchor(
-                                            SearchRowKeys.APPEARANCE_AOD_BEHAVIOR
-                                        ),
-                                        summary = stringResource(R.string.summary_aod_behavior_entry),
-                                        onClick = onOpenAodBehavior,
-                                        enabled = aodSupported
-                                    )
-                                }
-                            } else {
-                                Column {
-                                    SmallTitle(text = stringResource(R.string.section_lockscreen_wake))
-                                    SettingsCard {
-                                        SwitchPreference(
-                                            lockscreenKeepAwake,
-                                            { enabled ->
-                                                if (updateLockscreenKeepAwake(context, enabled)) {
-                                                    lockscreenKeepAwake = enabled
-                                                }
-                                            },
-                                            stringResource(R.string.setting_keep_lockscreen_awake),
-                                            modifier = Modifier.searchRowAnchor(
-                                                SearchRowKeys.APPEARANCE_KEEP_LOCKSCREEN_AWAKE
-                                            ),
-                                            summary =
-                                                stringResource(R.string.summary_keep_lockscreen_awake),
-                                            enabled = lockscreenSupported && lockscreenEnabled
-                                        )
-                                        SwitchPreference(
-                                            suppressLockscreenEditorLongPress,
-                                            { enabled ->
-                                                if (updateLockscreenEditorLongPress(context, enabled)) {
-                                                    suppressLockscreenEditorLongPress = enabled
-                                                }
-                                            },
-                                            stringResource(R.string.setting_block_lockscreen_customization),
-                                            modifier = Modifier.searchRowAnchor(
-                                                SearchRowKeys.APPEARANCE_BLOCK_LOCKSCREEN_CUSTOMIZATION
-                                            ),
-                                            summary = if (lockscreenEditorGestureSupported) {
-                                                stringResource(R.string.summary_block_lockscreen_customization)
-                                            } else {
-                                                stringResource(R.string.summary_unavailable_systemui_version)
-                                            },
-                                            enabled = lockscreenEditorGestureSupported
-                                        )
-                                        SwitchPreference(
-                                            hideFingerprint,
-                                            { enabled ->
-                                                if (updateHideFingerprint(context, enabled)) {
-                                                    hideFingerprint = enabled
-                                                }
-                                            },
-                                            stringResource(R.string.setting_hide_fingerprint),
-                                            modifier = Modifier.searchRowAnchor(
-                                                SearchRowKeys.APPEARANCE_HIDE_FINGERPRINT
-                                            ),
-                                            summary = stringResource(R.string.summary_hide_fingerprint)
-                                        )
-                                        SwitchPreference(
-                                            raiseToAod,
-                                            { enabled ->
-                                                if (updateRaiseToAod(context, enabled)) {
-                                                    raiseToAod = enabled
-                                                }
-                                            },
-                                            stringResource(R.string.setting_raise_to_aod),
-                                            modifier = Modifier.searchRowAnchor(
-                                                SearchRowKeys.APPEARANCE_RAISE_TO_AOD
-                                            ),
-                                            summary = if (raiseToAodSupported) {
-                                                stringResource(R.string.summary_raise_to_aod)
-                                            } else {
-                                                stringResource(R.string.summary_unavailable_systemui_version)
-                                            },
-                                            enabled = raiseToAodSupported
-                                        )
-                                    }
-                                    SmallTitle(text = stringResource(R.string.section_hmc_features))
-                                    SettingsCard {
-                                        if (hmcMultiLineChecked) {
-                                        SwitchPreference(
-                                            hmcClockCollapseChecked,
-                                            { enabled ->
-                                                if (updateLockscreenFeature(
-                                                        context,
-                                                        LockscreenFeature.CLOCK_COLLAPSE,
-                                                        enabled
-                                                    )
-                                                ) {
-                                                    hmcClockCollapseChecked = enabled
-                                                }
-                                            },
-                                            stringResource(R.string.setting_clock_collapse),
-                                            modifier = Modifier.searchRowAnchor(
-                                                SearchRowKeys.APPEARANCE_CLOCK_COLLAPSE
-                                            ),
-                                            summary = stringResource(R.string.summary_clock_collapse),
-                                            enabled = hmcMultiLineChecked
-                                        )
-                                        }
-                                        SwitchPreference(
-                                            hmcMusicIslandChecked,
-                                            { enabled ->
-                                                if (updateLockscreenFeature(
-                                                        context,
-                                                        LockscreenFeature.MUSIC_ISLAND,
-                                                        enabled
-                                                    )
-                                                ) {
-                                                    hmcMusicIslandChecked = enabled
-                                                }
-                                            },
-                                            stringResource(R.string.setting_music_island),
-                                            modifier = Modifier.searchRowAnchor(
-                                                SearchRowKeys.APPEARANCE_MUSIC_ISLAND
-                                            ),
-                                            summary = stringResource(R.string.summary_music_island)
-                                        )
-                                        SwitchPreference(
-                                            hmcIslandGesturesChecked,
-                                            { enabled ->
-                                                if (updateLockscreenFeature(
-                                                        context,
-                                                        LockscreenFeature.ISLAND_GESTURES,
-                                                        enabled
-                                                    )
-                                                ) {
-                                                    hmcIslandGesturesChecked = enabled
-                                                }
-                                            },
-                                            stringResource(R.string.setting_island_gestures),
-                                            modifier = Modifier.searchRowAnchor(
-                                                SearchRowKeys.APPEARANCE_ISLAND_GESTURES
-                                            ),
-                                            summary = stringResource(R.string.summary_island_gestures),
-                                            enabled = hmcMusicIslandChecked
-                                        )
-                                        SwitchPreference(
-                                            hmcMediaCardTapChecked,
-                                            { enabled ->
-                                                if (updateLockscreenFeature(
-                                                        context,
-                                                        LockscreenFeature.MEDIA_CARD_TAP,
-                                                        enabled
-                                                    )
-                                                ) {
-                                                    hmcMediaCardTapChecked = enabled
-                                                }
-                                            },
-                                            stringResource(R.string.setting_media_card_title_tap),
-                                            modifier = Modifier.searchRowAnchor(
-                                                SearchRowKeys.APPEARANCE_MEDIA_CARD_TAP
-                                            ),
-                                            summary = stringResource(R.string.summary_media_card_title_tap),
-                                            enabled = hmcMusicIslandChecked
-                                        )
-                                        SwitchPreference(
-                                            hmcIslandProgressGlowChecked,
-                                            { enabled ->
-                                                if (updateLockscreenProfile(context) {
-                                                        it.copy(islandProgressGlow = enabled)
-                                                    }
-                                                ) {
-                                                    hmcIslandProgressGlowChecked = enabled
-                                                }
-                                            },
-                                            stringResource(R.string.setting_island_progress_glow),
-                                            modifier = Modifier.searchRowAnchor(
-                                                SearchRowKeys.APPEARANCE_ISLAND_PROGRESS_GLOW
-                                            ),
-                                            summary = stringResource(R.string.summary_island_progress_glow),
-                                            enabled = hmcMusicIslandChecked
-                                        )
-                                        if (hmcIslandProgressGlowChecked) {
-                                            ArrowPreference(
-                                                title = stringResource(
-                                                    R.string.setting_island_progress_color
-                                                ),
-                                                modifier = Modifier.searchRowAnchor(
-                                                    SearchRowKeys.APPEARANCE_ISLAND_PROGRESS_COLOR
-                                                ),
-                                                summary = when {
-                                                    hmcIslandProgressColorChecked.isNotBlank() ->
-                                                        hmcIslandProgressColorChecked
-                                                    hmcIslandGlowCoverColorChecked ->
-                                                        stringResource(
-                                                            R.string.summary_island_progress_color_cover
-                                                        )
-                                                    else -> stringResource(R.string.option_default)
-                                                },
-                                                startAction = {
-                                                    ColorSwatch(
-                                                        argb = com.eza.hyperglow.root.aod
-                                                            .parseColorOrNull(
-                                                                hmcIslandProgressColorChecked
-                                                            ) ?: 0xFF5B8CFF.toInt()
-                                                    )
-                                                },
-                                                enabled = hmcMusicIslandChecked,
-                                                onClick = { showIslandProgressColorPicker = true }
-                                            )
-                                            SwitchPreference(
-                                                hmcIslandGlowCoverColorChecked,
-                                                { enabled ->
-                                                    if (updateLockscreenProfile(context) {
-                                                            it.copy(islandGlowCoverColor = enabled)
-                                                        }
-                                                    ) {
-                                                        hmcIslandGlowCoverColorChecked = enabled
-                                                    }
-                                                },
-                                                stringResource(R.string.setting_island_glow_cover_color),
-                                                modifier = Modifier.searchRowAnchor(
-                                                    SearchRowKeys.APPEARANCE_ISLAND_GLOW_COVER_COLOR
-                                                ),
-                                                summary = stringResource(
-                                                    R.string.summary_island_glow_cover_color
-                                                ),
-                                                enabled = hmcMusicIslandChecked
-                                            )
-                                            if (hmcIslandGlowCoverColorChecked) {
-                                                SwitchPreference(
-                                                    hmcIslandProgressGradientChecked,
-                                                    { enabled ->
-                                                        if (updateLockscreenProfile(context) {
-                                                                it.copy(islandProgressGradient = enabled)
-                                                            }
-                                                        ) {
-                                                            hmcIslandProgressGradientChecked = enabled
-                                                        }
-                                                    },
-                                                    stringResource(
-                                                        R.string.setting_island_progress_gradient
-                                                    ),
-                                                    modifier = Modifier.searchRowAnchor(
-                                                        SearchRowKeys.APPEARANCE_ISLAND_PROGRESS_GRADIENT
-                                                    ),
-                                                    summary = stringResource(
-                                                        R.string.summary_island_progress_gradient
-                                                    ),
-                                                    enabled = hmcMusicIslandChecked
-                                                )
-                                            }
-                                            OverlayDropdownPreference(
-                                                items = (0..6).map {
-                                                    stringResource(islandProgressStyleLabelRes(it))
-                                                },
-                                                selectedIndex = hmcIslandProgressStyleValue,
-                                                title = stringResource(
-                                                    R.string.setting_island_progress_style
-                                                ),
-                                                enabled = hmcMusicIslandChecked,
-                                                onSelectedIndexChange = { index ->
-                                                    val style = index.coerceIn(0, 6)
-                                                    if (updateLockscreenProfile(context) {
-                                                            it.copy(islandProgressStyle = style)
-                                                        }
-                                                    ) {
-                                                        hmcIslandProgressStyleValue = style
-                                                    }
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
+                        footerSections = if (appearanceSurface == SceneCompiler.SURFACE_AOD) listOf(
+                            AppearanceFooterSection(
+                                anchor = GlobalSearchAnchor.APPEARANCE_BOTH_SURFACES
+                            ) {
+                                                                SettingsCard {
+                                                                    ArrowPreference(
+                                                                        title = stringResource(R.string.title_aod_behavior_settings),
+                                                                        modifier = Modifier.searchRowAnchor(
+                                                                            SearchRowKeys.APPEARANCE_AOD_BEHAVIOR
+                                                                        ),
+                                                                        summary = stringResource(R.string.summary_aod_behavior_entry),
+                                                                        onClick = onOpenAodBehavior,
+                                                                        enabled = aodSupported
+                                                                    )
+                                                                }
                             }
-                        }
+                        ) else listOf(
+                            AppearanceFooterSection(
+                                titleRes = R.string.section_lockscreen_wake,
+                                anchor = GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_WAKE
+                            ) {
+                                                                    SettingsCard {
+                                                                        SwitchPreference(
+                                                                            lockscreenKeepAwake,
+                                                                            { enabled ->
+                                                                                if (updateLockscreenKeepAwake(context, enabled)) {
+                                                                                    lockscreenKeepAwake = enabled
+                                                                                }
+                                                                            },
+                                                                            stringResource(R.string.setting_keep_lockscreen_awake),
+                                                                            modifier = Modifier.searchRowAnchor(
+                                                                                SearchRowKeys.APPEARANCE_KEEP_LOCKSCREEN_AWAKE
+                                                                            ),
+                                                                            summary =
+                                                                                stringResource(R.string.summary_keep_lockscreen_awake),
+                                                                            enabled = lockscreenSupported && lockscreenEnabled
+                                                                        )
+                                                                        SwitchPreference(
+                                                                            suppressLockscreenEditorLongPress,
+                                                                            { enabled ->
+                                                                                if (updateLockscreenEditorLongPress(context, enabled)) {
+                                                                                    suppressLockscreenEditorLongPress = enabled
+                                                                                }
+                                                                            },
+                                                                            stringResource(R.string.setting_block_lockscreen_customization),
+                                                                            modifier = Modifier.searchRowAnchor(
+                                                                                SearchRowKeys.APPEARANCE_BLOCK_LOCKSCREEN_CUSTOMIZATION
+                                                                            ),
+                                                                            summary = if (lockscreenEditorGestureSupported) {
+                                                                                stringResource(R.string.summary_block_lockscreen_customization)
+                                                                            } else {
+                                                                                stringResource(R.string.summary_unavailable_systemui_version)
+                                                                            },
+                                                                            enabled = lockscreenEditorGestureSupported
+                                                                        )
+                                                                        SwitchPreference(
+                                                                            hideFingerprint,
+                                                                            { enabled ->
+                                                                                if (updateHideFingerprint(context, enabled)) {
+                                                                                    hideFingerprint = enabled
+                                                                                }
+                                                                            },
+                                                                            stringResource(R.string.setting_hide_fingerprint),
+                                                                            modifier = Modifier.searchRowAnchor(
+                                                                                SearchRowKeys.APPEARANCE_HIDE_FINGERPRINT
+                                                                            ),
+                                                                            summary = stringResource(R.string.summary_hide_fingerprint)
+                                                                        )
+                                                                        SwitchPreference(
+                                                                            raiseToAod,
+                                                                            { enabled ->
+                                                                                if (updateRaiseToAod(context, enabled)) {
+                                                                                    raiseToAod = enabled
+                                                                                }
+                                                                            },
+                                                                            stringResource(R.string.setting_raise_to_aod),
+                                                                            modifier = Modifier.searchRowAnchor(
+                                                                                SearchRowKeys.APPEARANCE_RAISE_TO_AOD
+                                                                            ),
+                                                                            summary = if (raiseToAodSupported) {
+                                                                                stringResource(R.string.summary_raise_to_aod)
+                                                                            } else {
+                                                                                stringResource(R.string.summary_unavailable_systemui_version)
+                                                                            },
+                                                                            enabled = raiseToAodSupported
+                                                                        )
+                                                                    }
+                            },
+                            AppearanceFooterSection(
+                                titleRes = R.string.section_lockscreen_material,
+                                anchor = GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_MATERIAL
+                            ) {
+                                                                    SettingsCard {
+                                                                        SwitchPreference(
+                                                                            hyperLightSync,
+                                                                            { enabled ->
+                                                                                if (updateHyperLightSync(context, enabled)) {
+                                                                                    hyperLightSync = enabled
+                                                                                }
+                                                                            },
+                                                                            stringResource(R.string.setting_hyperlight_sync),
+                                                                            modifier = Modifier.searchRowAnchor(
+                                                                                SearchRowKeys.APPEARANCE_HYPERLIGHT_SYNC
+                                                                            ),
+                                                                            summary = stringResource(R.string.summary_hyperlight_sync)
+                                                                        )
+                                                                    }
+                            },
+                            AppearanceFooterSection(
+                                titleRes = R.string.section_hmc_features,
+                                anchor = GlobalSearchAnchor.APPEARANCE_HMC_FEATURES
+                            ) {
+                                                                    SettingsCard {
+                                                                        SwitchPreference(
+                                                                            hmcSurfaceTransitionAnimationChecked,
+                                                                            { enabled ->
+                                                                                if (updateLockscreenFeature(
+                                                                                        context,
+                                                                                        LockscreenFeature.SURFACE_TRANSITION_ANIMATION,
+                                                                                        enabled
+                                                                                    )
+                                                                                ) {
+                                                                                    hmcSurfaceTransitionAnimationChecked = enabled
+                                                                                }
+                                                                            },
+                                                                            stringResource(
+                                                                                R.string.setting_surface_transition_animation
+                                                                            ),
+                                                                            modifier = Modifier.searchRowAnchor(
+                                                                                SearchRowKeys.APPEARANCE_SURFACE_TRANSITION_ANIMATION
+                                                                            ),
+                                                                            summary = stringResource(
+                                                                                R.string.summary_surface_transition_animation
+                                                                            )
+                                                                        )
+                                                                        if (hmcMultiLineChecked) {
+                                                                        SwitchPreference(
+                                                                            hmcClockCollapseChecked,
+                                                                            { enabled ->
+                                                                                if (updateLockscreenFeature(
+                                                                                        context,
+                                                                                        LockscreenFeature.CLOCK_COLLAPSE,
+                                                                                        enabled
+                                                                                    )
+                                                                                ) {
+                                                                                    hmcClockCollapseChecked = enabled
+                                                                                }
+                                                                            },
+                                                                            stringResource(R.string.setting_clock_collapse),
+                                                                            modifier = Modifier.searchRowAnchor(
+                                                                                SearchRowKeys.APPEARANCE_CLOCK_COLLAPSE
+                                                                            ),
+                                                                            summary = stringResource(R.string.summary_clock_collapse),
+                                                                            enabled = hmcMultiLineChecked
+                                                                        )
+                                                                        }
+                                                                        SwitchPreference(
+                                                                            hmcMusicIslandChecked,
+                                                                            { enabled ->
+                                                                                if (updateLockscreenFeature(
+                                                                                        context,
+                                                                                        LockscreenFeature.MUSIC_ISLAND,
+                                                                                        enabled
+                                                                                    )
+                                                                                ) {
+                                                                                    hmcMusicIslandChecked = enabled
+                                                                                }
+                                                                            },
+                                                                            stringResource(R.string.setting_music_island),
+                                                                            modifier = Modifier.searchRowAnchor(
+                                                                                SearchRowKeys.APPEARANCE_MUSIC_ISLAND
+                                                                            ),
+                                                                            summary = stringResource(R.string.summary_music_island)
+                                                                        )
+                                                                        SwitchPreference(
+                                                                            hmcStackedCapsuleChecked,
+                                                                            { enabled ->
+                                                                                if (updateLockscreenFeature(
+                                                                                        context,
+                                                                                        LockscreenFeature.STACKED_CAPSULE,
+                                                                                        enabled
+                                                                                    )
+                                                                                ) {
+                                                                                    hmcStackedCapsuleChecked = enabled
+                                                                                }
+                                                                            },
+                                                                            stringResource(R.string.setting_hmc_stacked_capsule),
+                                                                            modifier = Modifier.searchRowAnchor(
+                                                                                SearchRowKeys.APPEARANCE_HMC_STACKED_CAPSULE
+                                                                            ),
+                                                                            summary = stringResource(
+                                                                                R.string.summary_hmc_stacked_capsule
+                                                                            ),
+                                                                            enabled = hmcMusicIslandChecked
+                                                                        )
+                                                                        SwitchPreference(
+                                                                            hmcIslandGesturesChecked,
+                                                                            { enabled ->
+                                                                                if (updateLockscreenFeature(
+                                                                                        context,
+                                                                                        LockscreenFeature.ISLAND_GESTURES,
+                                                                                        enabled
+                                                                                    )
+                                                                                ) {
+                                                                                    hmcIslandGesturesChecked = enabled
+                                                                                }
+                                                                            },
+                                                                            stringResource(R.string.setting_island_gestures),
+                                                                            modifier = Modifier.searchRowAnchor(
+                                                                                SearchRowKeys.APPEARANCE_ISLAND_GESTURES
+                                                                            ),
+                                                                            summary = stringResource(R.string.summary_island_gestures),
+                                                                            enabled = hmcMusicIslandChecked
+                                                                        )
+                                                                        SwitchPreference(
+                                                                            hmcMediaCardTapChecked,
+                                                                            { enabled ->
+                                                                                if (updateLockscreenFeature(
+                                                                                        context,
+                                                                                        LockscreenFeature.MEDIA_CARD_TAP,
+                                                                                        enabled
+                                                                                    )
+                                                                                ) {
+                                                                                    hmcMediaCardTapChecked = enabled
+                                                                                }
+                                                                            },
+                                                                            stringResource(R.string.setting_media_card_title_tap),
+                                                                            modifier = Modifier.searchRowAnchor(
+                                                                                SearchRowKeys.APPEARANCE_MEDIA_CARD_TAP
+                                                                            ),
+                                                                            summary = stringResource(R.string.summary_media_card_title_tap),
+                                                                            enabled = hmcMusicIslandChecked
+                                                                        )
+                                                                        SwitchPreference(
+                                                                            hmcIslandProgressGlowChecked,
+                                                                            { enabled ->
+                                                                                if (updateLockscreenProfile(context) {
+                                                                                        it.copy(islandProgressGlow = enabled)
+                                                                                    }
+                                                                                ) {
+                                                                                    hmcIslandProgressGlowChecked = enabled
+                                                                                }
+                                                                            },
+                                                                            stringResource(R.string.setting_island_progress_glow),
+                                                                            modifier = Modifier.searchRowAnchor(
+                                                                                SearchRowKeys.APPEARANCE_ISLAND_PROGRESS_GLOW
+                                                                            ),
+                                                                            summary = stringResource(R.string.summary_island_progress_glow),
+                                                                            enabled = hmcMusicIslandChecked
+                                                                        )
+                                                                        if (hmcIslandProgressGlowChecked) {
+                                                                            ArrowPreference(
+                                                                                title = stringResource(
+                                                                                    R.string.setting_island_progress_color
+                                                                                ),
+                                                                                modifier = Modifier.searchRowAnchor(
+                                                                                    SearchRowKeys.APPEARANCE_ISLAND_PROGRESS_COLOR
+                                                                                ),
+                                                                                summary = when {
+                                                                                    hmcIslandProgressColorChecked.isNotBlank() ->
+                                                                                        hmcIslandProgressColorChecked
+                                                                                    hmcIslandGlowCoverColorChecked ->
+                                                                                        stringResource(
+                                                                                            R.string.summary_island_progress_color_cover
+                                                                                        )
+                                                                                    else -> stringResource(R.string.option_default)
+                                                                                },
+                                                                                startAction = {
+                                                                                    ColorSwatch(
+                                                                                        argb = com.eza.hyperglow.root.aod
+                                                                                            .parseColorOrNull(
+                                                                                                hmcIslandProgressColorChecked
+                                                                                            ) ?: 0xFF5B8CFF.toInt()
+                                                                                    )
+                                                                                },
+                                                                                enabled = hmcMusicIslandChecked,
+                                                                                onClick = { showIslandProgressColorPicker = true }
+                                                                            )
+                                                                            SwitchPreference(
+                                                                                hmcIslandGlowCoverColorChecked,
+                                                                                { enabled ->
+                                                                                    if (updateLockscreenProfile(context) {
+                                                                                            it.copy(islandGlowCoverColor = enabled)
+                                                                                        }
+                                                                                    ) {
+                                                                                        hmcIslandGlowCoverColorChecked = enabled
+                                                                                    }
+                                                                                },
+                                                                                stringResource(R.string.setting_island_glow_cover_color),
+                                                                                modifier = Modifier.searchRowAnchor(
+                                                                                    SearchRowKeys.APPEARANCE_ISLAND_GLOW_COVER_COLOR
+                                                                                ),
+                                                                                summary = stringResource(
+                                                                                    R.string.summary_island_glow_cover_color
+                                                                                ),
+                                                                                enabled = hmcMusicIslandChecked
+                                                                            )
+                                                                            if (hmcIslandGlowCoverColorChecked) {
+                                                                                SwitchPreference(
+                                                                                    hmcIslandProgressGradientChecked,
+                                                                                    { enabled ->
+                                                                                        if (updateLockscreenProfile(context) {
+                                                                                                it.copy(islandProgressGradient = enabled)
+                                                                                            }
+                                                                                        ) {
+                                                                                            hmcIslandProgressGradientChecked = enabled
+                                                                                        }
+                                                                                    },
+                                                                                    stringResource(
+                                                                                        R.string.setting_island_progress_gradient
+                                                                                    ),
+                                                                                    modifier = Modifier.searchRowAnchor(
+                                                                                        SearchRowKeys.APPEARANCE_ISLAND_PROGRESS_GRADIENT
+                                                                                    ),
+                                                                                    summary = stringResource(
+                                                                                        R.string.summary_island_progress_gradient
+                                                                                    ),
+                                                                                    enabled = hmcMusicIslandChecked
+                                                                                )
+                                                                            }
+                                                                            OverlayDropdownPreference(
+                                                                                items = (0..6).map {
+                                                                                    stringResource(islandProgressStyleLabelRes(it))
+                                                                                },
+                                                                                selectedIndex = hmcIslandProgressStyleValue,
+                                                                                title = stringResource(
+                                                                                    R.string.setting_island_progress_style
+                                                                                ),
+                                                                                enabled = hmcMusicIslandChecked,
+                                                                                onSelectedIndexChange = { index ->
+                                                                                    val style = index.coerceIn(0, 6)
+                                                                                    if (updateLockscreenProfile(context) {
+                                                                                            it.copy(islandProgressStyle = style)
+                                                                                        }
+                                                                                    ) {
+                                                                                        hmcIslandProgressStyleValue = style
+                                                                                    }
+                                                                                }
+                                                                            )
+                                                                        }
+                                                                    }
+                            }
+                        )
                     )
                 } else {
                 LazyColumn(
@@ -1598,6 +1727,14 @@ internal fun HomeScreen(
                                 onClick = onOpenOnboarding
                             )
                             ArrowPreference(
+                                title = stringResource(R.string.title_whats_new),
+                                modifier = Modifier.searchRowAnchor(
+                                    SearchRowKeys.ABOUT_WHATS_NEW
+                                ),
+                                summary = stringResource(R.string.summary_whats_new),
+                                onClick = onOpenWhatsNew
+                            )
+                            ArrowPreference(
                                 title = stringResource(R.string.title_help),
                                 modifier = Modifier.searchRowAnchor(SearchRowKeys.ABOUT_HELP),
                                 onClick = onOpenHelp
@@ -1664,6 +1801,7 @@ internal fun HomeScreen(
                 when (entry.destination) {
                     GlobalSearchDestination.APP_APPEARANCE -> onOpenAppAppearance()
                     GlobalSearchDestination.AOD_BEHAVIOR -> onOpenAodBehavior()
+                    GlobalSearchDestination.PLUGIN_MANAGEMENT -> onOpenPlugins()
                     null -> {
                         if (entry.tab == SettingsTab.SETTINGS) {
                             // 外观通用项保持当前曲面(在其他设置时回落到息屏);锁屏专属项固定 1;

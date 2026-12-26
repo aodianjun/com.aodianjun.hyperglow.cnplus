@@ -7,6 +7,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+val fastBuild = providers.gradleProperty("fastBuild").orNull == "true"
 val traceLoggingOverride = providers.gradleProperty("traceLogging").orNull?.let { value ->
     require(value == "true" || value == "false") {
         "traceLogging must be true or false"
@@ -76,8 +77,8 @@ android {
         applicationId = "com.aodianjun.hyperglow.cnplus"
         minSdk = 33
         targetSdk = 37
-        versionCode = 302
-        versionName = "0.4.2"
+        versionCode = 303
+        versionName = "0.4.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField(
             "String",
@@ -127,8 +128,10 @@ android {
                 (traceLoggingOverride ?: true).toString()
             )
         }
+        // -PfastBuild=true skips R8 for local iteration; the APK stays release-signed and
+        // non-debuggable, and the normal release build keeps full minification.
         release {
-            isMinifyEnabled = true
+            isMinifyEnabled = !fastBuild
             signingConfigs.findByName("release")?.let { signingConfig = it }
             buildConfigField(
                 "boolean",
@@ -140,6 +143,12 @@ android {
                 "proguard-rules.pro"
             )
         }
+    }
+
+    lint {
+        // Local fast builds skip lintVital: it ran on every source edit and dominated the
+        // incremental loop. Full release builds keep the release lint gate.
+        checkReleaseBuilds = !fastBuild
     }
 
     compileOptions {

@@ -19,6 +19,27 @@
         <package android:name="me.weishu.kernelsu" />
         <package android:name="com.rifsxd.ksunext" />
         <package android:name="me.bmax.apatch" />
+        <!-- Provider Pack 目标播放器：检测是否安装，避免为未安装的别名包反复请求 LSPosed 作用域。 -->
+        <package android:name="com.apple.android.music" />
+        <package android:name="com.netease.cloudmusic" />
+        <package android:name="com.hihonor.cloudmusic" />
+        <package android:name="com.tencent.qqmusic" />
+        <package android:name="com.tencent.qqmusicpad" />
+        <package android:name="com.miui.player" />
+        <package android:name="com.tencent.freemusic" />
+        <package android:name="com.kugou.android" />
+        <package android:name="com.kugou.android.lite" />
+        <package android:name="cn.kuwo.player" />
+        <package android:name="cn.wenyu.bodian" />
+        <package android:name="cn.toside.music.mobile" />
+        <package android:name="com.ikunshare.music.mobile" />
+        <package android:name="com.lxnetease.music.mobile" />
+        <package android:name="com.maxmpz.audioplayer" />
+        <package android:name="com.salt.music" />
+        <package android:name="com.luna.music" />
+        <package android:name="fun.upup.musicfree" />
+        <package android:name="org.akanework.gramophone" />
+        <package android:name="app.symfonik.music.player" />
     </queries>
 
     <!-- enableOnBackInvokedCallback:预测性返回手势(API 33+)的显式开关。App 内导航

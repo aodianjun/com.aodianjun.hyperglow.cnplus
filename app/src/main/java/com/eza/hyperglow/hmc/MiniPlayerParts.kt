@@ -171,6 +171,8 @@ internal interface RowHost {
     /** The pill's media buttons, sent to the session the row follows. */
     fun togglePlayback()
     fun skip(next: Boolean)
+    /** A tap on the media capsule: cycle media sessions when several play, else open cover. */
+    fun musicCapsuleTap()
 }
 
 /**

@@ -644,7 +644,8 @@ internal fun ConfigPresetDetailScreen(
             val decoded = withContext(Dispatchers.IO) {
                 ConfigPresetStore.decode(context, active, selected)
             }
-            val applied = decoded != null && ConfigPresetStore.apply(context, decoded)
+            val applied = decoded != null &&
+                ConfigPresetStore.apply(context, decoded, active)
             applying = false
             Toast.makeText(
                 context,

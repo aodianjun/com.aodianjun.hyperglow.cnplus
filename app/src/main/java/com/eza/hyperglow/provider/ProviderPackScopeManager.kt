@@ -1,6 +1,7 @@
 package com.eza.hyperglow.provider
 
 import android.content.Context
+import android.content.pm.PackageManager
 import com.eza.hyperglow.AppLog
 import io.github.libxposed.service.XposedService
 
@@ -18,8 +19,10 @@ data class ProviderScopeSnapshot(
 internal object ProviderPackScopeManager {
     private const val TAG = "ProviderScopeManager"
 
-    fun neededScopes(context: Context): Set<String> =
-        ProviderPackStore.listInstalled(context)
+    fun neededScopes(context: Context): Set<String> {
+        val app = context.applicationContext ?: context
+        val pm = app.packageManager
+        return ProviderPackStore.listInstalled(app)
             .asSequence()
             .filter { it.enabled && it.filePresent }
             .flatMap { pack ->
@@ -28,11 +31,16 @@ internal object ProviderPackScopeManager {
                     emptySequence()
                 } else {
                     pack.manifest.targetPackages.asSequence().filter { pkg ->
-                        OfficialProviderCatalog.shouldLoadIntoProcess(pkg, pkg)
+                        OfficialProviderCatalog.shouldLoadIntoProcess(pkg, pkg) &&
+                            isPackageInstalled(pm, pkg)
                     }
                 }
             }
             .toSet()
+    }
+
+    private fun isPackageInstalled(pm: PackageManager, packageName: String): Boolean =
+        runCatching { pm.getApplicationInfo(packageName, 0) }.isSuccess
 
     fun missingScopes(installedScopes: Set<String>, neededScopes: Set<String>): Set<String> =
         neededScopes - installedScopes
@@ -47,7 +55,8 @@ internal object ProviderPackScopeManager {
 
     fun requestMissingScopes(context: Context) {
         val service = ProviderServiceBridge.service ?: return
-        val installed = runCatching { service.scope }.getOrNull()?.toSet().orEmpty()
+        // 读取不到当前作用域时宁可不请求：避免把已授予的作用域误判为缺失而反复弹请求。
+        val installed = runCatching { service.scope }.getOrNull()?.toSet() ?: return
         val missing = missingScopes(installed, neededScopes(context))
         if (missing.isEmpty()) return
         AppLog.i(TAG, "requesting missing provider scopes: $missing")

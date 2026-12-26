@@ -72,6 +72,9 @@ internal object GlobalSearchAnchor {
     const val APPEARANCE_COLORS = "appearance_colors"
     const val APPEARANCE_LOCKSCREEN_CARD = "appearance_lockscreen_card"
     const val APPEARANCE_BOTH_SURFACES = "appearance_both_surfaces"
+    const val APPEARANCE_LOCKSCREEN_WAKE = "appearance_lockscreen_wake"
+    const val APPEARANCE_LOCKSCREEN_MATERIAL = "appearance_lockscreen_material"
+    const val APPEARANCE_HMC_FEATURES = "appearance_hmc_features"
 
     /**
      * 歌词外观编辑器内部的锚点。这些索引登记在外观编辑器的 `appearanceListState` 上,
@@ -89,7 +92,10 @@ internal object GlobalSearchAnchor {
         APPEARANCE_SPRITES,
         APPEARANCE_COLORS,
         APPEARANCE_LOCKSCREEN_CARD,
-        APPEARANCE_BOTH_SURFACES
+        APPEARANCE_BOTH_SURFACES,
+        APPEARANCE_LOCKSCREEN_WAKE,
+        APPEARANCE_LOCKSCREEN_MATERIAL,
+        APPEARANCE_HMC_FEATURES
     )
 
     fun isAppearanceAnchor(anchor: String?): Boolean =
@@ -106,6 +112,7 @@ internal object SearchRowKeys {
     const val APPEARANCE_SHOW_AOD = "appearance_show_aod"
     const val APPEARANCE_SHOW_LOCKSCREEN = "appearance_show_lockscreen"
     const val APPEARANCE_CUSTOM_POSITION = "appearance_custom_position"
+    const val APPEARANCE_AOD_ALIGN_LOCKSCREEN = "appearance_aod_align_lockscreen"
     const val APPEARANCE_DUET_ALIGNMENT = "appearance_duet_alignment"
     const val APPEARANCE_DUET_CONCURRENT = "appearance_duet_concurrent"
     const val APPEARANCE_INTERLUDE_COUNTDOWN = "appearance_interlude_countdown"
@@ -124,6 +131,9 @@ internal object SearchRowKeys {
     const val APPEARANCE_ADAPTIVE_SECTIONING = "appearance_adaptive_sectioning"
     const val APPEARANCE_SHOW_NEXT_LINE = "appearance_show_next_line"
     const val APPEARANCE_METADATA_VISIBLE = "appearance_metadata_visible"
+    const val APPEARANCE_METADATA_SIZE = "appearance_metadata_size"
+    const val APPEARANCE_METADATA_ARTIST_SIZE = "appearance_metadata_artist_size"
+    const val APPEARANCE_METADATA_PARTS = "appearance_metadata_parts"
     const val APPEARANCE_HIDE_ALBUM_SAME_AS_TITLE = "appearance_hide_album_same_as_title"
     const val APPEARANCE_ARTWORK_VISIBLE = "appearance_artwork_visible"
     const val APPEARANCE_ARTWORK_ADAPTIVE_SCALE = "appearance_artwork_adaptive_scale"
@@ -136,6 +146,7 @@ internal object SearchRowKeys {
     const val APPEARANCE_SPECTRUM_Y_OFFSET = "appearance_spectrum_y_offset"
     const val APPEARANCE_SPECTRUM_HEIGHT = "appearance_spectrum_height"
     const val APPEARANCE_SPECTRUM_SENSITIVITY = "appearance_spectrum_sensitivity"
+    const val APPEARANCE_SPECTRUM_CAPTURE = "appearance_spectrum_capture"
     const val APPEARANCE_LYRIC_CARD = "appearance_lyric_card"
     const val APPEARANCE_PLAYBACK_PROGRESS = "appearance_playback_progress"
     const val APPEARANCE_CARD_HDR_HIGHLIGHT = "appearance_card_hdr_highlight"
@@ -174,6 +185,9 @@ internal object SearchRowKeys {
         "appearance_multi_line_inactive_text_size"
     const val APPEARANCE_CLOCK_COLLAPSE = "appearance_clock_collapse"
     const val APPEARANCE_MUSIC_ISLAND = "appearance_music_island"
+    const val APPEARANCE_SURFACE_TRANSITION_ANIMATION =
+        "appearance_surface_transition_animation"
+    const val APPEARANCE_HMC_STACKED_CAPSULE = "appearance_hmc_stacked_capsule"
     const val APPEARANCE_ISLAND_GESTURES = "appearance_island_gestures"
     const val APPEARANCE_MEDIA_CARD_TAP = "appearance_media_card_tap"
     const val APPEARANCE_ISLAND_PROGRESS_GLOW = "appearance_island_progress_glow"
@@ -182,6 +196,7 @@ internal object SearchRowKeys {
     const val APPEARANCE_ISLAND_PROGRESS_GRADIENT = "appearance_island_progress_gradient"
     const val APPEARANCE_ISLAND_PROGRESS_STYLE = "appearance_island_progress_style"
     const val APPEARANCE_HIDE_FINGERPRINT = "appearance_hide_fingerprint"
+    const val APPEARANCE_HYPERLIGHT_SYNC = "appearance_hyperlight_sync"
     const val APPEARANCE_IMPORT_WORD_EFFECT = "appearance_import_word_effect"
     const val APPEARANCE_WORD_EFFECT_STUDIO = "appearance_word_effect_studio"
     const val APPEARANCE_IMPORT_SPRITE = "appearance_import_sprite"
@@ -194,6 +209,7 @@ internal object SearchRowKeys {
         "appearance_block_lockscreen_customization"
     const val APPEARANCE_RAISE_TO_AOD = "appearance_raise_to_aod"
     const val ABOUT_ONBOARDING = "about_onboarding"
+    const val ABOUT_WHATS_NEW = "about_whats_new"
     const val ABOUT_HELP = "about_help"
     const val ABOUT_CHANGELOG = "about_changelog"
     const val ABOUT_CONTRIBUTORS = "about_contributors"
@@ -247,7 +263,8 @@ internal fun Modifier.searchRowAnchor(key: String): Modifier {
 /** 搜索命中后要打开的子页面;非空时不再按 [GlobalSearchEntry.tab] 切主页分页。 */
 internal enum class GlobalSearchDestination {
     APP_APPEARANCE,
-    AOD_BEHAVIOR
+    AOD_BEHAVIOR,
+    PLUGIN_MANAGEMENT
 }
 
 /**
@@ -346,8 +363,8 @@ private val BASE_SEARCH_ENTRIES: List<GlobalSearchEntry> = listOf(
         sectionLabelRes = R.string.section_lyric_source,
         tab = SettingsTab.STATUS,
         summaryRes = R.string.plugin_management_summary,
-        keywords = "插件 管理 安装 plugin",
-        anchor = GlobalSearchAnchor.STATUS_SOURCE
+        keywords = "插件 管理 安装 处理 缓存 更新 plugin management install",
+        destination = GlobalSearchDestination.PLUGIN_MANAGEMENT
     ),
     GlobalSearchEntry(
         titleRes = R.string.action_report_problem,
@@ -728,7 +745,15 @@ private val APPEARANCE_ROW_ENTRIES: List<GlobalSearchEntry> = listOf(
         R.string.section_placement,
         GlobalSearchAnchor.APPEARANCE_PLACEMENT,
         "高度 高度比例 height",
-        appearanceSection = 1,
+        lockscreenMultiLine = false
+    ),
+    appearanceRow(
+        R.string.setting_aod_align_lockscreen,
+        R.string.summary_aod_align_lockscreen,
+        R.string.section_placement,
+        GlobalSearchAnchor.APPEARANCE_PLACEMENT,
+        SearchRowKeys.APPEARANCE_AOD_ALIGN_LOCKSCREEN,
+        "息屏 对齐 锁屏 歌词 位置 大小 宽高 aod align lockscreen",
         lockscreenMultiLine = false
     ),
     appearanceRow(
@@ -950,11 +975,38 @@ private val APPEARANCE_ROW_ENTRIES: List<GlobalSearchEntry> = listOf(
         "歌曲信息 对齐 song info alignment",
         lockscreenMultiLine = false
     ),
+    appearanceRow(
+        R.string.setting_song_info_size,
+        null,
+        R.string.section_text_language,
+        GlobalSearchAnchor.APPEARANCE_SONG_INFO,
+        SearchRowKeys.APPEARANCE_METADATA_SIZE,
+        "歌曲信息 字号 大小 歌名 song info size metadata",
+        lockscreenMultiLine = false
+    ),
     appearanceChoiceRow(
         AodChoiceKind.SONG_INFO_LAYOUT,
         R.string.section_text_language,
         GlobalSearchAnchor.APPEARANCE_SONG_INFO,
         "歌曲信息 布局 单行 两行 song info layout",
+        lockscreenMultiLine = false
+    ),
+    appearanceRow(
+        R.string.setting_song_info_artist_size,
+        null,
+        R.string.section_text_language,
+        GlobalSearchAnchor.APPEARANCE_SONG_INFO,
+        SearchRowKeys.APPEARANCE_METADATA_ARTIST_SIZE,
+        "歌曲信息 歌手 行 字号 大小 artist line size song info",
+        lockscreenMultiLine = false
+    ),
+    appearanceRow(
+        R.string.setting_song_info_parts,
+        null,
+        R.string.section_text_language,
+        GlobalSearchAnchor.APPEARANCE_SONG_INFO,
+        SearchRowKeys.APPEARANCE_METADATA_PARTS,
+        "歌曲信息 内容 歌名 歌手 专辑 显示 部分 顺序 song info parts content",
         lockscreenMultiLine = false
     ),
     appearanceChoiceRow(
@@ -1300,6 +1352,15 @@ private val APPEARANCE_ROW_ENTRIES: List<GlobalSearchEntry> = listOf(
         SearchRowKeys.APPEARANCE_SPECTRUM_SENSITIVITY,
         "频谱 灵敏度 spectrum sensitivity"
     ),
+    appearanceRow(
+        R.string.setting_spectrum_capture,
+        R.string.summary_spectrum_capture,
+        R.string.section_spectrum,
+        GlobalSearchAnchor.APPEARANCE_SPECTRUM,
+        SearchRowKeys.APPEARANCE_SPECTRUM_CAPTURE,
+        "频谱 捕获 系统 回放 录音 投影 capture playback mediaprojection",
+        lockscreenMultiLine = false
+    ),
 
     // ---- 自定义贴纸 ----
     appearanceRow(
@@ -1553,7 +1614,7 @@ private val APPEARANCE_ROW_ENTRIES: List<GlobalSearchEntry> = listOf(
         R.string.setting_clock_collapse,
         R.string.summary_clock_collapse,
         R.string.section_hmc_features,
-        GlobalSearchAnchor.APPEARANCE_BOTH_SURFACES,
+        GlobalSearchAnchor.APPEARANCE_HMC_FEATURES,
         SearchRowKeys.APPEARANCE_CLOCK_COLLAPSE,
         "锁屏 时钟 收缩 歌词 隐藏 clock collapse",
         appearanceSection = 1,
@@ -1563,16 +1624,34 @@ private val APPEARANCE_ROW_ENTRIES: List<GlobalSearchEntry> = listOf(
         R.string.setting_music_island,
         R.string.summary_music_island,
         R.string.section_hmc_features,
-        GlobalSearchAnchor.APPEARANCE_BOTH_SURFACES,
+        GlobalSearchAnchor.APPEARANCE_HMC_FEATURES,
         SearchRowKeys.APPEARANCE_MUSIC_ISLAND,
         "锁屏 胶囊 媒体 通知 音乐岛 island capsule",
+        appearanceSection = 1
+    ),
+    appearanceRow(
+        R.string.setting_surface_transition_animation,
+        R.string.summary_surface_transition_animation,
+        R.string.section_hmc_features,
+        GlobalSearchAnchor.APPEARANCE_HMC_FEATURES,
+        SearchRowKeys.APPEARANCE_SURFACE_TRANSITION_ANIMATION,
+        "息屏 锁屏 过渡 动画 歌词 保留 平滑 移动 AOD lock screen transition animation",
+        appearanceSection = 1
+    ),
+    appearanceRow(
+        R.string.setting_hmc_stacked_capsule,
+        R.string.summary_hmc_stacked_capsule,
+        R.string.section_hmc_features,
+        GlobalSearchAnchor.APPEARANCE_HMC_FEATURES,
+        SearchRowKeys.APPEARANCE_HMC_STACKED_CAPSULE,
+        "锁屏 胶囊 堆叠 叠放 小胶囊 stacked capsule",
         appearanceSection = 1
     ),
     appearanceRow(
         R.string.setting_island_gestures,
         R.string.summary_island_gestures,
         R.string.section_hmc_features,
-        GlobalSearchAnchor.APPEARANCE_BOTH_SURFACES,
+        GlobalSearchAnchor.APPEARANCE_HMC_FEATURES,
         SearchRowKeys.APPEARANCE_ISLAND_GESTURES,
         "锁屏 胶囊 手势 上拉 下拉 展开 收起 island gestures",
         appearanceSection = 1
@@ -1581,7 +1660,7 @@ private val APPEARANCE_ROW_ENTRIES: List<GlobalSearchEntry> = listOf(
         R.string.setting_media_card_title_tap,
         R.string.summary_media_card_title_tap,
         R.string.section_hmc_features,
-        GlobalSearchAnchor.APPEARANCE_BOTH_SURFACES,
+        GlobalSearchAnchor.APPEARANCE_HMC_FEATURES,
         SearchRowKeys.APPEARANCE_MEDIA_CARD_TAP,
         "锁屏 媒体卡 歌名 标题 点击 media card title tap",
         appearanceSection = 1
@@ -1590,7 +1669,7 @@ private val APPEARANCE_ROW_ENTRIES: List<GlobalSearchEntry> = listOf(
         R.string.setting_island_progress_glow,
         R.string.summary_island_progress_glow,
         R.string.section_hmc_features,
-        GlobalSearchAnchor.APPEARANCE_BOTH_SURFACES,
+        GlobalSearchAnchor.APPEARANCE_HMC_FEATURES,
         SearchRowKeys.APPEARANCE_ISLAND_PROGRESS_GLOW,
         "锁屏 媒体 胶囊 边缘 光效 进度条 播放 进度 glow progress",
         appearanceSection = 1
@@ -1599,7 +1678,7 @@ private val APPEARANCE_ROW_ENTRIES: List<GlobalSearchEntry> = listOf(
         R.string.setting_island_progress_color,
         R.string.summary_island_progress_color,
         R.string.section_hmc_features,
-        GlobalSearchAnchor.APPEARANCE_BOTH_SURFACES,
+        GlobalSearchAnchor.APPEARANCE_HMC_FEATURES,
         SearchRowKeys.APPEARANCE_ISLAND_PROGRESS_COLOR,
         "锁屏 媒体 胶囊 边缘 光效 进度条 颜色 color",
         appearanceSection = 1
@@ -1608,7 +1687,7 @@ private val APPEARANCE_ROW_ENTRIES: List<GlobalSearchEntry> = listOf(
         R.string.setting_island_glow_cover_color,
         R.string.summary_island_glow_cover_color,
         R.string.section_hmc_features,
-        GlobalSearchAnchor.APPEARANCE_BOTH_SURFACES,
+        GlobalSearchAnchor.APPEARANCE_HMC_FEATURES,
         SearchRowKeys.APPEARANCE_ISLAND_GLOW_COVER_COLOR,
         "锁屏 媒体 胶囊 边缘 光效 封面 色 cover color",
         appearanceSection = 1
@@ -1617,7 +1696,7 @@ private val APPEARANCE_ROW_ENTRIES: List<GlobalSearchEntry> = listOf(
         R.string.setting_island_progress_gradient,
         R.string.summary_island_progress_gradient,
         R.string.section_hmc_features,
-        GlobalSearchAnchor.APPEARANCE_BOTH_SURFACES,
+        GlobalSearchAnchor.APPEARANCE_HMC_FEATURES,
         SearchRowKeys.APPEARANCE_ISLAND_PROGRESS_GRADIENT,
         "锁屏 媒体 胶囊 边缘 光效 封面 渐变 gradient",
         appearanceSection = 1
@@ -1626,7 +1705,7 @@ private val APPEARANCE_ROW_ENTRIES: List<GlobalSearchEntry> = listOf(
         R.string.setting_island_progress_style,
         null,
         R.string.section_hmc_features,
-        GlobalSearchAnchor.APPEARANCE_BOTH_SURFACES,
+        GlobalSearchAnchor.APPEARANCE_HMC_FEATURES,
         SearchRowKeys.APPEARANCE_ISLAND_PROGRESS_STYLE,
         "锁屏 媒体 胶囊 边缘 光效 进度 轨道 样式 style",
         appearanceSection = 1
@@ -1644,7 +1723,7 @@ private val APPEARANCE_ROW_ENTRIES: List<GlobalSearchEntry> = listOf(
         R.string.setting_hide_fingerprint,
         R.string.summary_hide_fingerprint,
         R.string.section_lockscreen_wake,
-        GlobalSearchAnchor.APPEARANCE_BOTH_SURFACES,
+        GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_WAKE,
         SearchRowKeys.APPEARANCE_HIDE_FINGERPRINT,
         "锁屏 息屏 指纹 图案 隐藏 fingerprint hide",
         appearanceSection = 1
@@ -1653,7 +1732,7 @@ private val APPEARANCE_ROW_ENTRIES: List<GlobalSearchEntry> = listOf(
         R.string.setting_keep_lockscreen_awake,
         R.string.summary_keep_lockscreen_awake,
         R.string.section_lockscreen_wake,
-        GlobalSearchAnchor.APPEARANCE_BOTH_SURFACES,
+        GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_WAKE,
         SearchRowKeys.APPEARANCE_KEEP_LOCKSCREEN_AWAKE,
         "锁屏 保持 唤醒 常亮 keep awake",
         appearanceSection = 1
@@ -1662,7 +1741,7 @@ private val APPEARANCE_ROW_ENTRIES: List<GlobalSearchEntry> = listOf(
         R.string.setting_block_lockscreen_customization,
         R.string.summary_block_lockscreen_customization,
         R.string.section_lockscreen_wake,
-        GlobalSearchAnchor.APPEARANCE_BOTH_SURFACES,
+        GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_WAKE,
         SearchRowKeys.APPEARANCE_BLOCK_LOCKSCREEN_CUSTOMIZATION,
         "锁屏 自定义 长按 屏蔽 禁用 customization",
         appearanceSection = 1
@@ -1671,9 +1750,18 @@ private val APPEARANCE_ROW_ENTRIES: List<GlobalSearchEntry> = listOf(
         R.string.setting_raise_to_aod,
         R.string.summary_raise_to_aod,
         R.string.section_lockscreen_wake,
-        GlobalSearchAnchor.APPEARANCE_BOTH_SURFACES,
+        GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_WAKE,
         SearchRowKeys.APPEARANCE_RAISE_TO_AOD,
         "抬起 亮屏 息屏 raise to aod",
+        appearanceSection = 1
+    ),
+    appearanceRow(
+        R.string.setting_hyperlight_sync,
+        R.string.summary_hyperlight_sync,
+        R.string.section_lockscreen_material,
+        GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_MATERIAL,
+        SearchRowKeys.APPEARANCE_HYPERLIGHT_SYNC,
+        "材质 跟随 同步 玻璃 胶囊 岛 hyperlight glass sync material",
         appearanceSection = 1
     )
 )
@@ -1688,6 +1776,15 @@ private val ABOUT_SEARCH_ENTRIES: List<GlobalSearchEntry> = listOf(
         keywords = "引导 教程 上手 onboarding guide",
         anchor = GlobalSearchAnchor.ABOUT_LINKS,
         rowAnchor = SearchRowKeys.ABOUT_ONBOARDING
+    ),
+    GlobalSearchEntry(
+        titleRes = R.string.title_whats_new,
+        sectionLabelRes = R.string.section_about,
+        tab = SettingsTab.ABOUT,
+        summaryRes = R.string.summary_whats_new,
+        keywords = "本次更新 更新内容 更新点 快捷跳转 whats new update notice",
+        anchor = GlobalSearchAnchor.ABOUT_LINKS,
+        rowAnchor = SearchRowKeys.ABOUT_WHATS_NEW
     ),
     GlobalSearchEntry(
         titleRes = R.string.title_help,
@@ -1733,10 +1830,10 @@ private fun subpageRow(
 ): GlobalSearchEntry = GlobalSearchEntry(
     titleRes = titleRes,
     sectionLabelRes = sectionLabelRes,
-    tab = if (destination == GlobalSearchDestination.APP_APPEARANCE) {
-        SettingsTab.APP
-    } else {
-        SettingsTab.SETTINGS
+    tab = when (destination) {
+        GlobalSearchDestination.APP_APPEARANCE -> SettingsTab.APP
+        GlobalSearchDestination.PLUGIN_MANAGEMENT -> SettingsTab.STATUS
+        GlobalSearchDestination.AOD_BEHAVIOR -> SettingsTab.SETTINGS
     },
     summaryRes = summaryRes,
     keywords = keywords,
@@ -1842,6 +1939,29 @@ private val SUBPAGE_SEARCH_ENTRIES: List<GlobalSearchEntry> = listOf(
         R.string.section_glass_material,
         GlobalSearchDestination.APP_APPEARANCE,
         "玻璃 模糊 强度 blur"
+    ),
+
+    // ---- 状态 → 歌词插件管理 ----
+    subpageRow(
+        R.string.setting_plugin_processing_enabled,
+        R.string.summary_plugin_processing_enabled,
+        R.string.section_plugin_processing,
+        GlobalSearchDestination.PLUGIN_MANAGEMENT,
+        "插件 处理 启用 开关 翻译 增强 plugin processing enabled"
+    ),
+    subpageRow(
+        R.string.setting_plugin_result_cache,
+        R.string.summary_plugin_result_cache,
+        R.string.section_plugin_processing,
+        GlobalSearchDestination.PLUGIN_MANAGEMENT,
+        "歌词 计算 缓存 结果 plugin result cache"
+    ),
+    subpageRow(
+        R.string.setting_plugin_auto_update,
+        R.string.summary_plugin_auto_update,
+        R.string.section_plugin_updates,
+        GlobalSearchDestination.PLUGIN_MANAGEMENT,
+        "插件 自动 下载 更新 plugin auto update download"
     ),
 
     // ---- 设置 → 息屏行为 ----
@@ -1984,6 +2104,41 @@ private val SUBPAGE_SEARCH_ENTRIES: List<GlobalSearchEntry> = listOf(
         R.string.section_aod_behavior,
         GlobalSearchDestination.AOD_BEHAVIOR,
         "息屏 边距 垂直 padding y"
+    ),
+    subpageRow(
+        R.string.setting_aod_padding_landscape_x,
+        R.string.summary_aod_padding,
+        R.string.section_aod_behavior,
+        GlobalSearchDestination.AOD_BEHAVIOR,
+        "息屏 横屏 边距 水平 padding landscape x"
+    ),
+    subpageRow(
+        R.string.setting_aod_padding_landscape_y,
+        R.string.summary_aod_padding,
+        R.string.section_aod_behavior,
+        GlobalSearchDestination.AOD_BEHAVIOR,
+        "息屏 横屏 边距 垂直 padding landscape y"
+    ),
+    subpageRow(
+        R.string.setting_aod_landscape_hide_stock,
+        R.string.summary_aod_landscape_hide_stock,
+        R.string.section_aod_behavior,
+        GlobalSearchDestination.AOD_BEHAVIOR,
+        "横屏 隐藏 系统 原生 息屏 内容 hide stock aod landscape"
+    ),
+    subpageRow(
+        R.string.setting_aod_landscape_fullscreen,
+        R.string.summary_aod_landscape_fullscreen,
+        R.string.section_aod_behavior,
+        GlobalSearchDestination.AOD_BEHAVIOR,
+        "横屏 歌词 全屏 全屏化 landscape fullscreen lyrics"
+    ),
+    subpageRow(
+        R.string.setting_aod_landscape_fullscreen_safe_margin,
+        R.string.summary_aod_landscape_fullscreen_safe_margin,
+        R.string.section_aod_behavior,
+        GlobalSearchDestination.AOD_BEHAVIOR,
+        "横屏 全屏 安全 边界 边距 safe margin fullscreen"
     )
 )
 

@@ -68,7 +68,8 @@ class ConfigBackupCodecTest {
         aodDebugShowCanvasFrame = true,
         aodRefreshRateCap = 90,
         filterNonMusicSources = false,
-        hideCreditLines = true
+        hideCreditLines = true,
+        hyperLightSync = true
     )
 
     /** 每个补充设置面字段都取非默认值;插件值覆盖 SharedPreferences 全部六种原生类型。 */

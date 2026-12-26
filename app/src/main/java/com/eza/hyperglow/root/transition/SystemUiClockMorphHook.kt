@@ -19,12 +19,20 @@ import java.util.Collections
 
 internal object SystemUiClockMorphHook {
     private const val FEATURE_ID = "clock-morph"
+    private val hookedClassLoaders = Collections.synchronizedSet(
+        Collections.newSetFromMap(java.util.WeakHashMap<ClassLoader, Boolean>())
+    )
     private var clockViewRef = WeakReference<View>(null)
     private var morphingToAod = false
     private val clockScratch = Rect()
     private val rootLocation = IntArray(2)
 
     fun install(module: XposedModule, classLoader: ClassLoader) {
+        if (runCatching {
+                Class.forName(ANIMATION_HELPER_CLASS, false, classLoader)
+            }.isFailure
+        ) return
+        if (!hookedClassLoaders.add(classLoader)) return
         val method = SymbolResolver.resolveMethodInOrder(
             classLoader,
             FEATURE_ID,
@@ -100,9 +108,11 @@ internal object SystemUiClockMorphHook {
         private val allContainerField: Field
     ) : Hooker {
         override fun intercept(chain: Chain): Any? {
+            val argToAod = chain.args.firstOrNull() as? Boolean
+            if (argToAod != null) LinkageTransitionHook.onAnimationHelperCall(argToAod)
             val result = chain.proceed()
             val helper = chain.thisObject ?: return result
-            val toAod = chain.args.firstOrNull() as? Boolean ?: return result
+            val toAod = argToAod ?: return result
             morphingToAod = toAod
             if (!toAod) {
                 clockViewRef.clear()

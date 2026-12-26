@@ -632,3 +632,84 @@ device, revert `a443aa2b` alone.
     and `num state hide` lines are gone, because the code that wrote them is. Which of the two
     ways of §4.4 the build took: no `MCNum: no container model` / `MCNum: num state unhookable`
     line means the native fold; either line means the notification filter keeps the rows out.
+
+---
+
+## 5. HyperLight soft-glass integration (2026-12-25)
+
+HyperLight (com.kiminonawa.HyperLight) is a separate LSPosed module that unifies the system's
+soft glass by rewriting `View.setMiGlass(float[42])` for the views its classifier admits. It
+also publishes **HyperLight SFG API v1** for third-party modules: a read-only ContentProvider
+(`com.kiminonawa.HyperLight.provider.softglass`) returning the current 42-slot parameters, the
+unified base array, per-scene background brightness (including `lockscreen` and `aod`), tint and
+blur percentages, plus a documented 4-step algorithm and the framework call sequence. HyperIsland
+already integrates it. We implement the protocol ourselves (`root/material/HyperLightGlass.kt`)
+instead of copying HyperLight's client file (its repo is marked study-only).
+
+### 5.1 What is integrated
+
+| Surface | Where | When HyperLight takes over |
+| --- | --- | --- |
+| Single-line lyric card (`AdaptiveLyricCardBackgroundView`) | `LockscreenSurfaceController.buildSurface` creates a plain `View` glass layer under the card background; `AdaptiveLyricCardBackgroundView.renderHyperLightGlass()` sizes it to the card rect, sets the rounded outline (28dp) and applies the material | `materialToken != solid` and SFG active; the local blur/shader path is skipped. `solid` and all non-HyperLight cases keep the local material unchanged |
+| Capsule / islands / small island / shortcut discs | `MiniPlayerRuntime.material(view: ImageView, ...)` | `HyperLightGlass.isActive()`; replaces `IslandMaterial.replay` (recorded system notification material), and the AOD dim path re-applies with the frame's doze depth instead of OEM blend calls |
+
+User switch: **锁屏设置 → 锁屏材质 → 材质跟随 HyperLight** (`AodRenderPreferences.HYPERLIGHT_SYNC =
+"hyperlight_sync"`, default **off**). It is merged by `RuntimeCustomization.loadCompiled` into
+`CompiledCustomization.hyperLightGlassSync` (the wire payload and `SystemUiCustomizationValidator`
+carry it), and `SystemUiLyricProjection.acceptConfiguration` calls
+`HyperLightGlass.setSyncEnabled(...)`. `HyperLightGlass.isActive()` is gated by this switch, so the
+card and the capsule/island stay on local materials until the user turns it on. Toggling it
+re-dresses the capsule/island (`MiniPlayerRuntime.hyperLightListener`) and invalidates the card
+immediately; the field is included in config backup/restore (`ConfigBackupCodec.booleanFields`).
+HyperLight's own `notification_glass_unify_enabled` is off by default as well and is never written
+by HyperGlow.
+
+Scene and tint: `HyperLightScene.LOCKSCREEN` with `dozeAmount` 0 at the lock screen and the frame's
+depth during the full-AOD fade (the SFG `LOCKSCREEN` branch interpolates lockscreen -> AOD
+brightness); `HyperLightTint.NOTIFICATION`. The card passes `isLightBackground =
+wallpaperLuminance >= 0.5`. The card's glass layer uses blur bases 36 / 500 / 100 (the SFG client
+scales them by HyperLight's `glass_blur_percent` / `background_blur_percent`).
+
+### 5.2 Behaviour and fallback
+
+- Active only when the user switch is on, the snapshot is available, `api_version` equals the
+  implemented v1 (an unknown
+  version falls back to local material rather than guessing field semantics), `soft_glass_enabled`, the system Bionics flag
+  (`miui.systemui.util.MiBackgroundStyle.isBionicsActive`) is on (when that class resolves), and
+  the 8 HyperOS `View` methods resolve (`setMiGlass`, `setMiGlassBlurRadius`, `setMiGlassSdfMaxSize`,
+  `setMiViewMaterialType`, `setPassWindowBlurEnabled`, `setMiViewBlurMode`,
+  `setMiBackgroundBlurMode`, `setMiBackgroundBlurRadius`).
+- Every managed view is tagged `0x484C5347` ("HLSG"): HyperLight's hooks early-return on it, so the
+  parameters are applied once by us. `release()` clears the tag, sets material type 0 and restores
+  the original outline.
+- Re-applied on layout size changes (the SDF max size must follow the view), and on snapshot
+  changes: the card invalidates; `MiniPlayerRuntime` re-dresses every attached view in
+  `dressedViews`. The SFG `shouldApply` equivalent (a hash of params + size + blur radii) keeps
+  repeated writes off the RenderNode.
+- `liquid_glass_enabled` is informational only: SFG gives soft-glass parameters; with HyperLight's
+  liquid glass on (`soft_glass_enabled` off) the local material stays.
+
+### 5.3 Not covered
+
+- Multi-line background (`LyricBlurSurfaceView`): a `SurfaceView` with API 37 `setBlurRegions`
+  (compositor blur). Bionics glass is a RenderNode material and cannot be put on a `SurfaceView`'s
+  surface; switching it to a normal View with MiGlass would lose the compositor blur regions.
+- App-side glass (`ui/AppGlassMaterial`, Miuix): separate process; would need `<queries>` and is
+  outside the lock-screen unification.
+
+### 5.4 Device checklist
+
+0. Fresh/upgraded install: 锁屏设置 → 锁屏材质 → 材质跟随 HyperLight is off; with HyperLight soft
+   glass on, the card and capsule keep local materials (log `[HyperLightGlass] ... sync=false`).
+1. Turn 材质跟随 HyperLight on (HyperLight installed and soft glass on, lockscreen lyric card
+   material != solid): card shows HyperLight's soft glass; HyperLight's sliders (light, refraction,
+   tint, blur %) change it live; the capsule/island logs `wore=hyperlight`.
+2. Switch off, or HyperLight soft glass off / HyperLight not installed / system advanced material
+   off: local card material is back unchanged.
+3. Capsule, notification/focus islands, small island and shortcut discs match the system glass;
+   HyperLight's AOD brightness setting is followed through the full-AOD fade; no double dim.
+4. Card material switched to solid: solid card unchanged; switching back restores HyperLight glass.
+5. Rotating / changing lyric line count resizes the card glass without edge/outline lag (SDF size
+   follows layout).
+6. `adb logcat | grep HyperLightGlass`: snapshot revision lines on slider moves; no repeated
+   `apply failed`.

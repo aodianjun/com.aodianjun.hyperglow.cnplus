@@ -9,6 +9,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.view.View
+import android.widget.FrameLayout
 import com.eza.hyperglow.customization.CARD_MATERIAL_LIQUID
 import com.eza.hyperglow.customization.CARD_MATERIAL_SOFT
 import com.eza.hyperglow.customization.CARD_MATERIAL_SOLID
@@ -19,6 +20,9 @@ import com.eza.hyperglow.customization.normalizeCardMaterial
 import com.eza.hyperglow.customization.normalizeCardMaterialAlpha
 import com.eza.hyperglow.root.HookLogger
 import com.eza.hyperglow.root.aod.AodLyricCanvasView
+import com.eza.hyperglow.root.material.HyperLightGlass
+import com.eza.hyperglow.root.material.HyperLightScene
+import com.eza.hyperglow.root.material.HyperLightTint
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -34,6 +38,11 @@ private const val CARD_CORNER_RADIUS_DP = 28f
 internal const val LOCKSCREEN_CARD_WIDTH_FRACTION = 0.92f
 
 private val CARD_BACKGROUND_COLOR = 0xD91A1A1Au.toInt()
+
+// HyperLight SFG API 下发到系统 Bionics 的模糊半径基值(HyperLight 再按自己的百分比缩放)。
+private const val HYPERLIGHT_SMALL_BLUR = 36
+private const val HYPERLIGHT_BIG_BLUR = 500
+private const val HYPERLIGHT_BG_BLUR = 100
 
 /** 卡片背景色 token → RGB(忽略 alpha,alpha 由 cardAlpha 单独控制)。预览(PreviewComponents)同源引用。 */
 internal fun cardColorRgb(token: String): Int = when (token) {
@@ -63,6 +72,11 @@ internal class AdaptiveLyricCardBackgroundView(context: android.content.Context)
     private var tuning = CardMaterialTuning()
     private var lastNativeActive: Boolean? = null
     private var lastDarkenLogAlpha = -1f
+
+    // HyperLight 柔光玻璃接管时的承载层(由锁屏面创建、插在卡片背景之下),以及接管的显示状态。
+    private var glassView: View? = null
+    private var glassVisible = false
+    private val hyperLightListener: () -> Unit = { invalidate() }
 
     // 液态材质的光位:左上默认光,设备倾斜时低通跟随。其它材质保持材质页设置的光向。
     private var baseLightX = LyricCardMaterialRenderer.DEFAULT_LIGHT_X
@@ -107,11 +121,69 @@ internal class AdaptiveLyricCardBackgroundView(context: android.content.Context)
         invalidate()
     }
 
+    /**
+     * 由锁屏面创建、插在本卡片背景之下的玻璃层。HyperLight 柔光玻璃生效(且材质不是纯色)时,
+     * 圆角矩形区域交给它按 HyperLight 的参数渲染,本视图不再自绘模糊/边缘 Shader。
+     */
+    fun attachGlass(view: View?) {
+        if (glassView === view) return
+        hideGlass()
+        glassView = view
+        invalidate()
+    }
+
+    private fun hideGlass() {
+        val glass = glassView ?: return
+        if (!glassVisible && !HyperLightGlass.owns(glass)) return
+        glassVisible = false
+        HyperLightGlass.release(glass)
+        if (glass.visibility != View.GONE) glass.visibility = View.GONE
+    }
+
+    private fun renderHyperLightGlass(bounds: RectF, radius: Float): Boolean {
+        val glass = glassView ?: return false
+        val left = bounds.left.roundToInt().coerceAtLeast(0)
+        val top = bounds.top.roundToInt().coerceAtLeast(0)
+        val w = bounds.width().roundToInt().coerceAtLeast(1)
+        val h = bounds.height().roundToInt().coerceAtLeast(1)
+        val lp = glass.layoutParams as? FrameLayout.LayoutParams
+        if (lp == null || lp.leftMargin != left || lp.topMargin != top ||
+            lp.width != w || lp.height != h
+        ) {
+            glass.layoutParams = FrameLayout.LayoutParams(w, h).apply {
+                leftMargin = left
+                topMargin = top
+            }
+            glass.requestLayout()
+        }
+        if (!glassVisible) {
+            glassVisible = true
+            glass.visibility = View.VISIBLE
+        }
+        HyperLightGlass.useRoundedOutline(glass, radius)
+        val ok = HyperLightGlass.applyGlass(
+            view = glass,
+            scene = HyperLightScene.LOCKSCREEN,
+            tint = HyperLightTint.NOTIFICATION,
+            dozeAmount = 0f,
+            isLightBackground = backdropRenderer.wallpaperLuminance >= 0.5f,
+            smallBlurRadius = HYPERLIGHT_SMALL_BLUR,
+            bigBlurRadius = HYPERLIGHT_BIG_BLUR,
+            backgroundBlurRadius = HYPERLIGHT_BG_BLUR,
+        )
+        if (!ok) {
+            hideGlass()
+            return false
+        }
+        return true
+    }
+
     fun setCardEnabled(enabled: Boolean) {
         if (cardEnabled == enabled) return
         cardEnabled = enabled
         visibility = if (enabled) VISIBLE else GONE
         if (!enabled) {
+            hideGlass()
             nativeBlur.hide()
             backdropRenderer.setSampleInterval(0)
         }
@@ -160,9 +232,13 @@ internal class AdaptiveLyricCardBackgroundView(context: android.content.Context)
         super.onAttachedToWindow()
         backdropRenderer.ensureLoaded()
         syncTiltSensor()
+        HyperLightGlass.start(context)
+        HyperLightGlass.addListener(hyperLightListener)
     }
 
     override fun onDetachedFromWindow() {
+        HyperLightGlass.removeListener(hyperLightListener)
+        hideGlass()
         unregisterTiltSensor()
         nativeBlur.release()
         backdropRenderer.release()
@@ -171,9 +247,12 @@ internal class AdaptiveLyricCardBackgroundView(context: android.content.Context)
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (!cardEnabled) return
-        val lyric = lyricCanvas ?: return
-        val content = lyric.visibleContentVerticalBounds() ?: return
+        if (!cardEnabled) {
+            hideGlass()
+            return
+        }
+        val lyric = lyricCanvas ?: run { hideGlass(); return }
+        val content = lyric.visibleContentVerticalBounds() ?: run { hideGlass(); return }
         val padding = CARD_VERTICAL_PADDING_DP * density
         val top = (lyric.top + content.top - padding).coerceAtLeast(0f)
         var bottom = lyric.top + content.bottom + padding
@@ -181,9 +260,20 @@ internal class AdaptiveLyricCardBackgroundView(context: android.content.Context)
             bottom = maxOf(bottom, it.bottom + padding)
         }
         bottom = bottom.coerceAtMost(height.toFloat())
-        if (bottom <= top) return
+        if (bottom <= top) {
+            hideGlass()
+            return
+        }
         rect.set(0f, top, width.toFloat(), bottom)
         val radius = CARD_CORNER_RADIUS_DP * density
+        if (materialToken != CARD_MATERIAL_SOLID && HyperLightGlass.isActive() &&
+            renderHyperLightGlass(rect, radius)
+        ) {
+            // HyperLight 柔光玻璃接管:系统 Bionics 直接画这个圆角矩形,本地模糊/边缘 Shader 停用。
+            nativeBlur.hide()
+            return
+        }
+        hideGlass()
         if (materialToken == CARD_MATERIAL_SOLID) {
             // 纯色材质才注入卡片颜色/透明度。
             nativeBlur.hide()

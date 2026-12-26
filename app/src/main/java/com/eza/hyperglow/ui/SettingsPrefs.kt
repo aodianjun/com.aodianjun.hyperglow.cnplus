@@ -69,6 +69,19 @@ internal fun updateLockscreenKeepAwake(
     return true
 }
 
+/** 材质跟随 HyperLight(默认关闭):开关变化后重新编译并下发配置,卡与胶囊/岛即时切换。 */
+internal fun updateHyperLightSync(
+    context: android.content.Context,
+    enabled: Boolean
+): Boolean {
+    val saved = context.getSharedPreferences(AodRenderPreferences.PREFS, 0).edit()
+        .putBoolean(AodRenderPreferences.HYPERLIGHT_SYNC, enabled)
+        .commit()
+    if (!saved) return false
+    publishRuntimeConfiguration(context)
+    return true
+}
+
 internal fun updateLockscreenReserveBelowMediaCard(
     context: android.content.Context,
     enabled: Boolean
@@ -154,6 +167,8 @@ internal enum class LockscreenFeature {
     MULTI_LINE,
     CLOCK_COLLAPSE,
     MUSIC_ISLAND,
+    SURFACE_TRANSITION_ANIMATION,
+    STACKED_CAPSULE,
     ISLAND_GESTURES,
     MEDIA_CARD_TAP,
 }
@@ -169,6 +184,9 @@ internal fun updateLockscreenFeature(
         LockscreenFeature.MULTI_LINE -> profile.copy(multiLineLyrics = enabled)
         LockscreenFeature.CLOCK_COLLAPSE -> profile.copy(clockCollapse = enabled)
         LockscreenFeature.MUSIC_ISLAND -> profile.copy(musicIsland = enabled)
+        LockscreenFeature.SURFACE_TRANSITION_ANIMATION ->
+            profile.copy(surfaceTransitionAnimation = enabled)
+        LockscreenFeature.STACKED_CAPSULE -> profile.copy(stackedCapsule = enabled)
         LockscreenFeature.ISLAND_GESTURES -> profile.copy(islandGestures = enabled)
         LockscreenFeature.MEDIA_CARD_TAP -> profile.copy(mediaCardTitleTap = enabled)
     }
@@ -182,6 +200,7 @@ internal fun updateLockscreenFeature(
         "HmcFeatures",
         "${feature.name}=$enabled stored multi=${stored?.multiLineLyrics} " +
             "clock=${stored?.clockCollapse} island=${stored?.musicIsland} " +
+            "stacked=${stored?.stackedCapsule} " +
             "gestures=${stored?.islandGestures} mediaTap=${stored?.mediaCardTitleTap}"
     )
     // saveDocument only fires the repository callback; the SystemUI side reads the published

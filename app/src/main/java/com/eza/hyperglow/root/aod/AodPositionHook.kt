@@ -23,6 +23,9 @@ import java.util.WeakHashMap
 internal data class ControllerState(
     var lastStockTranslationX: Int? = null,
     var lastStockTranslationY: Float? = null,
+    var lastRequestedX: Int = 0,
+    var lastRequestedY: Float = 0f,
+    var hasRequested: Boolean = false,
     var managedStep: Int = -1,
     var currentManagedDecision: AodClockPlacementDecision? = null,
     var pendingManagedDecision: AodClockPlacementDecision? = null
@@ -47,13 +50,28 @@ internal fun routesToManagedPath(
     pinClockVisible: Boolean
 ): Boolean = !suppressActive && stockWidgetControlActive && !pinClockVisible
 
-/** 冻结时的钉住 Y:锚定值 + 一次性用户偏移(锚定基准不逐帧累积);未冻结原样透传。 */
+/** 冻结时的钉住 Y:直接采用用户设定高度(锚定基准不逐帧累积);未冻结原样透传。 */
 internal fun pinnedClockAppliedY(
     anchorY: Float,
     offsetPx: Int,
     freeze: Boolean,
     requestedY: Float
-): Float = if (freeze) anchorY + offsetPx else requestedY
+): Float = if (freeze) offsetPx.toFloat() else requestedY
+
+/** 反解系统 f = step*vstep - viewTop + mTranslationY,令下一帧 f 恒等于 appliedY。 */
+internal fun pinnedClockBaseTranslation(
+    appliedY: Float,
+    geometry: AodClockGeometry,
+    moveCurrent: Int
+): Float = appliedY + geometry.viewTop -
+    geometry.translationYStep * burnInVerticalStep(geometry.mode, moveCurrent)
+
+/** AOD 刚进入时控制器字段可能尚未完成首帧初始化,此时不能写 mTranslationY。 */
+internal fun aodClockGeometryReady(geometry: AodClockGeometry): Boolean =
+    geometry.baseTranslationY.isFinite() &&
+        geometry.translationYStep.isFinite() &&
+        geometry.translationYStep > 0f &&
+        geometry.viewHeight > 0
 
 /**
  * 由系统防烧屏计数器(mAodMoveCurrent)推出垂直步进,公式与 naturalAodTranslation /
@@ -219,6 +237,7 @@ internal object AodPositionHook {
             lastControllerRef = WeakReference(controller)
         }
         captureTargetView(controller)
+        if (pinClockVisible) schedulePinnedClockApply()
     }
 
     fun renderedTargetBoundsInRoot(root: ViewGroup): AodRenderedClockBounds? {
@@ -343,10 +362,97 @@ internal object AodPositionHook {
 
     fun setIntegralClockPin(active: Boolean) {
         pinClockVisible = active
+        if (active) {
+            schedulePinnedClockApply()
+        } else {
+            cancelPinnedClockApply()
+        }
     }
 
     fun setClockYOffset(px: Int) {
+        if (clockYOffsetPx == px) return
         clockYOffsetPx = px
+        if (pinClockVisible) schedulePinnedClockApply()
+    }
+
+    /**
+     * 钉住开启/偏移变化/新 controller 建立时立即把时钟移到目标高度,不再等下一次
+     * updateTranslation 回调(息屏刚进入时系统可能只回调一次且早于 pin 激活)。
+     */
+    private fun schedulePinnedClockApply() {
+        pinApplyAttempts = 0
+        mainHandler.removeCallbacks(pinApplyRunnable)
+        mainHandler.post(pinApplyRunnable)
+    }
+
+    private fun cancelPinnedClockApply() {
+        pinApplyAttempts = 0
+        mainHandler.removeCallbacks(pinApplyRunnable)
+    }
+
+    private fun applyPinnedClockNow() {
+        if (!pinClockVisible) return
+        val appliedY = clockYOffsetPx.toFloat()
+        val controller = lastControllerRef.get()
+        val target = targetViewRef.get()
+        if (target != null && target.translationY != appliedY) {
+            target.translationY = appliedY
+        }
+        if (controller != null) {
+            val geometry = readClockGeometry(controller)
+            if (geometry != null && aodClockGeometryReady(geometry)) {
+                val moveCurrent = runCatching {
+                    readIntField(controller, "mAodMoveCurrent")
+                }.getOrDefault(0)
+                val baseTarget = pinnedClockBaseTranslation(appliedY, geometry, moveCurrent)
+                val wrote = runCatching {
+                    writeNumberField(controller, "mTranslationY", baseTarget)
+                }.getOrDefault(false)
+                if (target != null && target.translationY != appliedY) {
+                    target.translationY = appliedY
+                }
+                val stored = runCatching { readFloatField(controller, "mTranslationY") }.getOrNull()
+                val key = "y=$appliedY base=${Math.round(baseTarget)} c=$stored w=$wrote"
+                if (key != lastProactivePinKey) {
+                    lastProactivePinKey = key
+                    HookLogger.i(
+                        TAG,
+                        "Pinned clock applied immediately appliedY=$appliedY base=${Math.round(baseTarget)} " +
+                            "controllerY=$stored write=$wrote moveCurrent=$moveCurrent " +
+                            "mViewTop=${geometry.viewTop} mViewHeight=${geometry.viewHeight} " +
+                            "step=${geometry.translationYStep}"
+                    )
+                }
+                val state = synchronized(controllerStates) { controllerStates[controller] }
+                if (state != null) {
+                    val requestedY = if (state.hasRequested) state.lastRequestedY else appliedY
+                    val decision = stockClockDecision(
+                        state.lastRequestedX,
+                        requestedY,
+                        appliedY,
+                        geometry,
+                        zoneChanged = false
+                    )
+                    AodSurfaceController.onStockPositionUpdated(
+                        decision.appliedTranslationX.toFloat(),
+                        decision.appliedTranslationY,
+                        readFodSafeBottom(controller),
+                        decision.clockTop,
+                        decision.clockBottom,
+                        decision.lyricTopSafe,
+                        decision.zone,
+                        false,
+                        false
+                    )
+                }
+                schedulePinSampler(controller)
+                return
+            }
+        }
+        if (pinApplyAttempts < MAX_PIN_APPLY_ATTEMPTS) {
+            pinApplyAttempts++
+            mainHandler.postDelayed(pinApplyRunnable, PIN_APPLY_RETRY_MS)
+        }
     }
 
     /**
@@ -369,7 +475,12 @@ internal object AodPositionHook {
     private var lastRenderedPinKey = ""
     private var lastStockReadbackKey = ""
     private var lastPinPostFrameKey = ""
+    private var lastProactivePinKey = ""
     private var pinSamplerScheduled = false
+    private var pinApplyAttempts = 0
+    private val pinApplyRunnable = Runnable {
+        if (pinClockVisible) applyPinnedClockNow()
+    }
 
     private var lastAnchorResetElapsedMs = Long.MIN_VALUE
 
@@ -381,6 +492,7 @@ internal object AodPositionHook {
         lastManagedPinSkipLogged = false
         lastRenderedPinKey = ""
         lastStockReadbackKey = ""
+        lastProactivePinKey = ""
         // issue #62:记录距上次清锚的间隔,脉冲抖动触发的高频清锚可直接从间隔暴露。
         val now = SystemClock.elapsedRealtime()
         val interval = if (lastAnchorResetElapsedMs == Long.MIN_VALUE) {
@@ -566,6 +678,9 @@ internal object AodPositionHook {
         val geometry = readClockGeometry(controller) ?: return null
         return synchronized(controllerStates) {
             val state = controllerStateFor(controller)
+            state.lastRequestedX = requestedX
+            state.lastRequestedY = requestedY
+            state.hasRequested = true
             state.pendingManagedDecision?.let { pending ->
                 state.pendingManagedDecision = null
                 return@synchronized PositionResolution(pending)
@@ -670,8 +785,8 @@ internal object AodPositionHook {
         // 无锚定值且几何就绪 → 未位移基准 baseTranslationY - viewTop;几何未就绪(AOD 刚进入)
         // → 本帧透传且不播种,宁可晚一帧也不让位移值固化。
         val seed = resolveStockAnchorSeed(state.lastStockTranslationY, geometry)
-        if (seed.anchorY == null) {
-            // 几何未就绪:透传本帧请求,不写任何锚点状态,待下一帧几何可用再锚定。
+        if (seed.anchorY == null && !freeze) {
+            // 几何未就绪且未冻结:透传本帧请求,不写任何锚点状态,待下一帧几何可用再锚定。
             val key = "defer " + Math.round(requestedY)
             if (key != lastPinnedLogKey) {
                 lastPinnedLogKey = key
@@ -686,24 +801,17 @@ internal object AodPositionHook {
                 stockClockDecision(requestedX, requestedY, requestedY, geometry, zoneChanged)
             )
         }
-        val anchorY = seed.anchorY
-        state.lastStockTranslationY = anchorY
-        // 锚定镜像到跨 controller 生命周期持有者(issue #33 建议一)。
+        seed.anchorY?.let { anchor -> state.lastStockTranslationY = anchor }
         inheritedAnchorX = state.lastStockTranslationX
-        inheritedAnchorY = anchorY
-        val appliedY = pinnedClockAppliedY(anchorY, clockYOffsetPx, freeze, requestedY)
+        seed.anchorY?.let { inheritedAnchorY = it }
+        val appliedY = pinnedClockAppliedY(seed.anchorY ?: 0f, clockYOffsetPx, freeze, requestedY)
         if (freeze && appliedY != requestedY) {
-            // 钉住生效现场,仅变化时记录(建议三):请求 Y 持续漂移而应用 Y 被钉住。
-            // 附锚点来源与原始几何(issue #66 定性需求:区分 inherited/natural_baseline 与
-            // 几何取值,验证锚点是否仍可能来自位移后的值)。
-            val key = "a=" + Math.round(anchorY) + " o=" + clockYOffsetPx +
-                " s=" + seed.source
+            val key = "o=" + clockYOffsetPx + " a=" + Math.round(seed.anchorY ?: 0f)
             if (key != lastPinnedLogKey) {
                 lastPinnedLogKey = key
                 HookLogger.i(
                     TAG,
-                    "Stock clock pinned anchorY=$anchorY appliedY=$appliedY " +
-                        "requestedY=$requestedY offset=$clockYOffsetPx " +
+                    "Stock clock fixedY=${clockYOffsetPx} appliedY=$appliedY requestedY=$requestedY " +
                         "source=${seed.source} natural=${geometry.baseTranslationY - geometry.viewTop} " +
                         "mViewTop=${geometry.viewTop} mViewHeight=${geometry.viewHeight} " +
                         "step=${geometry.translationYStep} base=${geometry.baseTranslationY}"
@@ -812,37 +920,30 @@ internal object AodPositionHook {
             var afterController: Float? = null
             var fieldDesc: String? = null
             if (controller != null) {
-                runCatching {
-                    val field = requireField(controller, "mTranslationY")
-                    beforeController = runCatching { readNumericField(controller, field).toFloat() }.getOrNull()
-                    // 反解 f = appliedY 所需的 mTranslationY 基准值。系统步进来自 controller
-                    // 的 mAodMoveCurrent 计数器(naturalAodTranslation 同款),垂直步进按
-                    // mode 取 halfStep/3(mode0) 或 halfStep(mode2/3);缺几何时退化为
-                    // 直接写 appliedY(对应 verticalStep 项为 0 的旧行为)。
-                    val verticalStep = if (geometry != null) {
+                if (geometry == null || !aodClockGeometryReady(geometry)) {
+                    // 控制器首帧几何未初始化:先只钉渲染视图,字段写入推迟到主动重试。
+                    fieldDesc = "geometry-pending"
+                } else {
+                    runCatching {
+                        val field = requireField(controller, "mTranslationY")
+                        beforeController = runCatching { readNumericField(controller, field).toFloat() }.getOrNull()
                         val moveCurrent =
                             runCatching { readIntField(controller, "mAodMoveCurrent") }
                                 .getOrDefault(0)
-                        burnInVerticalStep(geometry.mode, moveCurrent)
-                    } else {
-                        0
-                    }
-                    val baseTarget = if (geometry != null) {
-                        appliedY + geometry.viewTop - geometry.translationYStep * verticalStep
-                    } else {
-                        appliedY
-                    }
-                    val wrote = writeNumberField(controller, "mTranslationY", baseTarget)
-                    afterController = runCatching { readNumericField(controller, field).toFloat() }.getOrNull()
-                    fieldDesc = field.declaringClass.name + "#" + field.name +
-                        " type=" + field.type.name +
-                        " final=" + java.lang.reflect.Modifier.isFinal(field.modifiers) +
-                        " base=" + Math.round(baseTarget) +
-                        " vstep=" + verticalStep +
-                        " write=" + (if (!wrote) "unsupported" else if (afterController != null &&
-                            kotlin.math.abs(afterController!! - baseTarget) < 0.5f
-                        ) "ok" else "noop")
-                }.onFailure { fieldDesc = "err=" + it.javaClass.simpleName + ":" + it.message }
+                        val verticalStep = burnInVerticalStep(geometry.mode, moveCurrent)
+                        val baseTarget = pinnedClockBaseTranslation(appliedY, geometry, moveCurrent)
+                        val wrote = writeNumberField(controller, "mTranslationY", baseTarget)
+                        afterController = runCatching { readNumericField(controller, field).toFloat() }.getOrNull()
+                        fieldDesc = field.declaringClass.name + "#" + field.name +
+                            " type=" + field.type.name +
+                            " final=" + java.lang.reflect.Modifier.isFinal(field.modifiers) +
+                            " base=" + Math.round(baseTarget) +
+                            " vstep=" + verticalStep +
+                            " write=" + (if (!wrote) "unsupported" else if (afterController != null &&
+                                kotlin.math.abs(afterController!! - baseTarget) < 1f
+                            ) "ok" else "noop")
+                    }.onFailure { fieldDesc = "err=" + it.javaClass.simpleName + ":" + it.message }
+                }
             }
             if (live.translationY != appliedY) live.translationY = appliedY
             // 与写入同一线程立即回读,消除跨线程时序误判(写发生在主线程,回读亦须同线程)。
@@ -982,6 +1083,8 @@ internal object AodPositionHook {
     private const val PIN_POST_FRAME_DELAY_MS = 32L
     // pin 期间的低频采样间隔(issue #66):2s 一行,绕开值去重,覆盖漂移时间窗。
     private const val PIN_SAMPLE_INTERVAL_MS = 2000L
+    private const val PIN_APPLY_RETRY_MS = 16L
+    private const val MAX_PIN_APPLY_ATTEMPTS = 180
     private const val TAG = "AodPositionHook"
 }
 

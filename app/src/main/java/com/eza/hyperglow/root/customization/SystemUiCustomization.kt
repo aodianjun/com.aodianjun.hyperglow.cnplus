@@ -110,6 +110,8 @@ internal object SystemUiCustomizationValidator {
                 lyricGlassFont = rawLockscreen.lyricGlassFont,
                 clockCollapse = rawLockscreen.clockCollapse,
                 musicIsland = rawLockscreen.musicIsland,
+                surfaceTransitionAnimation = rawLockscreen.surfaceTransitionAnimation,
+                stackedCapsule = rawLockscreen.stackedCapsule,
                 islandGestures = rawLockscreen.islandGestures,
                 mediaCardTitleTap = rawLockscreen.mediaCardTitleTap,
                 islandProgressGlow = rawLockscreen.islandProgressGlow,
@@ -135,12 +137,22 @@ internal object SystemUiCustomizationValidator {
         } else {
             rawLockscreen
         }
+        val alignedAod = if (rawAod.aodAlignLockscreenLayout) {
+            rawAod.copy(
+                anchor = linkedLockscreen.anchor,
+                widthFraction = linkedLockscreen.widthFraction,
+                maxHeightFraction = linkedLockscreen.maxHeightFraction,
+                verticalBias = linkedLockscreen.verticalBias
+            )
+        } else {
+            rawAod
+        }
         val profiles = linkedMapOf(
             SceneCompiler.SURFACE_LOCKSCREEN to validateProfile(
                 SceneCompiler.SURFACE_LOCKSCREEN,
                 linkedLockscreen
             ),
-            SceneCompiler.SURFACE_AOD to validateProfile(SceneCompiler.SURFACE_AOD, rawAod)
+            SceneCompiler.SURFACE_AOD to validateProfile(SceneCompiler.SURFACE_AOD, alignedAod)
         )
         return SceneCompiler.finalizeCompiled(
             configuration.copy(
@@ -190,6 +202,7 @@ internal object SystemUiCustomizationValidator {
         return profile.copy(
             surface = surface,
             anchor = profile.anchor.takeIf { it in ANCHORS } ?: "below_stock_clock",
+            aodAlignLockscreenLayout = profile.aodAlignLockscreenLayout,
             widthFraction = profile.widthFraction.coerceIn(0.4f, 1f),
             maxHeightFraction = profile.maxHeightFraction.coerceIn(
                 0.15f,

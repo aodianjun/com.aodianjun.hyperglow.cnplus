@@ -37,6 +37,8 @@ object SceneCompiler {
                 multiLineLyrics = baseLockscreenSource.multiLineLyrics,
                 clockCollapse = baseLockscreenSource.clockCollapse,
                 musicIsland = baseLockscreenSource.musicIsland,
+                surfaceTransitionAnimation = baseLockscreenSource.surfaceTransitionAnimation,
+                stackedCapsule = baseLockscreenSource.stackedCapsule,
                 islandGestures = baseLockscreenSource.islandGestures,
                 mediaCardTitleTap = baseLockscreenSource.mediaCardTitleTap,
                 islandProgressGlow = baseLockscreenSource.islandProgressGlow,
@@ -100,6 +102,8 @@ object SceneCompiler {
                 lyricGlassFont = lockscreenSource.lyricGlassFont,
                 clockCollapse = lockscreenSource.clockCollapse,
                 musicIsland = lockscreenSource.musicIsland,
+                surfaceTransitionAnimation = lockscreenSource.surfaceTransitionAnimation,
+                stackedCapsule = lockscreenSource.stackedCapsule,
                 islandGestures = lockscreenSource.islandGestures,
                 mediaCardTitleTap = lockscreenSource.mediaCardTitleTap,
                 islandProgressGlow = lockscreenSource.islandProgressGlow,
@@ -109,7 +113,17 @@ object SceneCompiler {
                 islandProgressStyle = lockscreenSource.islandProgressStyle
             ) ?: lockscreenSource
         )
-        val aod = compileProfile(SURFACE_AOD, aodSource)
+        val alignedAodSource = if (aodSource.aodAlignLockscreenLayout) {
+            aodSource.copy(
+                anchor = lockscreen.anchor,
+                widthFraction = lockscreen.widthFraction,
+                maxHeightFraction = lockscreen.maxHeightFraction,
+                verticalBias = lockscreen.verticalBias
+            )
+        } else {
+            aodSource
+        }
+        val aod = compileProfile(SURFACE_AOD, alignedAodSource)
         val base = CompiledCustomization(
             version = CURRENT_CUSTOMIZATION_VERSION,
             revision = 0L,
@@ -180,7 +194,7 @@ object SceneCompiler {
 
     fun safeAodProfile(): SurfaceProfile = SurfaceProfile(
         enabled = true,
-        maxHeightFraction = 0.42f,
+        maxHeightFraction = 0.30f,
         widgets = listOf(WidgetSpec("lyrics"))
     )
 
@@ -256,15 +270,13 @@ object SceneCompiler {
             surface = surface,
             enabled = profile.enabled,
             anchor = profile.anchor.takeIf { it in ANCHORS } ?: "below_stock_clock",
+            aodAlignLockscreenLayout = profile.aodAlignLockscreenLayout,
             aodClockFollow = profile.aodClockFollow,
             widthFraction = profile.widthFraction.coerceIn(0.4f, 1f),
-            maxHeightFraction = if (aod) {
-                // 息屏不渲染卡片背景,高度档位没有视觉意义,固定到最小档(0.3):
-                // 歌词块尽量贴合内容,摆放只由纵向位置(anchor/verticalBias)控制。
-                AOD_FIXED_MAX_HEIGHT_FRACTION
-            } else {
-                profile.maxHeightFraction.coerceIn(0.15f, 0.8f)
-            },
+            maxHeightFraction = profile.maxHeightFraction.coerceIn(
+                0.15f,
+                if (aod) 0.9f else 0.8f
+            ),
             verticalBias = profile.verticalBias.coerceIn(0f, 1f),
             collisionPolicy = profile.collisionPolicy.takeIf { it in COLLISION_POLICIES } ?: "avoid",
             widgets = supportedWidgets,
@@ -388,6 +400,8 @@ object SceneCompiler {
             // 时钟收缩只在多行歌词栈启用时才有意义(2026-11-27).
             clockCollapse = profile.multiLineLyrics && (profile.clockCollapse ?: true),
             musicIsland = profile.musicIsland ?: profile.multiLineLyrics,
+            surfaceTransitionAnimation = profile.surfaceTransitionAnimation,
+            stackedCapsule = profile.stackedCapsule,
             islandGestures = profile.islandGestures ?: profile.multiLineLyrics,
             mediaCardTitleTap = profile.mediaCardTitleTap ?: profile.multiLineLyrics,
             islandProgressGlow = profile.islandProgressGlow,

@@ -66,6 +66,9 @@ data class CustomizationDocument(
 data class SurfaceProfile(
     val enabled: Boolean = true,
     val anchor: String = "below_stock_clock",
+    /** 息屏画布几何是否跟随锁屏歌词(宽度/高度/纵向位置)。仅 AOD profile 使用。 */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val aodAlignLockscreenLayout: Boolean = false,
     /** 时钟跟随模式:true=实时跟随实际时钟位置定位歌词;false=锚定防抖(默认,避免时钟振荡导致歌词跳动)。仅作旧版迁移载体,运行时以 aod_render prefs 的 aod_clock_follow 为准。 */
     val aodClockFollow: Boolean = false,
     val widthFraction: Float = 0.88f,
@@ -324,6 +327,12 @@ data class SurfaceProfile(
     val clockCollapse: Boolean? = null,
     /** 锁屏胶囊总开关(媒体 + 通知);null = 跟随 [multiLineLyrics]。 */
     val musicIsland: Boolean? = null,
+    /** 息屏↔锁屏歌词过渡动画:保留在唱歌词平滑移动,其余内容渐隐/渐显。默认开。 */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val surfaceTransitionAnimation: Boolean = true,
+    /** HMC 堆叠胶囊:小胶囊叠在主胶囊后方(HMC style=stack),关=横向排列。默认关。 */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val stackedCapsule: Boolean = false,
     /** 岛的上拉/下拉/点按手势;null = 跟随 [multiLineLyrics]。 */
     val islandGestures: Boolean? = null,
     /** 媒体卡标题点击播放/暂停;null = 跟随 [multiLineLyrics]。 */
@@ -487,7 +496,12 @@ data class CompiledCustomization(
      * 由 `AodRenderPreferences.lockscreenCardPlacement` 下发；[lockscreenReserveBelowMediaCard]
      * 仅作为旧版本布尔值的兼容镜像保留。
      */
-    val lockscreenCardPlacement: String = "clock"
+    val lockscreenCardPlacement: String = "clock",
+    /**
+     * 材质跟随 HyperLight:App 端运行时开关,随配置下发到 SystemUI。开启后锁屏单行歌词卡与
+     * 胶囊/岛改由 HyperLight 柔光玻璃的统一参数经系统 Bionics 渲染;默认关闭,关闭时使用本地材质。
+     */
+    val hyperLightGlassSync: Boolean = false
 )
 
 @Serializable
@@ -495,6 +509,9 @@ data class CompiledSurfaceProfile(
     val surface: String,
     val enabled: Boolean,
     val anchor: String,
+    /** 息屏几何跟随锁屏开关,由 [SurfaceProfile.aodAlignLockscreenLayout] 编译。 */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val aodAlignLockscreenLayout: Boolean = false,
     /** 时钟跟随模式:true=实时跟随实际时钟;false=锚定防抖。由 SurfaceProfile.aodClockFollow 编译而来,RuntimeCustomization.loadCompiled 会以 aod_render prefs 的 aod_clock_follow 覆盖。 */
     val aodClockFollow: Boolean = false,
     val widthFraction: Float,
@@ -568,6 +585,12 @@ data class CompiledSurfaceProfile(
     val clockCollapse: Boolean = false,
     /** 胶囊总开关(媒体 + 通知),由 [SurfaceProfile.musicIsland] 编译。 */
     val musicIsland: Boolean = false,
+    /** 息屏↔锁屏歌词过渡动画,由 [SurfaceProfile.surfaceTransitionAnimation] 编译。 */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val surfaceTransitionAnimation: Boolean = true,
+    /** HMC 堆叠胶囊样式,由 [SurfaceProfile.stackedCapsule] 编译。 */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val stackedCapsule: Boolean = false,
     /** 岛手势开关,由 [SurfaceProfile.islandGestures] 编译。 */
     val islandGestures: Boolean = false,
     /** 媒体卡标题点击开关,由 [SurfaceProfile.mediaCardTitleTap] 编译。 */

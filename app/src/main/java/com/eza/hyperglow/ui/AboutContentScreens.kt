@@ -40,10 +40,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.eza.hyperglow.BuildConfig
 import com.eza.hyperglow.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -184,6 +186,85 @@ private fun markdownSections(lines: List<MarkdownLine>): List<List<MarkdownLine>
         sections.last() += line
     }
     return sections
+}
+
+@Composable
+internal fun WhatsNewScreen(
+    previousVersion: UpdateNoticePreferences.RecordedVersion?,
+    onBack: () -> Unit,
+    onQuickJump: (UpdateQuickJumpTarget) -> Unit
+) {
+    val points = UpdateNoticeCatalog.points
+    val jumps = UpdateNoticeCatalog.quickJumps
+    AboutContentScaffold(title = stringResource(R.string.title_whats_new), onBack = onBack) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = contentListPadding(innerPadding)
+        ) {
+            item {
+                SettingsCard {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                    ) {
+                        Text(
+                            text = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = updateNoticeSummaryText(previousVersion),
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                }
+            }
+            if (jumps.isNotEmpty()) {
+                item {
+                    SmallTitle(text = stringResource(R.string.update_notice_quick_jump_title))
+                }
+                item {
+                    SettingsCard {
+                        jumps.forEach { jump ->
+                            ArrowPreference(
+                                title = stringResource(jump.labelRes),
+                                onClick = { onQuickJump(jump.target) }
+                            )
+                        }
+                    }
+                }
+            }
+            item {
+                SmallTitle(text = stringResource(R.string.update_notice_points_title))
+            }
+            items(points) { point ->
+                SettingsCard {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Text(
+                            text = stringResource(point.titleRes),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = stringResource(point.summaryRes),
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

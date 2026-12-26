@@ -15,6 +15,7 @@ import com.eza.hyperglow.root.HookLogger
 import com.eza.hyperglow.root.capability.XiaomiCapabilityResolver
 import com.eza.hyperglow.root.lockscreen.RaiseToAodController
 import com.eza.hyperglow.root.lockscreen.LockscreenEditorGestureController
+import com.eza.hyperglow.root.material.HyperLightGlass
 import com.eza.hyperglow.root.customization.CompiledCustomizationBundleCodec
 import com.eza.hyperglow.root.customization.CompiledCustomizationBundleCodec.WirePayload
 import java.util.IdentityHashMap
@@ -406,6 +407,8 @@ internal class SystemUiLyricProjection(
         setDiagnosticLogging(configuration.diagnosticLogging)
         setRaiseToAod(configuration.raiseToAod)
         setSuppressLockscreenEditorLongPress(configuration.suppressLockscreenEditorLongPress)
+        // 「材质跟随 HyperLight」总闸(默认关闭):开关随配置下发,卡与胶囊/岛共用。
+        HyperLightGlass.setSyncEnabled(configuration.hyperLightGlassSync)
         val current = latestConfiguration
         if (current != null && current.revision == configuration.revision &&
             current.hash == configuration.hash

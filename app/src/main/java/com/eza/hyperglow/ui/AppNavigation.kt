@@ -46,6 +46,13 @@ internal sealed interface AppRoute : NavKey {
     @Serializable
     data object Help : AppRoute
 
+    /** 本次更新:对比上次安装版本的更新点与快捷跳转。 */
+    @Serializable
+    data class WhatsNew(
+        val previousVersionName: String? = null,
+        val previousVersionCode: Int = -1
+    ) : AppRoute
+
     @Serializable
     data object Changelog : AppRoute
 

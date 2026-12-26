@@ -58,7 +58,13 @@ import com.eza.hyperglow.root.transition.LinkageTransitionCoordinator
 import com.eza.hyperglow.root.transition.TransitionRect
 import com.eza.hyperglow.root.transition.animateLinkageView
 import com.eza.hyperglow.root.transition.fadeOutLinkageView
+import com.eza.hyperglow.root.transition.LinkageLineSnapshot
+import com.eza.hyperglow.root.transition.LinkageGlyphOnScreen
+import com.eza.hyperglow.root.transition.SurfaceAlignmentAnchor
+import com.eza.hyperglow.root.transition.captureViewRect
+import com.eza.hyperglow.root.transition.fadeInLinkageView
 import com.eza.hyperglow.root.transition.presentationRectInWindow
+import com.eza.hyperglow.root.transition.viewRectOnScreen
 import com.eza.hyperglow.root.transition.resetLinkageView
 import com.eza.hyperglow.root.transition.transitionRectInWindow
 import com.eza.hyperglow.root.surface.PlacementEngine
@@ -148,6 +154,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
     private var lastPanelOpen = false
     private var lastPanelProbe = ""
     private var lastVisibleSnapshot: LyricSnapshot? = null
+    private var lastPresentationVisible = false
     private var retainedMediaSnapshot: LyricSnapshot? = null
     private var retentionAnchor: LyricRetentionAnchor? = null
     private val pauseLingerExpiry = object : Runnable {
@@ -190,6 +197,9 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
     private val settledRectTracker = LockscreenSettledRectTracker(REVERSE_ANCHOR_QUIET_PERIOD_MS)
     private var reverseAnchorGateActive = false
     private var reverseExpectedRect: LockscreenSceneRect? = null
+    /** Last real notification-card obstacle measured while visible; reused across wake settling. */
+    private var lastStableNotificationObstacleTop = -1
+    private val NOTIFICATION_OBSTACLE_WAKE_JITTER_PX = 24
     private var freshnessGeneration = -1L
     private val observedViews = ArrayList<View>(4)
     private val refreshGate = LatestFrameRequestGate()
@@ -435,6 +445,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         }
         latestSnapshot = null
         lastVisibleSnapshot = null
+        lastPresentationVisible = false
         retainedMediaSnapshot = null
         retentionAnchor = null
         islandSnapshot = null
@@ -453,6 +464,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
     override fun onLyricProjectionStale() {
         latestSnapshot = null
         lastVisibleSnapshot = null
+        lastPresentationVisible = false
         retainedMediaSnapshot = null
         retentionAnchor = null
         cancelPauseLingerExpiry()
@@ -494,6 +506,8 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         reRegisterGeneration = -1
         FingerprintHider.setEnabled(configuration.hideFingerprint)
         val receivedLock = configuration.profiles[SceneCompiler.SURFACE_LOCKSCREEN]
+        // 「堆叠胶囊」是 HMC 自身配置(style row/stack),文档变更即推给运行时,不等下一帧刷新。
+        MiniPlayerRuntime.setStackedCapsule(receivedLock?.stackedCapsule == true)
         // 诊断留痕:与 AodSurfaceController 同款,确认锁屏控制器收到配置及收到的档位。
         HookLogger.w(
             TAG,
@@ -501,8 +515,9 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
                 "lockAnim=${receivedLock?.animation} " +
                 "lockGlow=${receivedLock?.glow} " +
                 "lockHmc=${receivedLock?.multiLineLyrics}/${receivedLock?.clockCollapse}/" +
-                "${receivedLock?.musicIsland}/${receivedLock?.islandGestures}/" +
-                "${receivedLock?.mediaCardTitleTap} rtNull=${runtimeProfile == null}"
+                "${receivedLock?.musicIsland}/${receivedLock?.stackedCapsule}/" +
+                "${receivedLock?.islandGestures}/${receivedLock?.mediaCardTitleTap} " +
+                "rtNull=${runtimeProfile == null}"
         )
         // 「暂停时显示歌曲信息、歌词」关闭(或驻留时长已过)时,丢弃暂停驻留快照并立即隐藏,
         // 与 AOD 侧同一语义:开关切换立即生效,不等下一条暂停边。
@@ -680,6 +695,11 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
             HookLogger.i(TAG, "Reverse anchor stable mode=$anchorMode rect=$rect")
         }
         val visible = baseVisible && anchorReady
+        lastPresentationVisible = visible
+        if (!visibilityInputs.keyguardShowing) {
+            lastStableNotificationObstacleTop = -1
+            LinkageTransitionCoordinator.onKeyguardHidden()
+        }
         val stack = readField(controller, "notificationStackScrollLayout") as? ViewGroup
         val header = stack?.let { findMediaHeader(it, requireVisible = true) }
         // HMC reads the card's presence, not its visibility: while its pill replaces the card,
@@ -729,6 +749,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         // HMC 运行时由 enableForModule 常开,用户关掉「胶囊」时必须把开关传过去,
         // 否则锁屏/状态栏的媒体胶囊与通知岛仍会出现,且 OEM 媒体卡被继续压着(2026-12-02)。
         MiniPlayerRuntime.setModuleWanted(islandProfile.musicIsland == true)
+        MiniPlayerRuntime.setStackedCapsule(islandProfile.stackedCapsule)
         val islandInteractive = visibilityInputs.keyguardShowing &&
             !visibilityInputs.bouncerShowing &&
             host.display?.state == Display.STATE_ON
@@ -903,6 +924,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
                 lastRenderContent = renderContent
                 lastRenderedProfile = renderProfile
             }
+            publishActiveLineAnchor()
             if (!wasVisible && !handoffActive) {
                 animateFrom(
                     source = null,
@@ -1387,13 +1409,38 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         // 通知卡/焦点卡真正显示在屏幕上时仍然是障碍;底部的小胶囊/胶囊行不算,
         // 这样歌词才能沉到胶囊行上方,但不会盖住通知卡/焦点卡(2026-12-02)。
         // 通知卡按全局可见矩形取顶边:折叠/移进胶囊行的布局坐标会骗人。
-        val hmcCardObstacleTop = if (hmcReachBottom) {
+        val liveObstacleTop = if (hmcReachBottom) {
             listOfNotNull(
                 resolveVisibleNotificationCardTop(host, notesStack),
                 focusCardTop
             ).filter { it >= clockBottom + margin }.minOrNull()
         } else {
             null
+        }
+        val wakeHandoffActive = reverseAnchorGateActive || handoffActive
+        val stableObstacleUsable = hmcReachBottom &&
+            notesStack != null && notesStack.childCount > 0 &&
+            lastStableNotificationObstacleTop >= clockBottom + margin
+        val liveWithinWakeJitter = liveObstacleTop != null &&
+            stableObstacleUsable &&
+            kotlin.math.abs(liveObstacleTop - lastStableNotificationObstacleTop) <=
+                NOTIFICATION_OBSTACLE_WAKE_JITTER_PX
+        if (liveObstacleTop != null && liveObstacleTop >= clockBottom + margin &&
+            !(wakeHandoffActive && liveWithinWakeJitter)
+        ) {
+            lastStableNotificationObstacleTop = liveObstacleTop
+        }
+        // On wake the stock notification stack fades its rows back in over ~1 s. During that
+        // window the rows are invisible or still offset by a few px, which made the card fall
+        // to the bottom / land slightly below its settled row. While handing off/waking, keep
+        // the obstacle measured before sleep when the live obstacle is missing or only within
+        // wake-animation jitter; a real notification layout change still wins.
+        val useRememberedObstacle = wakeHandoffActive && stableObstacleUsable &&
+            (liveObstacleTop == null || liveWithinWakeJitter)
+        val hmcCardObstacleTop = if (useRememberedObstacle) {
+            lastStableNotificationObstacleTop
+        } else {
+            liveObstacleTop
         }
         // lyricLineLimit=0 时估算值是 +∞:先按屏高收敛,避免 Int 溢出成负数。
         val estimatedSceneHeightPx = estimatedLockscreenSceneHeight(profile, density, fontScale)
@@ -2357,6 +2404,16 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
                 card.isLongClickable = false
                 card.isFocusable = false
                 card.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                // HyperLight 柔光玻璃的承载层:位于卡片背景之下;HyperLight 生效且材质是玻璃档位时
+                // 由它按 HyperLight 的参数画这块圆角玻璃(见 AdaptiveLyricCardBackgroundView),
+                // 否则保持 GONE,走本地材质。
+                val cardGlassView = View(context).also { glass ->
+                    glass.visibility = View.GONE
+                    glass.isClickable = false
+                    glass.isFocusable = false
+                    glass.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    card.addView(glass, FrameLayout.LayoutParams(0, 0))
+                }
                 cardBackgroundView = AdaptiveLyricCardBackgroundView(context).also { background ->
                     background.visibility = View.GONE
                     background.isClickable = false
@@ -2369,6 +2426,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
                     )
+                    background.attachGlass(cardGlassView)
                 }
                 lyricCanvas = AodLyricCanvasView(
                     context,
@@ -2603,6 +2661,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         progressView = null
         latestSnapshot = null
         lastVisibleSnapshot = null
+        lastPresentationVisible = false
         retainedMediaSnapshot = null
         retentionAnchor = null
         stockMediaPlayerObserved = false
@@ -2630,16 +2689,26 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         transitionFailedHidden = false
         settledRectTracker.clear()
         reverseExpectedRect = null
+        lastStableNotificationObstacleTop = -1
         controllerRef.clear()
         rootRef.clear()
         hostRef.clear()
+        SurfaceAlignmentAnchor.clearLockscreenActiveLine()
+    }
+
+    /** The view that currently owns the lyric scene: the multi-line stack or the single card. */
+    private fun activeSceneView(): View? {
+        val multi = (lastRenderedProfile ?: currentLockscreenProfile()).multiLineLyrics
+        return if (multi) stackView else sceneCard
     }
 
     override fun transitionRectInWindow(): TransitionRect? =
-        if (reverseAnchorGateActive) null else transitionRectInWindow(sceneCard)
+        if (reverseAnchorGateActive) null else transitionRectInWindow(activeSceneView())
+
+    override fun isTransitionTargetReady(): Boolean = !reverseAnchorGateActive
 
     override fun presentationRectInWindow(): TransitionRect? =
-        presentationRectInWindow(sceneCard)
+        presentationRectInWindow(activeSceneView())
 
     override fun setSceneRole(role: LinkageSceneRole) {
         if (sceneRole == role) return
@@ -2655,9 +2724,11 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         lyricCanvas?.setHandoffActive(active)
         val reverse = active && sceneRole == LinkageSceneRole.TRANSITION_TARGET
         if (reverse) {
+            stackView?.settleForHandoff()
             reverseExpectedRect = settledRectTracker.settledRect(SystemClock.elapsedRealtime())
             reverseAnchorGateActive = true
             reverseAnchorGate.start(SystemClock.elapsedRealtime(), reverseExpectedRect)
+            surface?.alpha = 0f
             surface?.visibility = View.INVISIBLE
             sceneCard?.visibility = View.INVISIBLE
             lyricCanvas?.visibility = View.INVISIBLE
@@ -2679,6 +2750,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         token: Long,
         onComplete: (Long) -> Unit
     ) {
+        surface?.let { if (it.alpha != 1f) it.alpha = 1f }
         animateLinkageView(
             view = sceneCard,
             source = source,
@@ -2697,12 +2769,89 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
     }
 
     override fun fadeOut(durationMs: Long) {
-        fadeOutLinkageView(sceneCard, durationMs)
+        fadeOutLinkageView(surface, durationMs)
+    }
+
+    override fun fadeIn(durationMs: Long, token: Long, onComplete: (Long) -> Unit) {
+        fadeInLinkageView(surface, durationMs, token, onComplete)
+    }
+
+    private fun activeLineView(): View? {
+        val multi = (lastRenderedProfile ?: currentLockscreenProfile()).multiLineLyrics
+        return if (multi) stackView else lyricCanvas
+    }
+
+    override fun captureActiveLineSnapshot(): LinkageLineSnapshot? {
+        val view = activeLineView() ?: return null
+        val bounds = when (view) {
+            is HmcLyricStackView -> view.activeLineBoundsInView()
+            is AodLyricCanvasView -> view.activeLineBoundsInView()
+            else -> null
+        } ?: return null
+        return captureViewRect(view, bounds)
+    }
+
+    override fun activeLineCount(): Int {
+        val view = activeLineView() ?: return 0
+        return when (view) {
+            is HmcLyricStackView -> view.activeLineCount()
+            is AodLyricCanvasView -> view.activeLineCount()
+            else -> 0
+        }
+    }
+
+    override fun isActiveLineSettled(): Boolean {
+        val view = activeLineView() ?: return false
+        return view !is HmcLyricStackView || view.isActiveLineSettled()
+    }
+
+    override fun activeLineGlyphsOnScreen(): List<LinkageGlyphOnScreen>? {
+        val view = activeLineView() ?: return null
+        val local = when (view) {
+            is HmcLyricStackView -> view.activeLineGlyphsInView()
+            is AodLyricCanvasView -> view.activeLineGlyphsInView()
+            else -> null
+        } ?: return null
+        val result = ArrayList<LinkageGlyphOnScreen>(local.size)
+        for (glyph in local) {
+            val rect = viewRectOnScreen(view, glyph.rect) ?: return null
+            result += LinkageGlyphOnScreen(glyph.char, rect)
+        }
+        return result
+    }
+
+    override fun activeLineRectOnScreen(): TransitionRect? {
+        // The handoff overlay starts while the destination surface is still held invisible
+        // behind the reverse-anchor gate; the stack keeps a valid laid-out geometry, so do not
+        // reject hidden surfaces here or wake transitions wait ~300ms before showing the line.
+        val view = activeLineView() ?: return null
+        val bounds = when (view) {
+            is HmcLyricStackView -> view.activeLineBoundsInView()
+            is AodLyricCanvasView -> view.activeLineBoundsInView()
+            else -> null
+        } ?: return null
+        return viewRectOnScreen(view, bounds)
+    }
+
+    override fun overlayHost(): ViewGroup? = rootRef.get() ?: hostRef.get()
+
+    override fun isPresentationVisible(): Boolean = lastPresentationVisible
+
+    /** Keep AOD's align-to-lockscreen target on the row that is actually being sung. */
+    private fun publishActiveLineAnchor() {
+        val view = activeLineView() ?: return
+        val bounds = when (view) {
+            is HmcLyricStackView -> view.activeLineBoundsInView()
+            is AodLyricCanvasView -> view.activeLineBoundsInView()
+            else -> null
+        } ?: return
+        SurfaceAlignmentAnchor.updateLockscreenActiveLine(viewRectOnScreen(view, bounds))
     }
 
     override fun resetTransition() {
         clearReverseAnchorGate()
         transitionFailedHidden = false
+        resetLinkageView(surface)
         resetLinkageView(sceneCard)
         resetLinkageView(lyricCanvas)
         resetLinkageView(cardBackgroundView)
@@ -2716,6 +2865,44 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
 
     override fun applyTransitionSnapshot(snapshot: LyricSnapshot) {
         onLyricSnapshot(snapshot)
+        // Coordinator samples the destination active-line geometry/glyphs immediately after
+        // this call, before refreshCurrent's visible-frame layout runs. Push the frozen
+        // snapshot into the stack/canvas synchronously or the overlay target still has the
+        // previous line's layout and the handoff lands on the wrong row.
+        val profile = currentLockscreenProfile()
+        if (profile.multiLineLyrics) {
+            stackView?.let { stack ->
+                // refreshCurrent will reposition the stack once the surface becomes visible.
+                // Do the same sizing/layout now so the overlay destination boxes match the
+                // real stack (otherwise the glyph animation runs against stale rows/width
+                // and live-refresh rejects the shifted rect, freezing the karaoke progress).
+                positionStackForHandoff(profile)
+                stack.setSnapshot(snapshot, profile)
+                stack.settleForHandoff()
+                stack.invalidate()
+            }
+        } else {
+            lyricCanvas?.setContent(snapshot.toAodCanvasContent(profile, duet = true))
+        }
+    }
+
+    private fun positionStackForHandoff(profile: CompiledSurfaceProfile) {
+        if (!profile.multiLineLyrics) return
+        val stack = stackView ?: return
+        val controller = controllerRef.get() ?: return
+        val host = hostRef.get() ?: return
+        val container = surface ?: return
+        positionStack(controller, host, container, stack)
+        val lp = stack.layoutParams as? FrameLayout.LayoutParams ?: return
+        val width = lp.width.coerceAtLeast(1)
+        val height = lp.height.coerceAtLeast(1)
+        stack.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
+        )
+        val left = lp.leftMargin
+        val top = lp.topMargin
+        stack.layout(left, top, left + width, top + height)
     }
 
     private fun lockscreenProfile() =
@@ -2735,7 +2922,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
             "profileAnim=${profile.animation} profileGlow=${profile.glow} " +
             "snapAnim=${snapshot.animationMode} snapGlow=${snapshot.glowMode} " +
             "hmc=${profile.multiLineLyrics}/${profile.clockCollapse}/${profile.musicIsland}/" +
-            "${profile.islandGestures}/${profile.mediaCardTitleTap}"
+            "${profile.stackedCapsule}/${profile.islandGestures}/${profile.mediaCardTitleTap}"
         if (key == lastRenderProbeKey) return
         lastRenderProbeKey = key
         HookLogger.w(TAG, "Render profile probe: $key")

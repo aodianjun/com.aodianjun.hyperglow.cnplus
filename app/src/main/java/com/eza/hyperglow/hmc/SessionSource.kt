@@ -5,6 +5,7 @@ import com.eza.hyperglow.hmc.HmcGen
 import com.eza.hyperglow.hmc.HmcXp
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 
@@ -129,11 +130,59 @@ internal class SessionSource(
         liveMetadata = c?.metadata
         liveFor = c?.sessionToken
     }
+    /** The session the capsule currently shows; kept across refreshes when several play. */
+    private var selectedToken: MediaSession.Token? = null
+
+    private fun activeSessions(): List<MediaController> =
+        runCatching { sessions?.getActiveSessions(null).orEmpty() }.getOrDefault(emptyList())
+
+    /** Every usable media session in system order (used to cycle cards from the capsule). */
+    private fun usableSessions(): List<MediaController> {
+        val active = activeSessions()
+        val out = ArrayList<MediaController>(active.size)
+        val seen = HashSet<MediaSession.Token>()
+        for (c in active) {
+            val token = c.sessionToken ?: continue
+            if (!seen.add(token)) continue
+            if (isUsable(c)) out += c
+        }
+        return out
+    }
+
     internal fun chooseController(): MediaController? {
         val platform = HmcMain.miniPlayerSession()
-        if (platform != null && isUsable(platform)) return platform
-        val active = runCatching { sessions?.getActiveSessions(null).orEmpty() }.getOrDefault(emptyList())
-        return active.firstOrNull(::isUsable)
+        if (platform != null && isUsable(platform)) {
+            selectedToken = platform.sessionToken
+            return platform
+        }
+        val active = activeSessions()
+        val selected = selectedToken
+        val chosen = selected?.let { token ->
+            active.firstOrNull { it.sessionToken == token && isUsable(it) }
+        } ?: active.firstOrNull(::isUsable)
+        selectedToken = chosen?.sessionToken
+        return chosen
+    }
+
+    /**
+     * Switch the capsule to another playing media session (e.g. video + music).
+     * Returns false when there is nothing else to switch to, so the tap falls through
+     * to the normal capsule action.
+     */
+    internal fun switchMediaSession(next: Boolean = true): Boolean {
+        val usable = usableSessions()
+        if (usable.size <= 1) return false
+        val currentToken = rowState.controller?.sessionToken ?: selectedToken
+        val currentIndex = usable.indexOfFirst { it.sessionToken == currentToken }
+            .let { if (it >= 0) it else 0 }
+        val delta = if (next) 1 else -1
+        val targetIndex = ((currentIndex + delta) % usable.size + usable.size) % usable.size
+        val target = usable[targetIndex]
+        selectedToken = target.sessionToken
+        HmcXp.log("MCMini: media session switched to ${target.packageName} " +
+            "(${targetIndex + 1}/${usable.size})")
+        rowHost.refresh()
+        return true
     }
 
     /**

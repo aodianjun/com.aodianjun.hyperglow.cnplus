@@ -180,7 +180,7 @@ internal class MiniPlayerBinding(
                 if (MiniPlayerRuntime.takeRestoreScene()) HmcMain.miniPlayerEnterCover()
                 else MiniPlayerRuntime.selectNative(current.sessionToken)
             },
-            { cardExchange.openCover() },
+            { rowHost.musicCapsuleTap() },
         )
     }
 

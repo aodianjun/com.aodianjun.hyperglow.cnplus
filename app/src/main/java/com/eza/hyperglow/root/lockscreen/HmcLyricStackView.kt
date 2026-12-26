@@ -36,6 +36,7 @@ import com.eza.hyperglow.root.aod.LyricTextEffects
 import com.eza.hyperglow.root.aod.lyricTextShadowStyle
 import com.eza.hyperglow.root.aod.AodCanvasVerticalAlignment
 import com.eza.hyperglow.root.aod.AodLyricCanvasView
+import com.eza.hyperglow.root.aod.LyricGlyphBox
 import com.eza.hyperglow.root.aod.duetLineCarried
 import com.eza.hyperglow.root.aod.AodResolvedPalette
 import com.eza.hyperglow.root.aod.LyricTypefaceResolver
@@ -48,6 +49,7 @@ import com.eza.hyperglow.root.aod.toAodCanvasSpectrum
 import com.eza.hyperglow.root.projection.LyricDuetLine
 import com.eza.hyperglow.root.projection.LyricSnapshot
 import com.eza.hyperglow.root.projection.LyricSurfaceKind
+import com.eza.hyperglow.root.transition.TransitionSnapshotRenderable
 import com.eza.hyperglow.producer.duetCompareKey
 import com.eza.hyperglow.producer.sameDuetLyricText
 import com.eza.hyperglow.producer.stripDuetMarker
@@ -74,7 +76,7 @@ import kotlin.math.roundToInt
  * vocals and the duet companion line are not drawn here (the canvas renderer still owns
  * those on the AOD side).
  */
-internal class HmcLyricStackView(context: Context) : View(context) {
+internal class HmcLyricStackView(context: Context) : View(context), TransitionSnapshotRenderable {
 
     private data class StackLine(
         val text: String,
@@ -635,6 +637,107 @@ internal class HmcLyricStackView(context: Context) : View(context) {
         invalidate()
     }
 
+    /**
+     * 当前在唱主行的视觉包围盒(本栈 view 本地坐标)。与 onDraw 的槽位/画布平移同源:
+     * 确保待应用快照落到活动画布、按当前宽度布局后,把主行画布块放到锚点中心。
+     * AOD↔锁屏过渡用它确定目标行位置;未渲染过的隐藏栈也能现场算出几何。
+     */
+    fun activeLineCount(): Int {
+        if (activeLineBoundsInView() == null) return 0
+        return activeCanvas.activeLineCount()
+    }
+
+    /** Per-character cells of the active row, mapped into this stack view's local coordinates. */
+    fun activeLineGlyphsInView(): List<LyricGlyphBox>? {
+        if (activeLineBoundsInView() == null) return null
+        val contentWidth = (width - paddingLeft - paddingRight).coerceAtLeast(1)
+        if (contentWidth != activeCanvasWidth || activeCanvasHeight <= 0f) {
+            layoutActiveCanvas(contentWidth)
+        }
+        if (activeCanvasHeight <= 0f) return null
+        val spectrumContentHeight = (height - paddingTop - paddingBottom).coerceAtLeast(1)
+        val spectrumStripHeight = if (spectrumRenderer.isEnabled() &&
+            !spectrumRenderer.isBackground()
+        ) {
+            spectrumRenderer.stripHeight(spectrumContentHeight.toFloat())
+        } else {
+            0f
+        }
+        val lyricBandHeight = (spectrumContentHeight - spectrumStripHeight).coerceAtLeast(1f)
+        val anchorPercent = normalizeMultiLineActiveYPercent(
+            profile?.multiLineActiveYPercent ?: MULTI_LINE_ACTIVE_Y_PERCENT_DEFAULT
+        )
+        val anchor = paddingTop + lyricBandHeight * (anchorPercent / 100f)
+        val centerY = anchor + scrollOffset
+        val local = activeCanvas.activeLineGlyphsInView() ?: return null
+        val tx = paddingLeft.toFloat()
+        val ty = centerY - activeCanvasTop - activeCanvasOriginalCenter
+        return local.map { glyph ->
+            LyricGlyphBox(
+                glyph.char,
+                RectF(
+                    glyph.rect.left + tx,
+                    glyph.rect.top + ty,
+                    glyph.rect.right + tx,
+                    glyph.rect.bottom + ty
+                )
+            )
+        }
+    }
+
+    /** Scroll slide of a line change must finish before sampling the settled active row. */
+    fun isActiveLineSettled(): Boolean = scrollOffset == 0f
+
+    /**
+     * Jump a pending line-change slide to its settled slot. The destination surface is hidden
+     * while the shared AOD handoff owns the screen, and the old hidden scroll offset otherwise
+     * kept the transition waiting ~300ms after wake (line disappeared until the slide finished).
+     */
+    fun settleForHandoff() {
+        if (scrollOffset == 0f) return
+        scrollOffset = 0f
+        invalidate()
+    }
+
+    fun activeLineBoundsInView(): RectF? {
+        val pendingSnapshot = pendingActiveSnapshot
+        val pendingProfile = pendingActiveProfile
+        if (pendingSnapshot != null && pendingProfile != null) {
+            pendingActiveSnapshot = null
+            pendingActiveProfile = null
+            updateActiveCanvas(pendingSnapshot, pendingProfile)
+        }
+        if (active == null || width <= 0 || height <= 0) return null
+        val contentWidth = (width - paddingLeft - paddingRight).coerceAtLeast(1)
+        if (contentWidth != activeCanvasWidth || activeCanvasHeight <= 0f) {
+            layoutActiveCanvas(contentWidth)
+        }
+        if (activeCanvasHeight <= 0f) return null
+        val spectrumContentHeight = (height - paddingTop - paddingBottom).coerceAtLeast(1)
+        val spectrumStripHeight = if (spectrumRenderer.isEnabled() &&
+            !spectrumRenderer.isBackground()
+        ) {
+            spectrumRenderer.stripHeight(spectrumContentHeight.toFloat())
+        } else {
+            0f
+        }
+        val lyricBandHeight = (spectrumContentHeight - spectrumStripHeight).coerceAtLeast(1f)
+        val anchorPercent = normalizeMultiLineActiveYPercent(
+            profile?.multiLineActiveYPercent ?: MULTI_LINE_ACTIVE_Y_PERCENT_DEFAULT
+        )
+        val anchor = paddingTop + lyricBandHeight * (anchorPercent / 100f)
+        val centerY = anchor + scrollOffset
+        val local = activeCanvas.activeLineBoundsInView() ?: return null
+        val tx = paddingLeft.toFloat()
+        val ty = centerY - activeCanvasTop - activeCanvasOriginalCenter
+        return RectF(
+            local.left + tx,
+            local.top + ty,
+            local.right + tx,
+            local.bottom + ty
+        )
+    }
+
     private fun updateSpectrumDemand() {
         val want = spectrumRenderer.wantsLoopback() &&
             spectrumPlaybackActive &&
@@ -662,10 +765,23 @@ internal class HmcLyricStackView(context: Context) : View(context) {
     private fun isAodActiveForRender(): Boolean =
         com.eza.hyperglow.hmc.MiniPlayerScene.aodActive && powerManager?.isInteractive == false
 
+    private var snapshotDrawActive = false
+
+    override fun drawForTransitionSnapshot(canvas: Canvas) {
+        val previous = snapshotDrawActive
+        snapshotDrawActive = true
+        try {
+            draw(canvas)
+        } finally {
+            snapshotDrawActive = previous
+        }
+    }
+
     override fun onDraw(canvas: Canvas) {
         // 息屏由 AOD 画布接管:锁屏宿主即使还挂着也不能在这里重建当前行画布,否则
         // StaticLayout/单词效果会和 AOD 绘制抢主线程,息屏歌词表现为断断续续。
-        if (isAodActiveForRender()) {
+        // 过渡快照例外:doze/wake 竞态下必须强制渲染当前主行,否则目标快照为空白。
+        if (!snapshotDrawActive && isAodActiveForRender()) {
             updateSpectrumDemand()
             return
         }
@@ -725,7 +841,11 @@ internal class HmcLyricStackView(context: Context) : View(context) {
         val anchor = paddingTop + lyricBandHeight * (anchorPercent / 100f)
         val now = SystemClock.elapsedRealtime()
         val position = currentPosition(now)
-        val blurBounds = if (onBlurLineBounds != null) ArrayList<RectF>(rows.size) else null
+        val blurBounds = if (!snapshotDrawActive && onBlurLineBounds != null) {
+            ArrayList<RectF>(rows.size)
+        } else {
+            null
+        }
 
         // 逐行几何摆放(不再让所有行统一吃「活动画布高度」当节距):活动画布的 aux/并发行
         // 会把整块撑高,旧公式以主行中心按整块高度加行距,导致上方历史/并发同伴被推得
@@ -787,7 +907,7 @@ internal class HmcLyricStackView(context: Context) : View(context) {
         val spectrumTop = paddingTop.toFloat()
         val spectrumRight = (width - paddingRight).toFloat()
         val spectrumBottom = (height - paddingBottom).toFloat()
-        if (spectrumRenderer.isEnabled() && spectrumRenderer.isBackground()) {
+        if (!snapshotDrawActive && spectrumRenderer.isEnabled() && spectrumRenderer.isBackground()) {
             spectrumRenderer.draw(
                 canvas,
                 spectrumLeft,
@@ -798,6 +918,7 @@ internal class HmcLyricStackView(context: Context) : View(context) {
         }
         val cullBottom = paddingTop + lyricBandHeight
         for (index in rows.indices) {
+            if (snapshotDrawActive && index != activeIndex) continue
             val line = rows[index]
             val isCanvasActive = index == activeIndex
             val isCompanionCanvas = index == companionIndex && companionCanvasActive &&
@@ -841,7 +962,7 @@ internal class HmcLyricStackView(context: Context) : View(context) {
                 )
             }
         }
-        if (spectrumRenderer.isEnabled() && !spectrumRenderer.isBackground()) {
+        if (!snapshotDrawActive && spectrumRenderer.isEnabled() && !spectrumRenderer.isBackground()) {
             spectrumRenderer.draw(
                 canvas,
                 spectrumLeft,

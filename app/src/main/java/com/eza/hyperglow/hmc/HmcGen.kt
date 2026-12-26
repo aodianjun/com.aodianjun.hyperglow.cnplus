@@ -114,7 +114,9 @@ internal object HmcGen {
     }
 
     @JvmStatic
-    fun prefListener(prefs: android.content.SharedPreferences, listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener) {}
+    fun prefListener(prefs: android.content.SharedPreferences, listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener) {
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+    }
 
     @JvmStatic
     fun observer(

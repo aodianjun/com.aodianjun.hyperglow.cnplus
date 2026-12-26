@@ -148,7 +148,8 @@ internal object RuntimeCustomization {
             aodBrightnessLevel = preferences.aodBrightnessLevel,
             aodClockYOffset = preferences.aodClockYOffset,
             aodRefreshRateCap = preferences.aodRefreshRateCap,
-            aodPowerSaver = preferences.aodPowerSaver
+            aodPowerSaver = preferences.aodPowerSaver,
+            hyperLightGlassSync = preferences.hyperLightSync
         )
         // Everything merged above is part of the hashed body (hideFingerprint, the pause and
         // keep-awake flags, brightness...). A body whose revision/hash was computed before the
@@ -202,7 +203,8 @@ internal object RuntimeCustomization {
         aodBrightnessLevel: Int = configuration.aodBrightnessLevel,
         aodClockYOffset: Int = configuration.aodClockYOffset,
         aodRefreshRateCap: Int = configuration.aodRefreshRateCap,
-        aodPowerSaver: Boolean = configuration.aodPowerSaver
+        aodPowerSaver: Boolean = configuration.aodPowerSaver,
+        hyperLightGlassSync: Boolean = configuration.hyperLightGlassSync
     ): CompiledCustomization = requireNotNull(
         SceneCompiler.finalizeCompiled(
             configuration.copy(
@@ -228,7 +230,8 @@ internal object RuntimeCustomization {
                 ),
                 aodClockYOffset = com.eza.hyperglow.aod.normalizeAodClockYOffset(aodClockYOffset),
                 aodRefreshRateCap = com.eza.hyperglow.aod.normalizeAodRefreshRateCap(aodRefreshRateCap),
-                aodPowerSaver = aodPowerSaver
+                aodPowerSaver = aodPowerSaver,
+                hyperLightGlassSync = hyperLightGlassSync
             )
         )
     )

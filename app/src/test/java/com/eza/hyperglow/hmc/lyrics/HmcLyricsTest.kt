@@ -58,6 +58,22 @@ class HmcLyricsTest {
     }
 
     @Test
+    fun simultaneousDuetRowsKeepSourceOrder() {
+        // TTML 把两位歌手的同拍句放成两个 begin 完全相同的行(主句在前、和声句在后):
+        // 主行必须取源序第一行,第二行交并发行,否则屏上主副颠倒。
+        val lines = listOf(
+            LyricLine("万物皆有声 随风作乐章", null, 155_802, 162_530, false, null, null, null),
+            LyricLine("万籁添情长 痴醉一生何妨", null, 155_802, 162_511, true, null, null, null)
+        )
+        assertEquals(0, hmcActiveLineIndex(lines, 156_500L))
+        val duet = hmcDuetLineFor(lines, activeIndex = 0, rawPositionMs = 156_500L, offsetMs = 0)
+        assertEquals("万籁添情长 痴醉一生何妨", duet?.text)
+        assertEquals(true, duet?.alignedRightMarkers)
+        // 两行都结束后主行清空。
+        assertEquals(-1, hmcActiveLineIndex(lines, 163_000L))
+    }
+
+    @Test
     fun lineBackgroundVocalProduceHarmonyAuxiliaryLine() {
         val lead = LyricLine("main", null, 0, 10_000, false, null, null, null)
         val bg = LyricLine("(echo)", null, 2_000, 4_000, false, null, null, null)

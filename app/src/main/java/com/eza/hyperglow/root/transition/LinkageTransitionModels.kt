@@ -143,13 +143,14 @@ internal class LinkageStateMachine {
      * dimmed panel has the AOD as its scene even if the direction callback was missed.
      * Returns true when the published authority changed.
      */
-    fun onDisplayState(displayState: Int): Boolean {
+    fun onDisplayState(displayState: Int, applyState: Boolean = true): Boolean {
         val before = authority
         val interactive = displayState == DISPLAY_STATE_ON
         val dimmed = displayState == DISPLAY_STATE_DOZE ||
             displayState == DISPLAY_STATE_DOZE_SUSPEND
         displayInteractive = interactive
-        if (state != LinkageTransitionState.TO_AOD &&
+        if (applyState &&
+            state != LinkageTransitionState.TO_AOD &&
             state != LinkageTransitionState.TO_LOCKSCREEN
         ) {
             when {
@@ -183,6 +184,11 @@ internal class LinkageStateMachine {
         return state
     }
 
+    /** Source root can disappear mid-handoff (AODView detach); keep the transition alive for target. */
+    fun detachSourceDuringTransition(kind: LyricSurfaceKind) {
+        if (kind == LyricSurfaceKind.LOCKSCREEN) lockscreenAttached = false else aodAttached = false
+    }
+
     fun linkage(toLockscreen: Boolean): Long {
         token++
         val source = if (toLockscreen) LyricSurfaceKind.AOD else LyricSurfaceKind.LOCKSCREEN
@@ -208,6 +214,14 @@ internal class LinkageStateMachine {
             LinkageTransitionState.TO_LOCKSCREEN -> LinkageTransitionState.LOCKSCREEN
             else -> return false
         }
+        syncStableAuthority()
+        return true
+    }
+
+    /** Hard-abort an in-flight transition (e.g. keyguard dismissed by fingerprint unlock). */
+    fun abort(expectedToken: Long): Boolean {
+        if (expectedToken != token) return false
+        state = stableState()
         syncStableAuthority()
         return true
     }

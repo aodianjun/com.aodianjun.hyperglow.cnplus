@@ -439,7 +439,7 @@ internal class MiniPlayerView(context: Context) : FrameLayout(context) {
     /** Whether the overlay may currently trace this capsule (media only, resting on screen). */
     internal fun isEdgeProgressDrawable(): Boolean =
         edgeProgressAllowed && !morphing && isAttachedToWindow &&
-            visibility == View.VISIBLE && transitionAlpha > 0.02f
+            visibility == View.VISIBLE && transitionAlpha > 0.001f
 
     /** The button's face a focus notification gave it, by key: rebuilt only when it changes. */
     private var toggleFaceKey: String? = null

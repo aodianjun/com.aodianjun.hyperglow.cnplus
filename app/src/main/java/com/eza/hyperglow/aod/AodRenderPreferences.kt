@@ -171,7 +171,13 @@ data class AodRenderConfig(
      * 隐藏锁屏/AOD 的屏下指纹图案与动画(只对锁屏与 AOD 生效,应用自己的指纹弹窗不动)。
      * 见 [com.eza.hyperglow.root.lockscreen.FingerprintHider]。
      */
-    val hideFingerprint: Boolean = false
+    val hideFingerprint: Boolean = false,
+    /**
+     * 材质跟随 HyperLight:开启后锁屏单行歌词卡与胶囊/岛改用 HyperLight 柔光玻璃的统一参数
+     * (经系统 Bionics 渲染),与系统玻璃一致;需要安装并开启 HyperLight 的柔光玻璃。
+     * 默认关闭;关闭时始终使用本地材质。
+     */
+    val hyperLightSync: Boolean = false
 ) {
     companion object {
         /** 出厂默认配置;备份解码时用于逐字段回退缺失/类型错误的值。 */
@@ -328,7 +334,7 @@ internal const val MIN_AOD_BRIGHTNESS = 10
 internal const val MAX_AOD_BRIGHTNESS = 255
 internal const val DEFAULT_AOD_BRIGHTNESS_LEVEL = 255
 internal const val MIN_AOD_CLOCK_Y_OFFSET = -480
-internal const val MAX_AOD_CLOCK_Y_OFFSET = 480
+internal const val MAX_AOD_CLOCK_Y_OFFSET = 1200
 private const val DEFAULT_AOD_CLOCK_Y_OFFSET = 0
 private const val DEFAULT_CANVAS_ANCHOR = 0.5f
 private const val DEFAULT_ROTATION_SETTLE_MS = 1_000L
@@ -392,6 +398,8 @@ object AodRenderPreferences {
     const val SUPPRESS_LOCKSCREEN_EDITOR_LONG_PRESS = "suppress_lockscreen_editor_long_press"
     /** 隐藏锁屏/AOD 指纹图案与动画(见 [com.eza.hyperglow.root.lockscreen.FingerprintHider])。 */
     const val HIDE_FINGERPRINT = "hide_fingerprint"
+    /** 材质跟随 HyperLight(默认关闭):开启后锁屏歌词卡与胶囊/岛改用 HyperLight 柔光玻璃参数。 */
+    const val HYPERLIGHT_SYNC = "hyperlight_sync"
     const val LYRIC_SOURCE = "lyric_source"
     const val EXPERIMENTAL_MODE = "experimental_mode"
     const val PERSISTENT_NOTIFICATION = "persistent_notification"
@@ -547,7 +555,8 @@ object AodRenderPreferences {
             prefs.safeBoolean(PLUGIN_RESULT_CACHE_ENABLED, true),
             prefs.safeBoolean(PLUGIN_AUTO_UPDATE_ENABLED, true),
             resolveLockscreenCardPlacement(prefs),
-            hideFingerprint = prefs.safeBoolean(HIDE_FINGERPRINT, false)
+            hideFingerprint = prefs.safeBoolean(HIDE_FINGERPRINT, false),
+            hyperLightSync = prefs.safeBoolean(HYPERLIGHT_SYNC, false)
         ).also { cachedConfig = it }
     }
 

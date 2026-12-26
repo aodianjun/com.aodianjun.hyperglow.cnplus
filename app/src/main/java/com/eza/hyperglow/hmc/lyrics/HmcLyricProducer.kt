@@ -348,13 +348,9 @@ class HmcLyricProducer(
     }
 
     private fun activeLine(positionMs: Long): LyricLine? {
-        val rows = lines
-        if (rows.isEmpty()) return null
-        val index = rows.indexOfLast { it.start() <= positionMs }
+        val index = hmcActiveLineIndex(lines, positionMs)
         if (index < 0) return null
-        val latestEnd = rows.maxOfOrNull { it.end() } ?: 0
-        if (positionMs > latestEnd && index == rows.lastIndex) return null
-        return rows[index]
+        return lines[index]
     }
 
     /**
@@ -443,6 +439,24 @@ internal fun hmcWordList(line: LyricLine, offsetMs: Int): List<LyricWord>? {
         from = to
     }
     return out.takeIf { it.isNotEmpty() }
+}
+
+/**
+ * 当前主行下标。通常取最晚开始且已开始的一行；多声部 TTML 常把两人的同一句放在完全相同的
+ * begin（如 v2「万物皆有声 随风作乐章」在前、v1「万籁添情长 痴醉一生何妨」在后），此时保留
+ * 源行序的第一行作主行，后一行交给并发行车道，屏上顺序才和原版歌词一致（不会把主副颠倒）。
+ * 全部行结束后返回 -1（尾奏/空档由快照保留策略处理）。
+ */
+internal fun hmcActiveLineIndex(lines: List<LyricLine>, positionMs: Long): Int {
+    if (lines.isEmpty()) return -1
+    val lastStarted = lines.indexOfLast { it.start() <= positionMs }
+    if (lastStarted < 0) return -1
+    val latestEnd = lines.maxOf { it.end() }
+    if (positionMs > latestEnd) return -1
+    val start = lines[lastStarted].start()
+    var main = lastStarted
+    while (main > 0 && lines[main - 1].start() == start) main--
+    return main
 }
 
 /**

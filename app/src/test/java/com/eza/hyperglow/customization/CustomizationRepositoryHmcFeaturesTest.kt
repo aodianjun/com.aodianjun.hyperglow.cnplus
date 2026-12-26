@@ -25,6 +25,7 @@ class CustomizationRepositoryHmcFeaturesTest {
             multiLineLyrics = true,
             clockCollapse = true,
             musicIsland = true,
+            stackedCapsule = true,
             islandGestures = true,
             mediaCardTitleTap = true,
             multiLineActiveYPercent = 40,
@@ -45,6 +46,7 @@ class CustomizationRepositoryHmcFeaturesTest {
             lyricUnsungOpacityPercent = 55,
             lyricSungOpacityPercent = 88,
             lyricGlassFont = true,
+            surfaceTransitionAnimation = false,
             islandProgressGlow = true,
             islandGlowCoverColor = true,
             islandProgressGradient = true,
@@ -64,6 +66,7 @@ class CustomizationRepositoryHmcFeaturesTest {
         assertTrue(loaded.multiLineLyrics)
         assertTrue(loaded.clockCollapse == true)
         assertTrue(loaded.musicIsland == true)
+        assertTrue(loaded.stackedCapsule)
         assertTrue(loaded.islandGestures == true)
         assertTrue(loaded.mediaCardTitleTap == true)
         assertEquals(40, loaded.multiLineActiveYPercent)
@@ -84,6 +87,7 @@ class CustomizationRepositoryHmcFeaturesTest {
         assertEquals(55, loaded.lyricUnsungOpacityPercent)
         assertEquals(88, loaded.lyricSungOpacityPercent)
         assertEquals(true, loaded.lyricGlassFont)
+        assertEquals(false, loaded.surfaceTransitionAnimation)
         assertEquals(true, loaded.islandProgressGlow)
         assertEquals(true, loaded.islandGlowCoverColor)
         assertEquals(true, loaded.islandProgressGradient)
@@ -97,6 +101,7 @@ class CustomizationRepositoryHmcFeaturesTest {
             multiLineLyrics = true,
             clockCollapse = true,
             musicIsland = true,
+            stackedCapsule = true,
             islandGestures = true,
             mediaCardTitleTap = true
         )
@@ -114,6 +119,7 @@ class CustomizationRepositoryHmcFeaturesTest {
         assertTrue(loaded.multiLineLyrics)
         assertTrue(loaded.clockCollapse == true)
         assertTrue(loaded.musicIsland == true)
+        assertTrue(loaded.stackedCapsule)
         assertTrue(loaded.islandGestures == true)
         assertTrue(loaded.mediaCardTitleTap == true)
     }
@@ -124,6 +130,7 @@ class CustomizationRepositoryHmcFeaturesTest {
             multiLineLyrics = true,
             clockCollapse = true,
             musicIsland = true,
+            stackedCapsule = true,
             islandGestures = true,
             mediaCardTitleTap = true
         )
@@ -141,6 +148,7 @@ class CustomizationRepositoryHmcFeaturesTest {
         assertTrue(lock.multiLineLyrics)
         assertTrue(lock.clockCollapse)
         assertTrue(lock.musicIsland)
+        assertTrue(lock.stackedCapsule)
         assertTrue(lock.islandGestures)
         assertTrue(lock.mediaCardTitleTap)
     }

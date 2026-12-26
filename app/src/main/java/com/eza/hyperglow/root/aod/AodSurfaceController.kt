@@ -6,6 +6,7 @@ import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.Display
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -53,7 +54,13 @@ import com.eza.hyperglow.root.transition.SystemUiClockMorphHook
 import com.eza.hyperglow.root.transition.TransitionRect
 import com.eza.hyperglow.root.transition.animateLinkageView
 import com.eza.hyperglow.root.transition.fadeOutLinkageView
+import com.eza.hyperglow.root.transition.LinkageLineSnapshot
+import com.eza.hyperglow.root.transition.LinkageGlyphOnScreen
+import com.eza.hyperglow.root.transition.SurfaceAlignmentAnchor
+import com.eza.hyperglow.root.transition.captureViewRect
 import com.eza.hyperglow.root.transition.presentationRectInWindow
+import com.eza.hyperglow.root.transition.viewRectOnScreen
+import com.eza.hyperglow.root.transition.fadeInLinkageView
 import com.eza.hyperglow.root.transition.resetLinkageView
 import com.eza.hyperglow.root.transition.transitionRectInWindow
 import java.lang.ref.WeakReference
@@ -92,6 +99,10 @@ internal object AodSurfaceController : SystemUiLyricSubscriber, LinkageSurface {
     private var lastWakeSignal = Long.MIN_VALUE
     private var sceneRole = LinkageSceneRole.INACTIVE
     private var handoffActive = false
+    /** True after the target surface applied layout + styled content for the current transition. */
+    @Volatile private var handoffLayoutReady = false
+    /** Persistent align-to-lockscreen translation owned by [alignSurfaceToLockscreenActiveLine]. */
+    private var alignmentTranslationY = 0f
     private var transitionFailedHidden = false
     private var lastLayoutBlockTrace: String? = null
     private var lastSnapshotTrace: String? = null
@@ -148,10 +159,16 @@ internal object AodSurfaceController : SystemUiLyricSubscriber, LinkageSurface {
             if (changed) {
                 lastObservedDisplayState = state
                 HookLogger.i(TAG, "AOD root display state=$state displayId=$displayId")
+                if (state == Display.STATE_ON) {
+                    rootRef.get()?.let(::releaseDrawWakeLock)
+                }
             }
             LinkageTransitionCoordinator.onAodDisplayState(state)
             AodPowerCoordinator.onAodDisplayState(state)
-            if (changed) requestGeometryUpdate()
+            if (changed) {
+                updateLifetimeGuard()
+                requestGeometryUpdate()
+            }
         }
     }
     private var pendingStockMotionUpdate: AodPositionUpdate? = null
@@ -794,6 +811,8 @@ internal object AodSurfaceController : SystemUiLyricSubscriber, LinkageSurface {
         spicyAnimationView?.visibility = if (demo) View.VISIBLE else View.GONE
         if (demo) spicyAnimationView?.start() else spicyAnimationView?.stop()
         directSurface.visibility = View.VISIBLE
+        alignSurfaceToLockscreenActiveLine(directSurface)
+        handoffLayoutReady = customization != null && !demo && canRenderAod(resolvedSnapshot)
         updateLifetimeGuard()
         LinkageTransitionCoordinator.onSurfaceReady(LyricSurfaceKind.AOD)
         val appliedProfile = currentWakeContentProfile()
@@ -895,6 +914,7 @@ internal object AodSurfaceController : SystemUiLyricSubscriber, LinkageSurface {
     }
 
     override fun onCustomization(configuration: CompiledCustomization) {
+        handoffLayoutReady = false
         customization = configuration
         val receivedAod = configuration.profiles[SceneCompiler.SURFACE_AOD]
         // 诊断留痕:确认本控制器确实收到了配置以及收到的 aod 档位(与 projection 侧
@@ -1107,6 +1127,7 @@ internal object AodSurfaceController : SystemUiLyricSubscriber, LinkageSurface {
         lastWakeSignal = Long.MIN_VALUE
         sceneRole = LinkageSceneRole.INACTIVE
         handoffActive = false
+        handoffLayoutReady = false
         initialRevealPending = true
         initialRevealActive = false
         initialRevealStartedAt = 0L
@@ -1244,17 +1265,13 @@ internal object AodSurfaceController : SystemUiLyricSubscriber, LinkageSurface {
     /** 从快照应用抑制 + 旋转配置;不足一次渲染时两者均关闭。 */
     private fun applySuppressionAndRotation(snapshot: LyricSnapshot?) {
         val renderable = snapshot != null && canRenderAod(snapshot)
-        val playbackActive = snapshot?.playbackActive ?: false
         val suppress = shouldSuppressStock(snapshot, renderable)
         applyStockSuppression(suppress, snapshot)
-        // 关闭「实时跟随系统时钟」(锚定模式)且模块在渲染 AOD 时,钉住系统时钟位置
-        // (不随防烧屏沉降下移),但保留时钟显示 —— 与「隐藏系统时钟」解耦(issue #26)。
-        // 暂停/没有播放(!playbackActive)时不钉住,让时钟回到系统位置、随防烧屏正常移动。
-        // OS4 现场反馈「刚进入 AOD 不锚定、过一会才锚定」:表面 attach 到首个可渲染快照之间
-        // 有一段空窗。OS4 只要场景已激活且有播放就提前接管,不再等 renderable;OS3 原条件不动。
-        val pinClock = (renderable ||
-            (PlatformVersion.isHyperOs4OrNewer && isSceneActive())) &&
-            playbackActive && !currentAodProfile().aodClockFollow
+        // 关闭「实时跟随系统时钟」(锚定模式)且息屏歌词确实在渲染时,把系统时钟纵向钉住、
+        // 只保留横向防烧屏位移 —— 与「隐藏系统时钟」解耦(issue #26)。无歌词/无歌曲/歌词语
+        // 不可渲染时必须释放时钟控制,恢复系统时钟自身的显示与移动;否则空屏时会把时钟一直
+        // 锁在我们的偏移高度上。
+        val pinClock = renderable && !currentAodProfile().aodClockFollow
         // 自定义时钟 Y 偏移仅作用于「钉住」状态:把 App 端滑块值推到 AodPositionHook,
         // 叠加到被钉住的系统时钟 Y 上;未钉住时清零,确保不施加偏移。
         AodPositionHook.setClockYOffset(if (pinClock) (customization?.aodClockYOffset ?: 0) else 0)
@@ -1344,7 +1361,8 @@ internal object AodSurfaceController : SystemUiLyricSubscriber, LinkageSurface {
             AodWakeBroker.isLyriconPlaybackActive()
         val profile = currentWakeContentProfile()
         val continuous = !contentAwareWakeRenewalEnabled || profile.continuousAnimation
-        val active = shouldRenewAodDraw(
+        val displayOn = rootRef.get()?.display?.state == Display.STATE_ON
+        val active = !displayOn && shouldRenewAodDraw(
             surfaceKind = surfaceKind,
             attached = attached,
             sceneActive = sceneActive,
@@ -1358,7 +1376,7 @@ internal object AodSurfaceController : SystemUiLyricSubscriber, LinkageSurface {
         wakeProbe(
             "guard-eval kind=$surfaceKind attached=$attached scene=$sceneActive visible=$visible " +
                 "pendingStock=$pendingStockMotion keepAlive=$keepAlive expired=$keepAliveExpired " +
-                "playback=$playbackActive experiment=$contentAwareWakeRenewalEnabled " +
+                "playback=$playbackActive displayOn=$displayOn experiment=$contentAwareWakeRenewalEnabled " +
                 "content=[${profile.summary()}] continuous=$continuous -> renewal=$active"
         )
         setDrawWakeRenewalActive(active)
@@ -1405,7 +1423,10 @@ internal object AodSurfaceController : SystemUiLyricSubscriber, LinkageSurface {
             "renewal-state active=$active experiment=$contentAwareWakeRenewalEnabled " +
                 "content=[${profile.summary()}]$offContext"
         )
-        if (!active) return
+        if (!active) {
+            rootRef.get()?.let(::releaseDrawWakeLock)
+            return
+        }
         rootRef.get()?.let {
             pulseDrawWakeLock(
                 it,
@@ -1571,7 +1592,61 @@ internal object AodSurfaceController : SystemUiLyricSubscriber, LinkageSurface {
         surface?.alpha = 1f
     }
 
+    /**
+     * 「对齐锁屏歌词位置」的运行时落点:把息屏画布竖直平移到锁屏当前在唱歌词行的中心高度。
+     * 编译期只复制宽/高配置,但锁屏多行栈的真实在唱行由 activeY 百分比决定(可能是屏幕
+     * 中部),直接照抄 anchor(below_stock_clock) 会把息屏顶到时钟下方。这里用实测的
+     * 目标行中心校正;非对齐模式恢复零位移。
+     */
+    private fun alignSurfaceToLockscreenActiveLine(directSurface: View) {
+        val fullscreenLandscape = aodRotateWithDevice &&
+            currentRotationStep != AodOrientationStep.PORTRAIT &&
+            aodLandscapeFullscreen
+        if (!currentAodProfile().aodAlignLockscreenLayout || fullscreenLandscape) {
+            // 横屏全屏化使用整屏画布居中铺满,不能被锁屏纵向对齐的 translationY 推走。
+            alignmentTranslationY = 0f
+            if (directSurface.translationY != 0f) directSurface.translationY = 0f
+            return
+        }
+        val targetCenterY = SurfaceAlignmentAnchor.lockscreenActiveLineCenterY ?: return
+        val canvas = lyricCanvas ?: return
+        val bounds = runCatching { canvas.activeLineBoundsInView() }.getOrNull() ?: return
+        val lineRect = runCatching { viewRectOnScreen(canvas, bounds) }.getOrNull() ?: return
+        var delta = targetCenterY - lineRect.centerY
+        if (!delta.isFinite() || kotlin.math.abs(delta) < 0.5f) {
+            alignmentTranslationY = directSurface.translationY
+            return
+        }
+        val rootHeight = rootRef.get()?.height ?: directSurface.rootView.height
+        if (rootHeight > 0) {
+            // Keep the singing line on screen even when the canvas is taller than the screen.
+            val minDelta = -lineRect.top
+            val maxDelta = rootHeight - lineRect.bottom
+            if (minDelta <= maxDelta) {
+                delta = delta.coerceIn(minDelta, maxDelta)
+            }
+        }
+        val next = directSurface.translationY + delta
+        alignmentTranslationY = next
+        if (kotlin.math.abs(next - directSurface.translationY) > 0.25f) {
+            directSurface.translationY = next
+        }
+    }
+
+    /**
+     * Linkage transitions reset view transforms, but [surface.translationY] is also the
+     * persistent align-to-lockscreen geometry. Zeroing it moved the AOD lyric to the top of
+     * the screen, so the next handoff appeared to descend from the top.
+     */
+    private fun restoreAlignedTranslation() {
+        val view = surface ?: return
+        if (view.translationY != alignmentTranslationY) {
+            view.translationY = alignmentTranslationY
+        }
+    }
+
     private fun buildSurface(root: ViewGroup): LinearLayout {
+        alignmentTranslationY = 0f
         val density = root.resources.displayMetrics.density
         return LinearLayout(root.context).apply {
             tag = SURFACE_TAG
@@ -1985,6 +2060,7 @@ internal object AodSurfaceController : SystemUiLyricSubscriber, LinkageSurface {
             stockBottom = effectiveClockBottom
         )
         updateLifetimeGuard()
+        alignSurfaceToLockscreenActiveLine(directSurface)
         if (visible) LinkageTransitionCoordinator.onSurfaceReady(LyricSurfaceKind.AOD)
         return true
     }
@@ -2144,6 +2220,7 @@ internal object AodSurfaceController : SystemUiLyricSubscriber, LinkageSurface {
             mainHandler.removeCallbacks(stockMotionSettleTimeout)
             setStockWidgetControlActive(false)
             resetLinkageView(surface)
+            restoreAlignedTranslation()
             hideSurfaceOnly(pulse = false)
         }
         updateLifetimeGuard()
@@ -2155,9 +2232,28 @@ internal object AodSurfaceController : SystemUiLyricSubscriber, LinkageSurface {
         if (active) {
             initialRevealPending = false
             finishInitialReveal()
+            // Destination AOD: the keyguard window disappears as soon as the display enters
+            // AOD, so the destination cannot start at alpha=0 (that leaves a black screen with
+            // only the travelling line for several hundred ms). Keep its non-line content
+            // visible from the first frame and mask only the active-line band.
+            if (sceneRole == LinkageSceneRole.TRANSITION_TARGET) {
+                surface?.alpha = 1f
+                lyricCanvas?.setHandoffMaskActiveLine(true)
+                lyricCanvas?.prepareHandoffContentIntro()
+            } else {
+                lyricCanvas?.clearHandoffContentIntro()
+            }
+        } else {
+            lyricCanvas?.setHandoffMaskActiveLine(false)
+            lyricCanvas?.clearHandoffContentIntro()
         }
         lyricCanvas?.setHandoffActive(active)
         if (wasActive && !active && isSceneActive()) schedulePostHandoffDiagnostics()
+    }
+
+    override fun revealHandoffLine() {
+        lyricCanvas?.setHandoffMaskActiveLine(false)
+        lyricCanvas?.startHandoffContentIntro()
     }
 
     override fun animateFrom(
@@ -2184,19 +2280,72 @@ internal object AodSurfaceController : SystemUiLyricSubscriber, LinkageSurface {
         fadeOutLinkageView(surface, durationMs)
     }
 
+    override fun fadeIn(durationMs: Long, token: Long, onComplete: (Long) -> Unit) {
+        val instant = durationMs <= 0L
+        fadeInLinkageView(
+            view = surface,
+            durationMs = if (instant) 0L else durationMs.coerceAtMost(AOD_HANDOFF_FADE_MAX_MS),
+            token = token,
+            onComplete = onComplete,
+            startAlpha = if (instant) 1f else AOD_HANDOFF_FADE_START_ALPHA
+        )
+    }
+
+    override fun captureActiveLineSnapshot(): LinkageLineSnapshot? {
+        val canvas = lyricCanvas ?: return null
+        val bounds = canvas.activeLineBoundsInView() ?: return null
+        return captureViewRect(canvas, bounds)
+    }
+
+    override fun activeLineCount(): Int = lyricCanvas?.activeLineCount() ?: 0
+
+    override fun activeLineGlyphsOnScreen(): List<LinkageGlyphOnScreen>? {
+        val canvas = lyricCanvas ?: return null
+        val local = runCatching { canvas.activeLineGlyphsInView() }.getOrNull() ?: return null
+        val result = ArrayList<LinkageGlyphOnScreen>(local.size)
+        for (glyph in local) {
+            val rect = viewRectOnScreen(canvas, glyph.rect) ?: return null
+            result += LinkageGlyphOnScreen(glyph.char, rect)
+        }
+        return result
+    }
+
+    override fun activeLineRectOnScreen(): TransitionRect? {
+        val canvas = lyricCanvas ?: return null
+        val bounds = canvas.activeLineBoundsInView() ?: return null
+        return viewRectOnScreen(canvas, bounds)
+    }
+
+    override fun overlayHost(): ViewGroup? = rootRef.get()
+
     override fun resetTransition() {
         transitionFailedHidden = false
+        lyricCanvas?.setHandoffMaskActiveLine(false)
+        lyricCanvas?.clearHandoffContentIntro()
         resetLinkageView(surface)
+        restoreAlignedTranslation()
     }
 
     override fun hideForFailedTransition() {
         transitionFailedHidden = true
+        lyricCanvas?.setHandoffMaskActiveLine(false)
+        lyricCanvas?.clearHandoffContentIntro()
         hideSurfaceOnly()
     }
 
     override fun applyTransitionSnapshot(snapshot: LyricSnapshot) {
         onLyricSnapshot(snapshot)
+        // Destination alignment also depends on the current lockscreen active-row centre and
+        // must be refreshed even when onLyricSnapshot takes its content-equal fast path;
+        // otherwise the target AOD line can stay on the previous anchor after a wrap change.
+        // Never re-align the leaving source here: its current translation is the pixel origin
+        // the handoff overlay must match.
+        if (sceneRole == LinkageSceneRole.TRANSITION_TARGET) {
+            surface?.let(::alignSurfaceToLockscreenActiveLine)
+        }
     }
+
+    override fun isTransitionTargetReady(): Boolean = handoffLayoutReady
 
     private fun aodProfile() = customization?.profiles?.get(SceneCompiler.SURFACE_AOD)
 
@@ -2418,6 +2567,15 @@ internal object AodSurfaceController : SystemUiLyricSubscriber, LinkageSurface {
             wakeProbe("wake-skip reason=static-or-line-level-no-new-content")
             return
         }
+        // While the primary display is still STATE_ON (lockscreen->AOD entry), pulsing the AOD
+        // root draw wake lock keeps PowerManager/DisplayPowerController from completing the
+        // OFF/DOZE transition, so the linkage overlay waits for dimmed ownership forever and the
+        // panel stays awake. Defer until the display actually reaches doze; displayListener
+        // calls updateLifetimeGuard() on that state edge and starts the renewal there.
+        if (root.display?.state == Display.STATE_ON) {
+            wakeProbe("wake-skip reason=display-on")
+            return
+        }
         // 有限时长保活到点后，内容脉冲与重唤醒都必须停：继续 acquire AOD root 的
         // mWakeLock 会把表面一直点亮到播放停止（只放行 smartHide 不够）。
         if (latestSnapshot?.keepAliveExpired == true ||
@@ -2466,6 +2624,10 @@ internal object AodSurfaceController : SystemUiLyricSubscriber, LinkageSurface {
             "pulse-begin reason=$reason holdMs=$holdMs experiment=$contentAwareWakeRenewalEnabled " +
                 "content=[${profile.summary()}]"
         )
+        if (root.display?.state == Display.STATE_ON) {
+            wakeProbe("pulse-skip reason=display-on")
+            return
+        }
         val wakeLock = readHierarchyField(root, "mWakeLock")
         if (wakeLock == null) {
             wakeProbe("pulse-result reason=$reason result=missing_wake_lock")
@@ -2497,6 +2659,19 @@ internal object AodSurfaceController : SystemUiLyricSubscriber, LinkageSurface {
                     "error=${error.javaClass.simpleName}:${error.message}"
             )
             reportDrawWakePulse(AodDrawWakePulseResult.INVOCATION_FAILED, runtimeClass, error)
+        }
+    }
+
+    private fun releaseDrawWakeLock(root: ViewGroup) {
+        val wakeLock = readHierarchyField(root, "mWakeLock") ?: return
+        val release = runCatching {
+            wakeLock.javaClass.getMethod("release", String::class.java)
+        }.getOrNull() ?: return
+        runCatching {
+            release.invoke(wakeLock, "HyperGlowUpdate")
+            wakeProbe("pulse-release reason=renewal-stopped result=success class=${wakeLock.javaClass.name}")
+        }.onFailure {
+            wakeProbe("pulse-release reason=renewal-stopped result=failed error=${it.javaClass.simpleName}")
         }
     }
 
@@ -2608,6 +2783,8 @@ internal object AodSurfaceController : SystemUiLyricSubscriber, LinkageSurface {
     private const val STOCK_MOTION_FADE_OUT_MS = 150L
     private const val STOCK_MOTION_FADE_IN_MS = 180L
     private const val MIN_RENDERED_CLOCK_ALPHA = 0.02f
+    private const val AOD_HANDOFF_FADE_MAX_MS = 240L
+    private const val AOD_HANDOFF_FADE_START_ALPHA = 0.82f
     private const val MAX_ALPHA_CHAIN_DEPTH = 6
     private const val MANAGED_BURN_IN_RETRY_MS = 1_000L
     private const val MAX_MANAGED_POSITION_RETRIES = 5

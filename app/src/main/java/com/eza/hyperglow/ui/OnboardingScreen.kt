@@ -87,8 +87,11 @@ internal object OnboardingPreferences {
     private const val APP_UI_PREFS = "app_ui_appearance"
     private const val APP_NAVIGATION_PREFS = "app_navigation"
 
-    fun shouldShow(context: Context): Boolean =
-        !isCompleted(context) && !hasExistingConfiguration(context)
+    fun shouldShow(context: Context): Boolean = !hasPriorUse(context)
+
+    /** 引导已完成，或用户已写入过任一配置 = 老用户。 */
+    internal fun hasPriorUse(context: Context): Boolean =
+        isCompleted(context) || hasExistingConfiguration(context)
 
     fun markCompleted(context: Context) {
         // 完成标记只在退出引导时写一次,用 commit 保证进程随后被杀也不会丢,
@@ -614,14 +617,16 @@ private fun CloudPresetPickerPage(
         if (applyingId != null) return
         applyingId = preset.id
         scope.launch {
+            val configPreset = preset.toConfigPreset()
             val decoded = withContext(Dispatchers.IO) {
                 ConfigPresetStore.decode(
                     context,
-                    preset.toConfigPreset(),
+                    configPreset,
                     setOf(ConfigPresetSection.APPEARANCE)
                 )
             }
-            val applied = decoded != null && ConfigPresetStore.apply(context, decoded)
+            val applied = decoded != null &&
+                ConfigPresetStore.apply(context, decoded, configPreset)
             applyingId = null
             Toast.makeText(
                 context,

@@ -289,35 +289,54 @@ class SceneCompilerTest {
             )
         ).profiles.getValue(SceneCompiler.SURFACE_AOD)
 
-        assertEquals(0.3f, compiled.maxHeightFraction)
+        assertEquals(0.9f, compiled.maxHeightFraction)
         assertTrue(compiled.widgets.size <= SceneCompiler.MAX_AOD_WIDGETS)
         assertFalse(compiled.widgets.any { it.type == "media_progress" })
         assertEquals(600, compiled.transition.durationMs)
     }
 
     @Test
-    fun aodHeightFixedToMinimumRegardlessOfStoredValue() {
-        val compiled = SceneCompiler.compile(
-            CustomizationDocument(
-                profiles = mapOf(
-                    SceneCompiler.SURFACE_AOD to SurfaceProfile(maxHeightFraction = 0.5f),
-                    SceneCompiler.SURFACE_LOCKSCREEN to SurfaceProfile(
-                        enabled = true,
-                        maxHeightFraction = 0.9f
-                    )
+    fun aodHeightFollowsProfileAndCanAlignToLockscreen() {
+        val document = CustomizationDocument(
+            profiles = mapOf(
+                SceneCompiler.SURFACE_AOD to SurfaceProfile(
+                    maxHeightFraction = 0.5f,
+                    widthFraction = 0.88f,
+                    verticalBias = 0.7f
+                ),
+                SceneCompiler.SURFACE_LOCKSCREEN to SurfaceProfile(
+                    enabled = true,
+                    anchor = "screen_center",
+                    widthFraction = 0.7f,
+                    maxHeightFraction = 0.6f,
+                    verticalBias = 0.4f
                 )
             )
         )
-
+        val compiled = SceneCompiler.compile(document)
         assertEquals(
-            SceneCompiler.AOD_FIXED_MAX_HEIGHT_FRACTION,
+            0.5f,
             compiled.profiles.getValue(SceneCompiler.SURFACE_AOD).maxHeightFraction
         )
-        // 锁屏卡片保留高度档位(仅收敛到上限)。
-        assertEquals(
-            0.8f,
-            compiled.profiles.getValue(SceneCompiler.SURFACE_LOCKSCREEN).maxHeightFraction
+        val alignedDocument = document.copy(
+            profiles = document.profiles + (
+                SceneCompiler.SURFACE_AOD to SurfaceProfile(
+                    maxHeightFraction = 0.5f,
+                    widthFraction = 0.88f,
+                    verticalBias = 0.7f,
+                    aodAlignLockscreenLayout = true
+                )
+            )
         )
+        val alignedCompiled = SceneCompiler.compile(alignedDocument)
+        val validated = com.eza.hyperglow.root.customization.SystemUiCustomizationValidator
+            .validate(alignedCompiled)
+        assertEquals(alignedCompiled.hash, validated?.hash)
+        val aligned = alignedCompiled.profiles.getValue(SceneCompiler.SURFACE_AOD)
+        assertEquals("screen_center", aligned.anchor)
+        assertEquals(0.7f, aligned.widthFraction)
+        assertEquals(0.6f, aligned.maxHeightFraction)
+        assertEquals(0.4f, aligned.verticalBias)
     }
 
     @Test
