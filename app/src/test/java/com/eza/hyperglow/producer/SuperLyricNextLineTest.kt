@@ -90,4 +90,56 @@ class SuperLyricNextLineTest {
         assertEquals(SuperLyricLyricProducer.LINE_EVENT_STALE_AFTER_MS, state?.staleAfterMs)
         assertTrue(state != null && state.staleAfterMs > LyricProducerState.STALE_AFTER_MS)
     }
+
+    @Test
+    fun upcomingLinesComeFromFollowingRowsUpToFive() {
+        // 多行栈「未唱几行」:从下一行起连续取非空行,最多 5 条,第 1 条与 nextLine 同源;
+        // 此前本通道只填 nextLine,仲裁选中 SuperLyric 时锁屏未唱永远只剩一行。
+        val lyric = slLyric(
+            id = "netease:upcoming-1",
+            title = "Test Song",
+            artist = "Test Artist",
+            lines = listOf(
+                slLine("current line", 10_000L, 12_000L),
+                slLine("next line", 12_500L, 14_000L),
+                slLine("second upcoming", 14_500L, 16_000L),
+                slLine("", 16_500L, 17_000L),
+                slLine("third upcoming", 17_500L, 18_000L),
+                slLine("fourth upcoming", 18_500L, 19_000L),
+                slLine("fifth upcoming", 19_500L, 20_000L),
+                slLine("beyond limit", 20_500L, 21_000L)
+            )
+        )
+
+        producer.listener.onLyric(slView(lyric, index = 0, position = 10_000L))
+
+        val state = producer.state.value
+        assertEquals("next line", state?.nextLine)
+        assertEquals(
+            listOf(
+                "next line",
+                "second upcoming",
+                "third upcoming",
+                "fourth upcoming",
+                "fifth upcoming"
+            ),
+            state?.upcomingLines
+        )
+    }
+
+    @Test
+    fun lastRowHasNoUpcomingLines() {
+        val lyric = slLyric(
+            id = "netease:upcoming-2",
+            title = "Test Song",
+            artist = "Test Artist",
+            lines = listOf(slLine("only line", 10_000L, 12_000L))
+        )
+
+        producer.listener.onLyric(slView(lyric, index = 0, position = 10_000L))
+
+        val state = producer.state.value
+        assertEquals("", state?.nextLine)
+        assertEquals(emptyList<String>(), state?.upcomingLines)
+    }
 }

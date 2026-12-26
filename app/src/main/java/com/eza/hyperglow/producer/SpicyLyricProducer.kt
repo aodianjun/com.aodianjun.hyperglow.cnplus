@@ -10,6 +10,7 @@ import com.eza.hyperglow.bridge.SpicyBridgeState
 import com.eza.hyperglow.bridge.SpicyBridgeStore
 import com.eza.hyperglow.bridge.SpicyBridgeWord
 import com.eza.hyperglow.customization.LyricTimeOffset
+import com.eza.hyperglow.customization.MULTI_LINE_NEXT_LINES_MAX
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -222,6 +223,24 @@ class SpicyLyricProducer : LyricProducer {
         val nextLineText = nextRow?.text.orEmpty()
         val nextLineRomanized = nextRow?.romanized.orEmpty()
         val nextLineTranslated = nextRow?.translated.orEmpty()
+        // 多行栈「未唱几行」:从下一行起连续取非空行,最多 MULTI_LINE_NEXT_LINES_MAX 条,
+        // 第 1 条与 nextLine 同源;无文档/无下一行时诚实留空,由多行栈回落到 nextLine。
+        val upcomingLineTexts = run {
+            val rows = timedDocument?.rows.orEmpty()
+            val start = if (nextRow == null) -1 else rows.indexOfFirst { it === nextRow }
+            if (start < 0) {
+                emptyList()
+            } else {
+                buildList {
+                    var index = start
+                    while (index < rows.size && size < MULTI_LINE_NEXT_LINES_MAX) {
+                        val text = rows[index].text.orEmpty()
+                        if (text.isNotBlank()) add(text)
+                        index++
+                    }
+                }
+            }
+        }
 
         // 对唱并发行候选(上游 99ba119d4 同语义,角色放宽见上游 fefe5c54):与主行播放窗口
         // 重叠 ≥1s 的另一唱词行;显式伴唱行(role=BACKGROUND)正重叠即加入——短应答不被
@@ -324,6 +343,7 @@ class SpicyLyricProducer : LyricProducer {
             nextLine = nextLineText,
             nextLineRomanized = nextLineRomanized,
             nextLineTranslated = nextLineTranslated,
+            upcomingLines = upcomingLineTexts,
             duetLine = duetLine,
             harmonyLines = harmonyLines,
             language = matchedDocument?.language.orEmpty()

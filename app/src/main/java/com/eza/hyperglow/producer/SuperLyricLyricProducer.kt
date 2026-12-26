@@ -6,6 +6,7 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.SystemClock
 import com.eza.hyperglow.AppLog
+import com.eza.hyperglow.customization.MULTI_LINE_NEXT_LINES_MAX
 import com.hchen.superlyricapi.LyricListener
 import com.hchen.superlyricapi.LyricView
 import com.hchen.superlyricapi.Receiver
@@ -1156,6 +1157,20 @@ class SuperLyricLyricProducer(
         val nextAll = if (lyricIndex >= 0) allLyrics?.getOrNull(lyricIndex + 1) else null
         // 旧路径(无 allLyrics 或下标不可信):`secondary` 是下一行,保留旧启发式。
         val legacySecondary = data?.takeIf { it.hasSecondary() }?.secondary
+        // 多行栈「未唱几行」:全曲包路径从下一行起连续取非空行,最多 MULTI_LINE_NEXT_LINES_MAX 条,
+        // 第 1 条与 nextLine 同源。旧路径只有单行前瞻,诚实留空,由多行栈回落到 nextLine。
+        val upcomingLines = if (lyricIndex >= 0 && allLyrics != null) {
+            buildList {
+                var index = lyricIndex + 1
+                while (index < allLyrics.size && size < MULTI_LINE_NEXT_LINES_MAX) {
+                    val text = allLyrics[index].text.orEmpty()
+                    if (text.isNotBlank()) add(text)
+                    index++
+                }
+            }
+        } else {
+            emptyList()
+        }
 
         // 翻译/罗马音:全曲包路径优先行级字段(3.7 行模型),缺失时回落 data 级;旧路径沿用
         // data 级翻译、罗马音恒空(旧版模块 data.secondary 是下一行,不能当罗马音用)。
@@ -1231,6 +1246,7 @@ class SuperLyricLyricProducer(
             },
             nextLineRomanized = nextAll?.takeIf { it.hasSecondary() }?.secondary.orEmpty(),
             nextLineTranslated = nextAll?.takeIf { it.hasTranslation() }?.translation.orEmpty(),
+            upcomingLines = upcomingLines,
             staleAfterMs = LINE_EVENT_STALE_AFTER_MS
         )
     }

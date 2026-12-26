@@ -440,6 +440,52 @@ class SpicyLyricProducerTest {
     }
 
     @Test
+    fun upcomingLinesFollowNextRowUpToFive() {
+        // 多行栈「未唱几行」:从下一行起连续取非空行,最多 5 条,第 1 条与 nextLine 同源;
+        // 此前本通道只填 nextLine,多行栈未唱永远只剩一行。
+        val doc = document(
+            type = "Line",
+            rows = listOf(
+                row(startMs = 10_000L, endMs = 12_000L, text = "current line"),
+                row(startMs = 12_500L, endMs = 14_000L, text = "next line"),
+                row(startMs = 14_500L, endMs = 16_000L, text = "second upcoming"),
+                row(startMs = 16_500L, endMs = 17_000L, text = ""),
+                row(startMs = 17_500L, endMs = 18_000L, text = "third upcoming"),
+                row(startMs = 18_500L, endMs = 19_000L, text = "fourth upcoming"),
+                row(startMs = 19_500L, endMs = 20_000L, text = "fifth upcoming"),
+                row(startMs = 20_500L, endMs = 21_000L, text = "beyond limit")
+            )
+        )
+
+        val mapped = producer.toProducerState(spicyState(positionMs = 11_000L), doc)
+
+        assertEquals("next line", mapped.nextLine)
+        assertEquals(
+            listOf(
+                "next line",
+                "second upcoming",
+                "third upcoming",
+                "fourth upcoming",
+                "fifth upcoming"
+            ),
+            mapped.upcomingLines
+        )
+    }
+
+    @Test
+    fun lastRowHasNoUpcomingLines() {
+        val doc = document(
+            type = "Line",
+            rows = listOf(row(startMs = 10_000L, endMs = 12_000L, text = "only line"))
+        )
+
+        val mapped = producer.toProducerState(spicyState(positionMs = 11_000L), doc)
+
+        assertEquals("", mapped.nextLine)
+        assertTrue(mapped.upcomingLines.isEmpty())
+    }
+
+    @Test
     fun timedDocumentWithZeroLengthRows_hasTimedLyricsFalse() {
         // rows with endMs == startMs carry no actual timing → hasTimedLyrics false even though
         // the document type is timed.
