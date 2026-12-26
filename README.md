@@ -166,17 +166,30 @@ renders the real lyrics preview plus a per-key change list before applying.
   settings are unchecked by default because they can contain API keys.
 - A successful anonymous upload is remembered on this device: the cloud card gets a “Mine” badge,
   the matching local preset gets a “Published” badge, and the cloud detail page can **overwrite
-  it with the current settings** or **delete it**. Ownership is the anonymous hub’s
-  `SHA-256(device + OWNER_SALT)`; another device cannot manage it.
+  it with the current settings** or **delete it**. Anonymous ownership is a **device signature**:
+  the app reads a stable device code through root, hashes it on the device (SHA-256) and the hub
+  signs that hash with a server-side secret (HMAC-SHA256, `DEVICE_SIGNATURE_SECRET`). The
+  signature stays the same while the device code does not change and survives app updates; entries
+  uploaded by older versions are migrated to it on their next update. Anonymous upload and delete
+  need root — without a device code the app asks for the device signature and stops.
+- **Anonymous upload security**: payloads are scanned by a **private validator**. The public hub
+  keeps only the protocol, device signatures and the ban list, and calls the validator
+  (`PRESET_VALIDATOR_URL` + `PRESET_VALIDATOR_TOKEN`) before writing. A rejected payload is not
+  written and the device signature is added to `bannedSignatures` in the cloud manifest, so the
+  same device is refused from then on (`device_banned`). If the validator is unreachable the
+  upload is rejected without banning the device. The preset JSON is also value-scanned on the
+  device itself.
 - **Uploading** either uses a fine-grained GitHub token with `Contents: Read and write`
-  (Cloud settings), or a self-hosted anonymous hub: deploy
-  [`tools/preset-hub-worker`](tools/preset-hub-worker/README.md), put its root URL into
-  *Cloud settings → Anonymous upload URL*, and this device no longer needs a GitHub token.
+  (Cloud settings; the token path is trusted and can overwrite or delete any cloud preset), or a
+  self-hosted anonymous hub: deploy [`tools/preset-hub-worker`](tools/preset-hub-worker/README.md)
+  (needs `GITHUB_TOKEN`, `DEVICE_SIGNATURE_SECRET`, `PRESET_VALIDATOR_URL`,
+  `PRESET_VALIDATOR_TOKEN`), put its root URL into *Cloud settings → Anonymous upload URL*, and
+  this device no longer needs a GitHub token.
 - A second anonymous hub can run on **EdgeOne Pages** from
-  [`tools/preset-hub-edgeone`](tools/preset-hub-edgeone/README.md). Put its root URL into
-  *Cloud settings → Backup anonymous upload URL*; the app automatically falls back to it when
-  the primary hub is unreachable. Both hubs write the same GitHub release, so the cloud list
-  never forks.
+  [`tools/preset-hub-edgeone`](tools/preset-hub-edgeone/README.md) with the same validator
+  settings. Put its root URL into *Cloud settings → Backup anonymous upload URL*; the app
+  automatically falls back to it when the primary hub is unreachable. Both hubs write the same
+  GitHub release, so the cloud list never forks.
 
 ## Requirements
 
@@ -375,9 +388,10 @@ before opening a pull request:
 - 原先内置的六套外观预设（经典暗夜、暖金辉光、冰蓝夜色、樱花甜心、薄荷清新、全开体验）已迁移为 [`presets/`](presets/README.md) 下的云端预设，旧的「预设包」入口已移除。
 - **云端预设**从公开的 GitHub Release（`presets` 标签、`presets.json` 资产）匿名读取并本地缓存，浏览和应用都不需要 Token。
 - 应用云端预设会直接把勾选的分节写进 App 设置；插件设置默认不勾选，避免把别人的 API Key 带进来。
-- 匿名上传成功后，本机会记住这条云端 id：云端卡片显示「我的」，对应的本地预设显示「已发布」，云端详情页可以用**当前设置覆盖**或**删除**。归属由匿名 Hub 的 `SHA-256(设备标识 + OWNER_SALT)` 决定，换一台设备不能管理它。
-- **上传**有两种：在「云端设置」填一个 `Contents: Read and write` 的 GitHub fine-grained Token；或者部署 [`tools/preset-hub-worker`](tools/preset-hub-worker/README.md) 匿名 Hub，把根地址填到「云端设置 → 匿名上传地址」，本机就完全不需要 GitHub Token。
-- 还可以在 **EdgeOne Pages** 上部署第二套匿名 Hub（[`tools/preset-hub-edgeone`](tools/preset-hub-edgeone/README.md)），把根地址填到「云端设置 → 备用匿名上传地址」；主 Hub 不可达时 App 会自动回退。两套 Hub 写的是同一个 GitHub Release，云端列表不会分叉。
+- 匿名上传成功后，本机会记住这条云端 id：云端卡片显示「我的」，对应的本地预设显示「已发布」，云端详情页可以用**当前设置覆盖**或**删除**。匿名归属是**设备签名**：App 通过 root 读取稳定设备码，在本机做 SHA-256 后只把哈希发出去，Hub 再用服务端密钥（`DEVICE_SIGNATURE_SECRET`）对其做 HMAC-SHA256。设备码不变签名就不变，覆盖安装/更新 App 也不变；旧版上传的条目会在下一次更新时迁移到新签名。匿名上传和删除需要 root，取不到设备码时 App 会提示需要设备签名并中止。
+- **匿名上传安全**：载荷由**私有验证器**扫描。公开 Hub 只保留协议、设备签名和封禁名单，写入前调用验证器（`PRESET_VALIDATOR_URL` + `PRESET_VALIDATOR_TOKEN`）；被判定恶意的载荷不会写入，同时把该设备签名记入云端清单的 `bannedSignatures`，此后该设备直接 `device_banned`；验证器不可用时拒绝上传但不封禁设备。App 端的预设 JSON 也会做值级扫描。
+- **上传**有两种：在「云端设置」填一个 `Contents: Read and write` 的 GitHub fine-grained Token（Token 通道是可信的，可覆盖或删除任意云端预设）；或者部署 [`tools/preset-hub-worker`](tools/preset-hub-worker/README.md) 匿名 Hub（需要 `GITHUB_TOKEN`、`DEVICE_SIGNATURE_SECRET`、`PRESET_VALIDATOR_URL`、`PRESET_VALIDATOR_TOKEN`），把根地址填到「云端设置 → 匿名上传地址」，本机就完全不需要 GitHub Token。
+- 还可以在 **EdgeOne Pages** 上部署第二套匿名 Hub（[`tools/preset-hub-edgeone`](tools/preset-hub-edgeone/README.md)，同一组验证器配置），把根地址填到「云端设置 → 备用匿名上传地址」；主 Hub 不可达时 App 会自动回退。两套 Hub 写的是同一个 GitHub Release，云端列表不会分叉。
 
 ## 环境要求
 
