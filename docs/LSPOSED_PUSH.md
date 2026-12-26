@@ -49,7 +49,9 @@ Plugin release: the mirror's `plugins` pre-release was refreshed on 2026-10-14 w
 self-contained (kotlin-stdlib bundled) plugin ZIPs and switched to `prerelease: true` so it
 no longer competes for `GET /releases/latest`. On 2026-11-13 the source release gained the
 sixth ZIP (`animation`); the mirror was updated with all six ZIPs (`--clobber`), all SHA-256
-verified, and its release body refreshed from the source.
+verified, and its release body refreshed from the source. Refreshed again on 2026-12-26 after
+the 0.4.3 CI run: all six ZIPs re-uploaded with `--clobber` (names, sizes and SHA-256 digests
+identical to the source) and the release body synced.
 
 **Update this table** after every "push LSP" run; read it before the next push to see which versions are still missing.
 
@@ -227,6 +229,8 @@ versionCode 303)"；新增 74、更新 111、删除 0，829 个源文件逐 blob
 的插件 ZIP，并改标为 `prerelease: true`，使其不再参与 `GET /releases/latest`
 的排序。2026-11-13 源仓库新增第六个 ZIP（`animation`），镜像侧已用 `--clobber`
 补齐全部六个 ZIP，逐一 SHA-256 核验一致，并将 release 正文同步为源仓库版本。
+2026-12-26 0.4.3 CI 刷新后再次同步：六个 ZIP 全部 `--clobber` 重新上传（名称、大小、
+SHA-256 摘要与源仓库一致），正文同步为源仓库版本。
 
 每次执行"推送 LSP"后**更新本表**，下次推送前先读此表判断还缺哪些版本。
 
