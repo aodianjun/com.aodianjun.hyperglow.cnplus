@@ -110,14 +110,23 @@ internal object RuntimeCustomization {
     // the hash re-finalization (below) off that path as well.
     private var cachedBase: CompiledCustomization? = null
     private var cachedPreferences: AodRenderConfig? = null
+    // 「诊断日志」开关在独立的 diagnostics prefs 里,不在 AodRenderConfig/文档里。缓存键必须带上它,
+    // 否则单切开关会命中缓存,把旧的 diagnosticLogging=false 继续下发给 SystemUI(SystemUI 侧
+    // HookLogger.traceEnabled 永远不开,诊断日志和 Layout blocked 这类门控日志在 SystemUI 侧全静默)。
+    private var cachedDiagnosticLogging: Boolean? = null
     private var cachedResult: CompiledCustomization? = null
 
     @Synchronized
     fun loadCompiled(context: Context): CompiledCustomization {
         val preferences = AodRenderPreferences.read(context)
         val compiled = CustomizationRepository.loadCompiled(context)
+        val diagnosticLogging = DiagnosticLoggingPreferences.read(context)
         cachedResult?.let { cached ->
-            if (compiled === cachedBase && preferences === cachedPreferences) return cached
+            if (compiled === cachedBase && preferences === cachedPreferences &&
+                diagnosticLogging == cachedDiagnosticLogging
+            ) {
+                return cached
+            }
         }
         // 将"实时时钟跟随"开关(息屏行为设置里)合并进 AOD 渲染 profile,
         // 使 hook 端通过 CompiledSurfaceProfile.aodClockFollow 读取该开关并生效。
@@ -135,7 +144,7 @@ internal object RuntimeCustomization {
         }
         val result = withDiagnosticLogging(
             merged,
-            DiagnosticLoggingPreferences.read(context),
+            diagnosticLogging,
             pauseLingerMs = preferences.pauseLingerMs,
             pauseShowContent = preferences.pauseShowContent,
             lockscreenKeepAwake = preferences.lockscreenKeepAwake,
@@ -163,6 +172,7 @@ internal object RuntimeCustomization {
         }
         cachedBase = compiled
         cachedPreferences = preferences
+        cachedDiagnosticLogging = diagnosticLogging
         cachedResult = finalized
         return finalized
     }
