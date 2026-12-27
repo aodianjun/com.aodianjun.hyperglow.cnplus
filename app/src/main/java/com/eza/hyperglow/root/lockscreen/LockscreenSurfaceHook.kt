@@ -22,6 +22,8 @@ internal object LockscreenSurfaceHook {
 
     fun install(module: XposedModule, classLoader: ClassLoader) {
         LyricReserveState.bindModule(module)
+        // 内嵌媒体卡上的上拉/拖动不再让通知栈滚动带出隐藏通知卡。
+        MediaCardPullUpGuard.install(module, classLoader)
         val sectionClass = SymbolResolver.resolveClass(
             classLoader, FEATURE_ID, SECTION_CLASS
         ) ?: return missingSeam(classLoader, SECTION_CLASS)

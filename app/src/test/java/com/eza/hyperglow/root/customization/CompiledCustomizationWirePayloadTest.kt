@@ -209,6 +209,157 @@ class CompiledCustomizationWirePayloadTest {
     }
 
     @Test
+    fun systemFontFamilyRoundTripsWithoutValidateMutation() {
+        // 「跟随系统」令牌若被 SystemUI 校验器改写回 spotify,wire 会以
+        // validate_rewrote_fields 整包拒收 —— 表现即"选了跟随系统,实机仍是 Spotify Mix"。
+        val document = SceneCompiler.safeDefaultDocument().copy(
+            profiles = mapOf(
+                SceneCompiler.SURFACE_LOCKSCREEN to SurfaceProfile(fontFamily = "system"),
+                SceneCompiler.SURFACE_AOD to SurfaceProfile(fontFamily = "system")
+            )
+        )
+        val configuration = SceneCompiler.compile(document)
+
+        assertEquals(
+            "system",
+            configuration.profiles.getValue(SceneCompiler.SURFACE_AOD).fontFamily
+        )
+        val payload = CompiledCustomizationBundleCodec.toWirePayload(configuration, userId = 10)
+        val rejections = ArrayList<String>()
+        val parsed = CompiledCustomizationBundleCodec.fromWirePayload(
+            payload,
+            expectedUserId = 10,
+            onReject = { rejections += it }
+        )
+
+        assertTrue("payload rejected: $rejections", rejections.isEmpty())
+        assertEquals(configuration, parsed)
+        assertEquals(
+            "system",
+            parsed?.profiles?.get(SceneCompiler.SURFACE_LOCKSCREEN)?.fontFamily
+        )
+    }
+
+    @Test
+    fun embedInMediaCardRoundTripsWithoutValidateMutation() {
+        // 内嵌媒体卡开关若被校验器改写,wire 会以 validate_rewrote_fields 拒收整包;
+        // 该开关只属于锁屏原版样式,AOD 与多行歌词样式必须归一为 false。
+        val document = SceneCompiler.safeDefaultDocument().copy(
+            profiles = mapOf(
+                SceneCompiler.SURFACE_LOCKSCREEN to SurfaceProfile(embedInMediaCard = true),
+                SceneCompiler.SURFACE_AOD to SurfaceProfile(embedInMediaCard = true)
+            )
+        )
+        val configuration = SceneCompiler.compile(document)
+        assertTrue(
+            configuration.profiles.getValue(SceneCompiler.SURFACE_LOCKSCREEN).embedInMediaCard
+        )
+        assertFalse(
+            configuration.profiles.getValue(SceneCompiler.SURFACE_AOD).embedInMediaCard
+        )
+        val payload = CompiledCustomizationBundleCodec.toWirePayload(configuration, userId = 10)
+        val rejections = ArrayList<String>()
+        val parsed = CompiledCustomizationBundleCodec.fromWirePayload(
+            payload,
+            expectedUserId = 10,
+            onReject = { rejections += it }
+        )
+
+        assertTrue("payload rejected: $rejections", rejections.isEmpty())
+        assertEquals(configuration, parsed)
+        assertTrue(
+            parsed?.profiles?.get(SceneCompiler.SURFACE_LOCKSCREEN)?.embedInMediaCard == true
+        )
+    }
+
+    @Test
+    fun embedInMediaCardIsClearedWhenMultiLineStackIsActive() {
+        val document = SceneCompiler.safeDefaultDocument().copy(
+            profiles = mapOf(
+                SceneCompiler.SURFACE_LOCKSCREEN to SurfaceProfile(
+                    multiLineLyrics = true,
+                    embedInMediaCard = true
+                ),
+                SceneCompiler.SURFACE_AOD to SurfaceProfile()
+            )
+        )
+        val configuration = SceneCompiler.compile(document)
+
+        assertFalse(
+            configuration.profiles.getValue(SceneCompiler.SURFACE_LOCKSCREEN).embedInMediaCard
+        )
+        val rejections = ArrayList<String>()
+        val parsed = CompiledCustomizationBundleCodec.fromWirePayload(
+            CompiledCustomizationBundleCodec.toWirePayload(configuration, userId = 10),
+            expectedUserId = 10,
+            onReject = { rejections += it }
+        )
+        assertTrue("payload rejected: $rejections", rejections.isEmpty())
+        assertEquals(configuration, parsed)
+    }
+
+    @Test
+    fun embedProfileIsDecoupledFromOriginalProfile() {
+        // 内嵌媒体卡的选项改由独立的 lockscreen_embed 档案承载:选择内嵌时编译使用内嵌档案,
+        // 切回原版时恢复原版档案,两边互不污染。
+        val base = SurfaceProfile(
+            embedInMediaCard = true,
+            secondaryMode = "Main only",
+            duetConcurrent = false
+        )
+        val embed = SurfaceProfile(
+            secondaryMode = "Translation,BackgroundVocal",
+            duetConcurrent = true
+        )
+        val document = SceneCompiler.safeDefaultDocument().copy(
+            profiles = mapOf(
+                SceneCompiler.SURFACE_LOCKSCREEN to base,
+                SceneCompiler.SURFACE_LOCKSCREEN_EMBED to embed,
+                SceneCompiler.SURFACE_AOD to SurfaceProfile()
+            )
+        )
+        val embedded = SceneCompiler.compile(document)
+            .profiles.getValue(SceneCompiler.SURFACE_LOCKSCREEN)
+        assertTrue(embedded.embedInMediaCard)
+        assertEquals("Translation,BackgroundVocal", embedded.secondaryMode)
+        assertTrue(embedded.duetConcurrent)
+
+        val originalDocument = document.copy(
+            profiles = document.profiles + (
+                SceneCompiler.SURFACE_LOCKSCREEN to base.copy(embedInMediaCard = false)
+                )
+        )
+        val original = SceneCompiler.compile(originalDocument)
+            .profiles.getValue(SceneCompiler.SURFACE_LOCKSCREEN)
+        assertFalse(original.embedInMediaCard)
+        assertEquals("Main only", original.secondaryMode)
+        assertFalse(original.duetConcurrent)
+    }
+
+    @Test
+    fun canonicalizeDocumentSeedsEmbedProfileAndKeepsItSeparate() {
+        val document = SceneCompiler.safeDefaultDocument().copy(
+            profiles = mapOf(
+                SceneCompiler.SURFACE_LOCKSCREEN to SurfaceProfile(
+                    embedInMediaCard = true,
+                    secondaryMode = "Main only"
+                ),
+                SceneCompiler.SURFACE_LOCKSCREEN_EMBED to SurfaceProfile(
+                    secondaryMode = "Translation"
+                ),
+                SceneCompiler.SURFACE_AOD to SurfaceProfile()
+            )
+        )
+        val canonical = com.eza.hyperglow.customization.CustomizationRepository
+            .canonicalizeDocument(document)!!
+        val base = canonical.profiles.getValue(SceneCompiler.SURFACE_LOCKSCREEN)
+        val embed = canonical.profiles.getValue(SceneCompiler.SURFACE_LOCKSCREEN_EMBED)
+        assertTrue(base.embedInMediaCard)
+        assertEquals("Main only", base.secondaryMode)
+        assertEquals("Translation", embed.secondaryMode)
+    }
+
+    @Test
     fun rowAlignmentsRoundTripWithoutValidateMutation() {
         // 歌曲信息/第二行歌词独立对齐若被 SystemUI 校验器改写,wire 会以
         // validate_rewrote_fields 整包拒收——表现即"设置只在预览生效、实机不变"。

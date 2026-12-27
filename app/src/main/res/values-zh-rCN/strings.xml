@@ -371,6 +371,12 @@
     <string name="summary_multi_line_lyrics">在当前行上方显示前几句歌词，AMLL 风格多行堆叠。</string>
     <string name="option_lyric_style_original">原版歌词（单行焦点）</string>
     <string name="option_lyric_style_multi_line">多行歌词（HyperMusicCover）</string>
+    <string name="option_lyric_style_embed_media_card">内嵌媒体卡</string>
+    <string name="note_embed_media_card">内嵌媒体卡以系统媒体卡为容器：封面、歌名/歌手与进度条保持系统原生，歌词按下方文字样式、效果与颜色设置绘制在卡片内；卡片背景按实际亮度自动压暗，歌词颜色跟随媒体卡默认文字色自动反转（深底浅字、亮底深字）。</string>
+    <string name="setting_embed_show_progress">显示进度条</string>
+    <string name="summary_embed_show_progress">关闭后隐藏进度条与时间，歌词可用到卡片底部。</string>
+    <string name="setting_embed_show_controls">显示播放控制按钮</string>
+    <string name="summary_embed_show_controls">保留被歌词替换的播放按钮；歌词改放到进度条下方。</string>
     <string name="setting_clock_collapse">歌词显示时收缩时钟</string>
     <string name="summary_clock_collapse">歌词显示时驱动系统时钟进入收缩位置，隐藏时恢复。</string>
     <string name="setting_music_island">胶囊</string>
@@ -659,6 +665,8 @@
     <string name="section_spectrum">音乐频谱</string>
     <string name="setting_spectrum_enabled">显示音乐频谱</string>
     <string name="summary_spectrum_enabled">播放音乐时显示律动频谱；默认只跟随播放状态，不采集音频。</string>
+    <string name="setting_spectrum_progress_bar">显示音乐进度条</string>
+    <string name="summary_spectrum_progress_bar">在频谱中绘制歌曲播放进度：柱状与曲线沿底部基线，镜像沿中轴。仅息屏显示。</string>
     <string name="setting_spectrum_background">背景层（歌词框内）</string>
     <string name="summary_spectrum_background">作为歌词框内的透明背景绘制；关闭后改为歌词下方独立条带。</string>
     <string name="setting_spectrum_opacity">频谱不透明度</string>

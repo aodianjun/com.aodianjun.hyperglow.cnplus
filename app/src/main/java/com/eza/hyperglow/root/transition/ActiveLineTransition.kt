@@ -645,6 +645,18 @@ internal class LineHoldOverlay(
         }
     }
 
+    /**
+     * 停止周期性源画面刷新,保留当前位图继续显示。交接采用休眠 hold 快照作源行后调用:
+     * doze 重排/释放锁屏表面后 captureSource 可能采到错位画面,冻结可避免 hold 图上跳变。
+     */
+    fun freeze() {
+        tick?.let { runnable ->
+            runCatching { host.removeCallbacks(runnable) }
+            runCatching { imageView.removeCallbacks(runnable) }
+        }
+        tick = null
+    }
+
     override fun cancel() {
         if (!started) return
         started = false

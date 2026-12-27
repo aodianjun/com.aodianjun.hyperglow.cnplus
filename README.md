@@ -92,7 +92,8 @@ Requires root and LSPosed, plus a lyrics source (the built-in HMC online lookup 
   synthesizes a rhythm from playback state only and never captures audio; optionally switch to a
   privileged SystemUI loopback (LSPosed, no recording permission) or MediaProjection capture.
   Bar/mirror/line styles, separate colour, opacity, height, Y offset and an in-frame background
-  layer.
+  layer. On AOD the spectrum can also carry a music progress bar (along the baseline for
+  bars/line, along the centre axis for mirror).
 - HyperLyric-compatible plugins, with an in-app lyric-enhancement section (plugin settings),
   per-song computed-result cache and a cache-management page; the plugin chain covers every
   lyrics source, full-song and line-by-line alike. Six official plugins ship as separate ZIPs
@@ -363,7 +364,7 @@ before opening a pull request:
 - 音译、翻译与罗马音随歌词源提供（Spicy EX Full、Lyricon、LyricInfo 的翻译/罗马音 lane）。
 - 可配置的换行动画：内置 30 种退场/进场预设（淡入淡出、滑动、缩放、翻转、旋转等），另有跟随歌词源的 Auto 档，速率支持 Slowest/Slow/Normal/Fast/Fastest 五档。
 - 自定义单词效果：内置预设之外可导入单词效果包 —— 声明式 DSL 或沙箱字节码程序（渐变、阴影、描边、路径、贴纸与逐词排版），支持整行文本键、贴纸和内置装饰素材。[Word Effect Studio](https://aodianjun.github.io/word-effect-studio/)（源码在 `tools/word-effect-editor/`）在浏览器中运行，含 Motion 编排（14 个预设、效果层、手动逐词摆放、贴纸）与效果包导出/导入。详见 [`docs/WORD_EFFECT_PACKS.md`](docs/WORD_EFFECT_PACKS.md) 与 [`docs/MOTION_EDITOR.md`](docs/MOTION_EDITOR.md)。
-- 音乐频谱：可选的歌词律动视觉，绘制在歌词框内或下方。默认数据源只依据播放状态合成律动，不采集音频；可切换 SystemUI 特权回环（LSPosed，无需录音授权）或 MediaProjection 系统回放捕获。支持柱状/镜像/曲线样式、独立配色、不透明度、高度、Y 轴偏移与框内背景层。
+- 音乐频谱：可选的歌词律动视觉，绘制在歌词框内或下方。默认数据源只依据播放状态合成律动，不采集音频；可切换 SystemUI 特权回环（LSPosed，无需录音授权）或 MediaProjection 系统回放捕获。支持柱状/镜像/曲线样式、独立配色、不透明度、高度、Y 轴偏移与框内背景层；息屏频谱可叠加音乐进度条（柱状/曲线沿底部基线，镜像沿中轴）。
 - HyperLyric 兼容插件，应用内提供「歌词增强」（插件设置）板块、按曲目缓存插件计算结果与缓存管理页；插件链覆盖全部歌词源（整首与逐行皆可）。六个官方插件以独立 ZIP 从 [`plugins` 发行](https://github.com/Xposed-Modules-Repo/com.aodianjun.hyperglow.cnplus/releases/tag/plugins) 下载：**lyricfetch**（在线取词：网易云逐字 / QQ / LRCLIB）、**scriptconvert**（简 ⇄ 繁）、**amll-ttml**（AMLL TTML 逐字歌词，含对唱/和声/翻译）、**ai-translation**（任意 OpenAI 兼容接口）、**ai-translation-words**（AI 逐字翻译：把译文按原词的逐字时间对齐成词级片段）、**animation**（歌词装饰动画：呼吸光晕 / 粒子 / 涟漪 / 频谱条 / 漂浮音符 / 逐词波浪）。插件既可从本地 ZIP 安装，也可在应用内下载与更新。
 
 - AOD 时钟位置、锚定式时钟定位与防烧屏位移。

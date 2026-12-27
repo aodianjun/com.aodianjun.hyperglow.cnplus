@@ -141,6 +141,7 @@ internal object SearchRowKeys {
     const val APPEARANCE_ARTWORK_SPIN = "appearance_artwork_spin"
     const val APPEARANCE_ARTWORK_SPIN_WHEN_PAUSED = "appearance_artwork_spin_when_paused"
     const val APPEARANCE_SPECTRUM_ENABLED = "appearance_spectrum_enabled"
+    const val APPEARANCE_SPECTRUM_PROGRESS_BAR = "appearance_spectrum_progress_bar"
     const val APPEARANCE_SPECTRUM_BACKGROUND = "appearance_spectrum_background"
     const val APPEARANCE_SPECTRUM_OPACITY = "appearance_spectrum_opacity"
     const val APPEARANCE_SPECTRUM_Y_OFFSET = "appearance_spectrum_y_offset"
@@ -289,10 +290,12 @@ internal data class GlobalSearchEntry(
     val requiresExperimental: Boolean = false,
     /**
      * 命中锁屏外观条目时要切换到的歌词样式页:true=多行歌词栈,false=原版歌词单行卡,
-     * null=不切换(两页都有的通用项/其他页面)。锁屏有两页、息屏只有单页,只在目标分段
-     * 为锁屏(1)时生效。
+     * null=不切换(通用项/其他页面)。锁屏有多页、息屏只有单页,只在目标分段为锁屏(1)
+     * 时生效。内嵌媒体卡与"原版"共用同一编辑页,所以 false 不会把内嵌样式退回原版。
      */
-    val lockscreenMultiLine: Boolean? = null
+    val lockscreenMultiLine: Boolean? = null,
+    /** 显式指定要切换的锁屏歌词样式(样式页入口条目:原版 / 多行 / 内嵌媒体卡);优先于上方页归属。 */
+    val lockscreenStyle: LockscreenStyle? = null
 )
 
 private fun SettingsTab.navLabelRes(): Int = when (this) {
@@ -1312,6 +1315,14 @@ private val APPEARANCE_ROW_ENTRIES: List<GlobalSearchEntry> = listOf(
         "频谱 颜色 spectrum color"
     ),
     appearanceRow(
+        R.string.setting_spectrum_progress_bar,
+        R.string.summary_spectrum_progress_bar,
+        R.string.section_spectrum,
+        GlobalSearchAnchor.APPEARANCE_SPECTRUM,
+        SearchRowKeys.APPEARANCE_SPECTRUM_PROGRESS_BAR,
+        "频谱 进度条 播放进度 spectrum progress bar"
+    ),
+    appearanceRow(
         R.string.setting_spectrum_background,
         R.string.summary_spectrum_background,
         R.string.section_spectrum,
@@ -1401,7 +1412,8 @@ private val APPEARANCE_ROW_ENTRIES: List<GlobalSearchEntry> = listOf(
         appearanceSection = 1,
         anchor = GlobalSearchAnchor.APPEARANCE_HEADER,
         rowAnchor = SearchRowKeys.APPEARANCE_LYRIC_STYLE,
-        lockscreenMultiLine = false
+        lockscreenMultiLine = false,
+        lockscreenStyle = LockscreenStyle.ORIGINAL
     ),
     GlobalSearchEntry(
         titleRes = R.string.option_lyric_style_multi_line,
@@ -1411,7 +1423,19 @@ private val APPEARANCE_ROW_ENTRIES: List<GlobalSearchEntry> = listOf(
         appearanceSection = 1,
         anchor = GlobalSearchAnchor.APPEARANCE_HEADER,
         rowAnchor = SearchRowKeys.APPEARANCE_LYRIC_STYLE,
-        lockscreenMultiLine = true
+        lockscreenMultiLine = true,
+        lockscreenStyle = LockscreenStyle.MULTI_LINE
+    ),
+    GlobalSearchEntry(
+        titleRes = R.string.option_lyric_style_embed_media_card,
+        sectionLabelRes = R.string.section_appearance,
+        tab = SettingsTab.SETTINGS,
+        keywords = "锁屏 歌词 样式 内嵌 媒体卡 原生 卡片 embed media card lyric style",
+        appearanceSection = 1,
+        anchor = GlobalSearchAnchor.APPEARANCE_HEADER,
+        rowAnchor = SearchRowKeys.APPEARANCE_LYRIC_STYLE,
+        lockscreenMultiLine = false,
+        lockscreenStyle = LockscreenStyle.EMBED_MEDIA_CARD
     ),
     appearanceRow(
         R.string.setting_multi_line_history_lines,

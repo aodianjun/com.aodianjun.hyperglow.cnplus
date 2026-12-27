@@ -240,7 +240,7 @@ internal fun normalizeAodTextSize(value: String?): String = when (value) {
  * `custom`/`custom:<id>` 的 id 白名单校验。
  */
 internal fun normalizeAodFontFamily(value: String?): String = when {
-    value == "noto" || value == "spotify" || value == "apple" -> value
+    value == "noto" || value == "spotify" || value == "apple" || value == "system" -> value
     value == "noto-sc" -> "noto-sc"
     value != null && CustomFontContract.isCustomFontFamily(value) -> value
     else -> "spotify"

@@ -100,6 +100,7 @@ internal object LinkageTransitionCoordinator {
     private var sourceHoldOverlay: LinkageLineOverlay? = null
     private var sleepHoldOverlay: LineHoldOverlay? = null
     private var sleepHoldSnapshot: LinkageLineSnapshot? = null
+    private var sleepHoldGlyphs: List<LinkageGlyphOnScreen>? = null
     private var targetLineSnapshot: LinkageLineSnapshot? = null
     private var lineOverlay: LinkageLineOverlay? = null
     private var surfaceAnimationEnabled = true
@@ -431,6 +432,9 @@ internal object LinkageTransitionCoordinator {
     private fun startSleepHold(lock: LinkageSurface) {
         clearSleepHold()
         val snapshot = runCatching { lock.captureActiveLineSnapshot() }.getOrNull() ?: return
+        // 同一时刻抓字形格:内嵌样式灭屏后锁屏表面会被 doze 重排/释放,Linkage 再采会移位,
+        // 休眠 hold 这帧才是屏上歌词的真实几何,交接起飞直接采用它。
+        val glyphs = runCatching { lock.activeLineGlyphsOnScreen() }.getOrNull()
         val host = runCatching { lock.overlayHost() }.getOrNull()
         if (host == null) {
             snapshot.bitmap.takeUnless { it.isRecycled }?.let { runCatching { it.recycle() } }
@@ -444,9 +448,10 @@ internal object LinkageTransitionCoordinator {
         if (hold.start()) {
             sleepHoldOverlay = hold
             sleepHoldSnapshot = snapshot
+            sleepHoldGlyphs = glyphs
             HookLogger.w(
                 TAG,
-                "Sleep line hold started rect=${snapshot.rect} " +
+                "Sleep line hold started rect=${snapshot.rect} glyphs=${glyphs?.size ?: -1} " +
                     "highLayer=${ScreenFadeLayerCapture.container() != null}"
             )
         } else {
@@ -462,6 +467,7 @@ internal object LinkageTransitionCoordinator {
             if (!bitmap.isRecycled) runCatching { bitmap.recycle() }
         }
         sleepHoldSnapshot = null
+        sleepHoldGlyphs = null
     }
 
     fun onWakeSignal() {
@@ -733,14 +739,45 @@ internal object LinkageTransitionCoordinator {
         surfaces.values.forEach(LinkageSurface::resetTransition)
         surfaces.values.forEach { it.setHandoffActive(true) }
         surfaces.values.forEach { it.applyTransitionSnapshot(activeSnapshot) }
-        sourceLineSnapshot = if (surfaceAnimationEnabled) runCatching {
-            surfaces[sourceKind]?.captureActiveLineSnapshot()
-        }.getOrNull() else null
+        // 内嵌样式锁屏→AOD:休眠信号 hold 里抓住的源行就是屏上歌词的真实位置。Linkage 时
+        // 锁屏表面已被 doze 重排并释放内嵌画布,再采样会移位(或回落到独立画布的错误几何),
+        // 飞行行会从错误位置起飞。直接采用 hold 快照/字形,并冻结 hold 的像素刷新。
+        val heldSleep = if (nextTarget == LyricSurfaceKind.AOD && surfaceAnimationEnabled &&
+            lockscreenProfile?.embedInMediaCard == true && lockscreenProfile.multiLineLyrics != true
+        ) {
+            sleepHoldSnapshot
+        } else {
+            null
+        }
+        if (heldSleep != null) {
+            val fresh = if (surfaceAnimationEnabled) runCatching {
+                surfaces[sourceKind]?.captureActiveLineSnapshot()
+            }.getOrNull() else null
+            fresh?.bitmap?.takeIf { it !== heldSleep.bitmap && !it.isRecycled }?.let {
+                runCatching { it.recycle() }
+            }
+            sourceLineSnapshot = heldSleep
+            sourceGlyphsSnapshot = sleepHoldGlyphs
+            sleepHoldSnapshot = null
+            sleepHoldGlyphs = null
+            runCatching { sleepHoldOverlay?.freeze() }
+            HookLogger.i(
+                TAG,
+                "Sleep hold adopted as source line rect=${heldSleep.rect} " +
+                    "glyphs=${sourceGlyphsSnapshot?.size ?: -1} fresh=${fresh != null}"
+            )
+        } else {
+            sourceLineSnapshot = if (surfaceAnimationEnabled) runCatching {
+                surfaces[sourceKind]?.captureActiveLineSnapshot()
+            }.getOrNull() else null
+        }
         val capturedSource = sourceLineSnapshot
         if (capturedSource != null) {
-            sourceGlyphsSnapshot = runCatching {
-                surfaces[sourceKind]?.activeLineGlyphsOnScreen()
-            }.getOrNull()
+            if (sourceGlyphsSnapshot == null) {
+                sourceGlyphsSnapshot = runCatching {
+                    surfaces[sourceKind]?.activeLineGlyphsOnScreen()
+                }.getOrNull()
+            }
             if (nextTarget == LyricSurfaceKind.AOD) {
                 // Lockscreen -> AOD: pin the destination AOD line centre to the source row
                 // that is visible right now. A stale anchor from the previous line/scroll put

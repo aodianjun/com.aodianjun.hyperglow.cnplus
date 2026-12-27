@@ -284,6 +284,22 @@ object MiniPlayerRuntime {
     @JvmStatic fun isModuleWanted(): Boolean = moduleWanted
 
     /**
+     * 内嵌媒体卡专用:只压掉「媒体胶囊」(MUSIC_ISLAND),其他通知照常能变成胶囊/通知岛。
+     * 与 [moduleWanted] 不同,这个开关不退通知岛:歌词已嵌进原生媒体卡,媒体胶囊不能再出现,
+     * 但锁屏上的其他通知卡仍要能收进胶囊。由锁屏控制器在 embed 样式下置真。
+     */
+    @Volatile private var mediaCapsuleSuppressed = false
+
+    @JvmStatic fun setMediaCapsuleSuppressed(suppressed: Boolean) {
+        if (mediaCapsuleSuppressed == suppressed) return
+        mediaCapsuleSuppressed = suppressed
+        HmcXp.log("MCMini: media capsule suppressed=$suppressed")
+        refresh()
+    }
+
+    @JvmStatic fun isMediaCapsuleSuppressed(): Boolean = mediaCapsuleSuppressed
+
+    /**
      * Holds the stored config to the module's defaults (MiniPlayerConfig.withModuleDefaults): the
      * capsule on, resting as the pill, and the ordinary notifications in the island.
      */

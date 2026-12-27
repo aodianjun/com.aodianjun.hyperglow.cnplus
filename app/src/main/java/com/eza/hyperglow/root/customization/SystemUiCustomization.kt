@@ -85,6 +85,9 @@ internal object SystemUiCustomizationValidator {
                 cardMaterialTuning = rawLockscreen.cardMaterialTuning,
                 // 锁屏专属行为开关不随 linkSurfaces 继承息屏值;与 SceneCompiler 同源。
                 multiLineLyrics = rawLockscreen.multiLineLyrics,
+                embedInMediaCard = rawLockscreen.embedInMediaCard,
+                embedShowProgressBar = rawLockscreen.embedShowProgressBar,
+                embedShowControls = rawLockscreen.embedShowControls,
                 multiLineHistoryLines = rawLockscreen.multiLineHistoryLines,
                 multiLineNextLines = rawLockscreen.multiLineNextLines,
                 multiLineBlur = rawLockscreen.multiLineBlur,
@@ -283,6 +286,10 @@ internal object SystemUiCustomizationValidator {
             weight = profile.weight.takeIf { it in WEIGHTS } ?: "Medium",
             textSize = profile.textSize.takeIf { it in TEXT_SIZES } ?: "normal",
             textSizeCustom = profile.textSizeCustom.coerceIn(50, 200),
+            // 与 SceneCompiler.compileProfile 同源归一:仅锁屏原版样式生效,多行栈优先。
+            embedInMediaCard = !aod && !profile.multiLineLyrics && profile.embedInMediaCard,
+            embedShowProgressBar = profile.embedShowProgressBar,
+            embedShowControls = profile.embedShowControls,
             fontFamily = profile.fontFamily.takeIf {
                 it in FONT_FAMILIES || CustomFontContract.isCustomFontFamily(it)
             } ?: "spotify",
@@ -370,7 +377,7 @@ internal object SystemUiCustomizationValidator {
     // (见 com.eza.hyperglow.customization.normalizeAuxMode,与编译侧同一份)。
     private val WEIGHTS = setOf("Regular", "Medium", "Bold")
     private val TEXT_SIZES = setOf("small", "normal", "large", "xlarge", "custom")
-    private val FONT_FAMILIES = setOf("noto", "spotify", "apple", "noto-sc", "custom")
+    private val FONT_FAMILIES = setOf("noto", "spotify", "apple", "noto-sc", "system", "custom")
     private val ANIMATIONS = setOf("Minimal", "Gradient", "BetterLyrics")
     private fun normalizeLineSyncFillMode(value: String): String = when (value) {
         "None",

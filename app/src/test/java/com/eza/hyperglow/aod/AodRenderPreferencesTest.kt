@@ -29,6 +29,8 @@ class AodRenderPreferencesTest {
         // 自定义字体令牌必须原样通过:同一函数用于 wire 快照的拒收校验,任何改写都会
         // 让整帧被拒或被钳成 spotify —— 前端表现即"字体只在预览生效"。
         assertEquals("noto-sc", normalizeAodFontFamily("noto-sc"))
+        // 「跟随系统」令牌必须原样通过:被钳回 spotify 会让设置页选项在实机变回 Spotify Mix。
+        assertEquals("system", normalizeAodFontFamily("system"))
         assertEquals("custom", normalizeAodFontFamily("custom"))
         assertEquals("custom:yzzqdbtb", normalizeAodFontFamily("custom:yzzqdbtb"))
         // id 白名单之外的令牌一律回落内置默认,避免令牌变成路径片段。

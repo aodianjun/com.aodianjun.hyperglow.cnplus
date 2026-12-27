@@ -1438,11 +1438,13 @@ internal class HmcLyricStackView(context: Context) : View(context), TransitionSn
         if (key != typefaceKey) {
             typefaceKey = key
             typefaceCache = runCatching {
+                // 多行歌词都是大字,「跟随系统」按 HyperOS 的大字档取系统字重。
                 LyricTypefaceResolver.resolve(
                     context,
                     family,
                     weight,
-                    cacheContext = context
+                    cacheContext = context,
+                    textSizeSp = 24f
                 )
             }.getOrDefault(Typeface.DEFAULT)
         }

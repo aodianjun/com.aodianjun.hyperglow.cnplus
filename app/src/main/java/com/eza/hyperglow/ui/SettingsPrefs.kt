@@ -165,12 +165,45 @@ internal fun updateHideFingerprint(
 /** Per-lockscreen HMC-style feature toggles, stored in the customization document. */
 internal enum class LockscreenFeature {
     MULTI_LINE,
+    EMBED_MEDIA_CARD,
     CLOCK_COLLAPSE,
     MUSIC_ISLAND,
     SURFACE_TRANSITION_ANIMATION,
     STACKED_CAPSULE,
     ISLAND_GESTURES,
     MEDIA_CARD_TAP,
+}
+
+/** 锁屏歌词样式:原版 / 多行 / 内嵌原生媒体卡;三选一互斥。 */
+internal enum class LockscreenStyle {
+    ORIGINAL,
+    MULTI_LINE,
+    EMBED_MEDIA_CARD,
+}
+
+internal fun updateLockscreenStyle(
+    context: android.content.Context,
+    style: LockscreenStyle
+): Boolean {
+    val document = CustomizationRepository.loadDocument(context)
+    val profile = document.profiles[SceneCompiler.SURFACE_LOCKSCREEN] ?: return false
+    val updated = profile.copy(
+        multiLineLyrics = style == LockscreenStyle.MULTI_LINE,
+        embedInMediaCard = style == LockscreenStyle.EMBED_MEDIA_CARD
+    )
+    val next = document.copy(
+        profiles = document.profiles + (SceneCompiler.SURFACE_LOCKSCREEN to updated)
+    )
+    if (!CustomizationRepository.saveDocument(context, next)) return false
+    val stored = CustomizationRepository.loadDocument(context)
+        .profiles[SceneCompiler.SURFACE_LOCKSCREEN]
+    android.util.Log.i(
+        "HmcFeatures",
+        "STYLE=${style.name} stored multi=${stored?.multiLineLyrics} " +
+            "embed=${stored?.embedInMediaCard}"
+    )
+    syncCustomizationRuntime(context, CustomizationRepository.loadDocument(context))
+    return true
 }
 
 internal fun updateLockscreenFeature(
@@ -182,6 +215,7 @@ internal fun updateLockscreenFeature(
     val profile = document.profiles[SceneCompiler.SURFACE_LOCKSCREEN] ?: return false
     val updated = when (feature) {
         LockscreenFeature.MULTI_LINE -> profile.copy(multiLineLyrics = enabled)
+        LockscreenFeature.EMBED_MEDIA_CARD -> profile.copy(embedInMediaCard = enabled)
         LockscreenFeature.CLOCK_COLLAPSE -> profile.copy(clockCollapse = enabled)
         LockscreenFeature.MUSIC_ISLAND -> profile.copy(musicIsland = enabled)
         LockscreenFeature.SURFACE_TRANSITION_ANIMATION ->
@@ -199,6 +233,7 @@ internal fun updateLockscreenFeature(
     android.util.Log.i(
         "HmcFeatures",
         "${feature.name}=$enabled stored multi=${stored?.multiLineLyrics} " +
+            "embed=${stored?.embedInMediaCard} " +
             "clock=${stored?.clockCollapse} island=${stored?.musicIsland} " +
             "stacked=${stored?.stackedCapsule} " +
             "gestures=${stored?.islandGestures} mediaTap=${stored?.mediaCardTitleTap}"

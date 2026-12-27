@@ -68,6 +68,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -213,6 +214,8 @@ internal fun LyricAppearanceSection(
      * 多行专属项),单行卡片的材质/进度/歌曲信息组在这一页隐藏。
      */
     multiLineStyle: Boolean = false,
+    /** 锁屏设置的第三套页面:内嵌原生媒体卡。独立 `lockscreen_embed` 配置档案,只展示对卡片有作用的选项。 */
+    embedStyle: Boolean = false,
     modifier: Modifier = Modifier,
     header: (@Composable () -> Unit)? = null,
     footerSections: List<AppearanceFooterSection> = emptyList(),
@@ -235,21 +238,26 @@ internal fun LyricAppearanceSection(
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(observer) }
     }
     // 状态按曲面重建:两个分段复用同一实现,切分段即换编辑面(文档同源,各自只改本面)。
-    // 多行歌词页编辑独立的 lockscreen_multi 配置,与原版歌词设置互不影响。
-    val editSurface = if (
-        multiLineStyle && surface == SceneCompiler.SURFACE_LOCKSCREEN
-    ) {
-        SceneCompiler.SURFACE_LOCKSCREEN_MULTI
-    } else {
-        surface
+    // 多行歌词页编辑独立的 lockscreen_multi 配置,内嵌媒体卡页编辑独立的 lockscreen_embed
+    // 配置,与原版歌词设置互不影响。
+    val editSurface = when {
+        multiLineStyle && surface == SceneCompiler.SURFACE_LOCKSCREEN ->
+            SceneCompiler.SURFACE_LOCKSCREEN_MULTI
+        embedStyle && surface == SceneCompiler.SURFACE_LOCKSCREEN ->
+            SceneCompiler.SURFACE_LOCKSCREEN_EMBED
+        else -> surface
     }
-    var editorState by remember(surface, multiLineStyle) {
-        mutableStateOf(
-            CustomizationEditorState(
-                CustomizationRepository.loadDocument(context),
-                editSurface
-            )
-        )
+    var editorState by remember(surface, multiLineStyle, embedStyle) {
+        val loaded = CustomizationRepository.loadDocument(context)
+        // 旧文档还没有 lockscreen_embed 档案时,先按当前配置播种一份,避免首次编辑从默认值起跳。
+        val initialDocument = if (embedStyle && surface == SceneCompiler.SURFACE_LOCKSCREEN &&
+            loaded.profiles[SceneCompiler.SURFACE_LOCKSCREEN_EMBED] == null
+        ) {
+            CustomizationRepository.canonicalizeDocument(loaded) ?: loaded
+        } else {
+            loaded
+        }
+        mutableStateOf(CustomizationEditorState(initialDocument, editSurface))
     }
     var activeChoice by remember { mutableStateOf<AodChoice?>(null) }
     var activeColorPicker by remember { mutableStateOf<PaletteColor?>(null) }
@@ -504,11 +512,14 @@ internal fun LyricAppearanceSection(
     val effectiveHideAlbumWhenSameAsTitle =
         selectedProfile.hideAlbumWhenSameAsTitle ?: editorState.document.hideAlbumWhenSameAsTitle
     val effectiveDuetMarkers = selectedProfile.duetMarkers ?: editorState.document.duetMarkers
+    // 内嵌媒体卡页复用同一编辑套件(独立 lockscreen_embed 档案),只隐藏与原生媒体卡无关的
+    // 分组(位置/歌曲信息/锁屏卡片/锁屏材质/HMC 功能)。
     // 预览走与实机相同的编译管线(归一化/白名单),编辑后立即反映最终生效效果,所见即所得
     val compiledPreviewProfile = remember(
         editorState.document,
         surface,
-        multiLineStyle
+        multiLineStyle,
+        embedStyle
     ) {
         val compiled = SceneCompiler.compile(editorState.document)
             .profiles.getValue(surface)
@@ -523,15 +534,15 @@ internal fun LyricAppearanceSection(
     // 分组跳转条:列表很长时先定位分组,不在整页里盲滚。
     // 不同页面显示的分组不同:锁屏有原版(单行卡)/多行栈两页,息屏只有单页;
     // 多行栈页没有位置/歌曲信息/锁屏卡片组,首组改为堆叠布局。
-    val jumpSections = remember(surface, multiLineStyle) {
+    val jumpSections = remember(surface, multiLineStyle, embedStyle) {
         buildList {
             if (multiLineStyle) {
                 add(R.string.section_multi_line_layout to GlobalSearchAnchor.APPEARANCE_MULTI_LINE_LAYOUT)
-            } else {
+            } else if (!embedStyle) {
                 add(R.string.section_placement to GlobalSearchAnchor.APPEARANCE_PLACEMENT)
             }
             add(R.string.section_lyrics_content to GlobalSearchAnchor.APPEARANCE_TEXT_LANGUAGE)
-            if (!multiLineStyle) {
+            if (!multiLineStyle && !embedStyle) {
                 add(R.string.section_song_info_artwork to GlobalSearchAnchor.APPEARANCE_SONG_INFO)
             }
             add(R.string.section_text_style to GlobalSearchAnchor.APPEARANCE_TEXT_STYLE)
@@ -539,13 +550,19 @@ internal fun LyricAppearanceSection(
             add(R.string.section_spectrum to GlobalSearchAnchor.APPEARANCE_SPECTRUM)
             add(R.string.section_custom_sprites to GlobalSearchAnchor.APPEARANCE_SPRITES)
             add(R.string.section_colors to GlobalSearchAnchor.APPEARANCE_COLORS)
-            if (!multiLineStyle && surface == SceneCompiler.SURFACE_LOCKSCREEN) {
+            if (!multiLineStyle && !embedStyle && surface == SceneCompiler.SURFACE_LOCKSCREEN) {
                 add(R.string.section_lockscreen_card to GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_CARD)
             }
             if (surface == SceneCompiler.SURFACE_AOD) {
                 add(
                     R.string.title_aod_behavior_settings to
                         GlobalSearchAnchor.APPEARANCE_BOTH_SURFACES
+                )
+            } else if (embedStyle) {
+                // 内嵌页只保留对锁屏仍然生效的「锁屏唤醒」分组;材质与 HMC 功能仅原版卡片适用。
+                add(
+                    R.string.section_lockscreen_wake to
+                        GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_WAKE
                 )
             } else {
                 add(
@@ -629,6 +646,41 @@ internal fun LyricAppearanceSection(
             searchItemIndex++
         }
         header?.let { slot -> trackedItem(GlobalSearchAnchor.APPEARANCE_HEADER) { slot() } }
+        if (embedStyle) {
+            trackedItem {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 2.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.note_embed_media_card),
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                }
+            }
+            trackedItem {
+                SettingsCard {
+                    SwitchPreference(
+                        selectedProfile.embedShowProgressBar,
+                        { enabled ->
+                            updateSelected { it.copy(embedShowProgressBar = enabled) }
+                        },
+                        stringResource(R.string.setting_embed_show_progress),
+                        summary = stringResource(R.string.summary_embed_show_progress)
+                    )
+                    SwitchPreference(
+                        selectedProfile.embedShowControls,
+                        { enabled ->
+                            updateSelected { it.copy(embedShowControls = enabled) }
+                        },
+                        stringResource(R.string.setting_embed_show_controls),
+                        summary = stringResource(R.string.summary_embed_show_controls)
+                    )
+                }
+            }
+        }
         // 多行栈行数:已唱几行 + 当前行 + 未唱几行。只在本页显示。
         if (multiLineStyle) {
             trackedItem(GlobalSearchAnchor.APPEARANCE_MULTI_LINE_LAYOUT) { SmallTitle(text = stringResource(R.string.section_multi_line_layout)) }
@@ -843,8 +895,8 @@ internal fun LyricAppearanceSection(
                 }
             }
         }
-        // 多行栈的位置由栈自己的锚点决定,锁屏「位置」组对它无效,从多行页整组移除。
-        if (!multiLineStyle) {
+        // 多行栈与内嵌媒体卡的位置/布局都由宿主决定,锁屏「位置」组对它们无效,整组移除。
+        if (!multiLineStyle && !embedStyle) {
         trackedItem(GlobalSearchAnchor.APPEARANCE_PLACEMENT) { SmallTitle(text = stringResource(R.string.section_placement)) }
         trackedItem {
             SettingsCard {
@@ -1267,7 +1319,8 @@ internal fun LyricAppearanceSection(
             }
         }
         // 歌曲信息/歌曲图片是单行画布的内容;多行栈页不展示,避免出现改了不生效的设置。
-        if (!multiLineStyle) {
+        // 内嵌媒体卡由系统媒体卡自带的封面/歌名/歌手承担歌曲信息,整组隐藏。
+        if (!multiLineStyle && !embedStyle) {
         trackedItem(GlobalSearchAnchor.APPEARANCE_SONG_INFO) {
             SmallTitle(text = stringResource(R.string.section_song_info_artwork))
         }
@@ -1608,6 +1661,7 @@ internal fun LyricAppearanceSection(
                     openChoice(
                         AodChoiceKind.FONT,
                         buildList {
+                            add(LyricTypefaceResolver.FAMILY_SYSTEM)
                             add("noto")
                             add("spotify")
                             add("apple")
@@ -1995,6 +2049,22 @@ internal fun LyricAppearanceSection(
                             }
                         }
                     }
+                    // 音乐进度条只画在息屏画布上（锁屏/内嵌媒体卡使用各自的进度展示）。
+                    if (surface == SceneCompiler.SURFACE_AOD) {
+                        SwitchPreference(
+                            selectedProfile.spectrum.progressBar,
+                            { progressBar ->
+                                updateSelected {
+                                    it.copy(spectrum = it.spectrum.copy(progressBar = progressBar))
+                                }
+                            },
+                            stringResource(R.string.setting_spectrum_progress_bar),
+                            modifier = Modifier.searchRowAnchor(
+                                SearchRowKeys.APPEARANCE_SPECTRUM_PROGRESS_BAR
+                            ),
+                            summary = stringResource(R.string.summary_spectrum_progress_bar)
+                        )
+                    }
                     // 多行歌词栈是整块文字层,没有「歌词框」;背景层选项只属于原版/AOD 画布。
                     if (!multiLineStyle) {
                         SwitchPreference(
@@ -2190,7 +2260,7 @@ internal fun LyricAppearanceSection(
             }
         }
         // 单行歌词卡片的材质/进度组只在原版页面出现;多行栈是整块文字层,没有这张卡片。
-        if (surface == SceneCompiler.SURFACE_LOCKSCREEN && !multiLineStyle) {
+        if (surface == SceneCompiler.SURFACE_LOCKSCREEN && !multiLineStyle && !embedStyle) {
             trackedItem(GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_CARD) { SmallTitle(text = stringResource(R.string.section_lockscreen_card)) }
             trackedItem {
                 SettingsCard {
@@ -2302,7 +2372,9 @@ internal fun LyricAppearanceSection(
                 }
             }
         }
-        footerSections.forEach { section ->
+        footerSections.filter { section ->
+            !embedStyle || section.anchor == GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_WAKE
+        }.forEach { section ->
             trackedItem(section.anchor) {
                 Column {
                     section.titleRes?.let { title ->
@@ -3174,6 +3246,8 @@ private fun FontPreviewLine(family: String) {
     }
     Text(
         text = stringResource(R.string.font_preview_sample),
+        // 请求字体自身字重,避免 Compose 按 400 向系统再派生把跟随系统字重打回默认档。
+        fontWeight = FontWeight(typeface.weight),
         fontFamily = FontFamily(typeface),
         fontSize = 16.sp,
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -3538,6 +3612,7 @@ private fun choiceDisplayLabel(
                 ?: context.getString(R.string.option_custom_font)
         }
         ?: context.getString(when (value) {
+            LyricTypefaceResolver.FAMILY_SYSTEM -> R.string.option_font_follow_system
             "noto" -> R.string.option_noto_sans
             "spotify" -> R.string.option_spotify_mix
             "apple" -> R.string.option_sf_pro_display

@@ -27,6 +27,9 @@ object LyricTypefaceResolver {
     private val cache = ConcurrentHashMap<TypefaceKey, Typeface>()
 
     const val FAMILY_NOTO_SC = "noto-sc"
+
+    /** 跟随系统:取设备当前的系统字体(HyperOS 上为 MIUI 坐标系的 MiSans VF 实例),不读模块 assets。 */
+    const val FAMILY_SYSTEM = "system"
     const val FAMILY_CUSTOM = CustomFontContract.FAMILY_CUSTOM
 
     private const val CUSTOM_VERSION_TTL_MS = 10_000L
@@ -34,17 +37,26 @@ object LyricTypefaceResolver {
     // 版本缓存按字体 id 分键:多字体共存时,同一 TTL 窗口内切换字体不能串版本。
     private val customVersionCache = ConcurrentHashMap<String, Pair<Long, String?>>()
 
+    /**
+     * [textSizeSp] 只在「跟随系统」下有意义:HyperOS 的系统字重规则按文字大小分档,
+     * 传入实际字号才能得到和系统同字号文字一致的实例。
+     */
     fun resolve(
         assetContext: Context,
         family: String,
         weight: String,
-        cacheContext: Context = assetContext
+        cacheContext: Context = assetContext,
+        textSizeSp: Float = 16f,
+        italic: Boolean = false
     ): Typeface {
         if (CustomFontContract.isCustomFontFamily(family)) {
-            return resolveCustom(assetContext, cacheContext, family, weight)
+            return withSlant(resolveCustom(assetContext, cacheContext, family, weight), italic)
         }
+        // 「跟随系统」直接取设备当前的系统字体,不读模块 assets、不入缓存:系统字体运行期
+        // 切换后下一次 setContent 即跟上。
+        if (family == FAMILY_SYSTEM) return resolveSystem(cacheContext, weight, textSizeSp, italic)
         val key = TypefaceKey(family, weight)
-        cache[key]?.let { return it }
+        cache[key]?.let { return withSlant(it, italic) }
         val fromAsset = runCatching {
             Typeface.createFromAsset(assetContext.assets, assetPath(family, weight))
         }
@@ -60,7 +72,41 @@ object LyricTypefaceResolver {
                     "weightOut=${typeface.weight} styleOut=${typeface.style}"
             )
         }
-        return typeface
+        return withSlant(typeface, italic)
+    }
+
+    private fun withSlant(typeface: Typeface, italic: Boolean): Typeface =
+        if (italic) italicOf(typeface) else typeface
+
+    /** 斜体变体:跟随系统字体按同一 wght 直接建斜体实例,其它字体交给系统派生。 */
+    fun italicOf(typeface: Typeface): Typeface =
+        HyperOsSystemFont.italicOf(typeface) ?: Typeface.create(typeface, Typeface.ITALIC)
+
+    /**
+     * 跟随系统:HyperOS 上走 [HyperOsSystemFont](按 MIUI 的可变字体坐标取 MiSans VF 实例,
+     * Regular/Medium/Bold 分别对齐系统 medium/demibold/bold,并跟随系统「字重」滑块);
+     * 其它 ROM 或反射失败时退回 Typeface.DEFAULT 的数值字重 400/500/700。
+     */
+    private fun resolveSystem(
+        context: Context,
+        weight: String,
+        textSizeSp: Float,
+        italic: Boolean
+    ): Typeface {
+        val configuration = runCatching { context.resources?.configuration }.getOrNull()
+        HyperOsSystemFont.typeface(weight, textSizeSp, configuration, italic)?.let { return it }
+        val weightValue = when (weight) {
+            "Bold" -> 700
+            "Medium" -> 500
+            else -> 400
+        }
+        return runCatching { Typeface.create(Typeface.DEFAULT, weightValue, italic) }
+            .getOrElse {
+                Typeface.create(
+                    "sans-serif",
+                    if (weight == "Bold") Typeface.BOLD else Typeface.NORMAL
+                )
+            }
     }
 
     private fun resolveCustom(

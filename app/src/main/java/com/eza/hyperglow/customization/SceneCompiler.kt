@@ -28,13 +28,14 @@ object SceneCompiler {
             .withDocumentDefaults(source)
         val multiLockscreenRaw = (source.profiles[SURFACE_LOCKSCREEN_MULTI]
             ?: baseLockscreenSource).withDocumentDefaults(source)
-        // Original lyrics and multi-line lyrics keep independent appearance profiles in the
-        // document. The compiled lockscreen profile is the active mode only; shared HMC /
-        // capsule behavior lives on the base lockscreen profile.
-        val lockscreenSource = if (baseLockscreenSource.multiLineLyrics) {
-            multiLockscreenRaw.copy(
+        val embedLockscreenRaw = (source.profiles[SURFACE_LOCKSCREEN_EMBED]
+            ?: baseLockscreenSource).withDocumentDefaults(source)
+        // Original / multi-line / embedded-in-media-card lyrics keep independent appearance
+        // profiles in the document. The compiled lockscreen profile is the active mode only;
+        // shared HMC / capsule behavior lives on the base lockscreen profile.
+        val sharedLockscreenBehavior: SurfaceProfile.() -> SurfaceProfile = {
+            copy(
                 enabled = baseLockscreenSource.enabled,
-                multiLineLyrics = baseLockscreenSource.multiLineLyrics,
                 clockCollapse = baseLockscreenSource.clockCollapse,
                 musicIsland = baseLockscreenSource.musicIsland,
                 surfaceTransitionAnimation = baseLockscreenSource.surfaceTransitionAnimation,
@@ -47,8 +48,30 @@ object SceneCompiler {
                 islandProgressColor = baseLockscreenSource.islandProgressColor,
                 islandProgressStyle = baseLockscreenSource.islandProgressStyle
             )
-        } else {
-            baseLockscreenSource
+        }
+        val lockscreenSource = when {
+            baseLockscreenSource.multiLineLyrics -> multiLockscreenRaw.copy(
+                enabled = baseLockscreenSource.enabled,
+                multiLineLyrics = baseLockscreenSource.multiLineLyrics,
+                embedInMediaCard = baseLockscreenSource.embedInMediaCard,
+                clockCollapse = baseLockscreenSource.clockCollapse,
+                musicIsland = baseLockscreenSource.musicIsland,
+                surfaceTransitionAnimation = baseLockscreenSource.surfaceTransitionAnimation,
+                stackedCapsule = baseLockscreenSource.stackedCapsule,
+                islandGestures = baseLockscreenSource.islandGestures,
+                mediaCardTitleTap = baseLockscreenSource.mediaCardTitleTap,
+                islandProgressGlow = baseLockscreenSource.islandProgressGlow,
+                islandGlowCoverColor = baseLockscreenSource.islandGlowCoverColor,
+                islandProgressGradient = baseLockscreenSource.islandProgressGradient,
+                islandProgressColor = baseLockscreenSource.islandProgressColor,
+                islandProgressStyle = baseLockscreenSource.islandProgressStyle
+            )
+            baseLockscreenSource.embedInMediaCard -> embedLockscreenRaw.copy(
+                enabled = baseLockscreenSource.enabled,
+                multiLineLyrics = false,
+                embedInMediaCard = true
+            ).sharedLockscreenBehavior()
+            else -> baseLockscreenSource
         }
         val aodSource = (source.profiles[SURFACE_AOD] ?: safeAodProfile())
             .withDocumentDefaults(source)
@@ -76,6 +99,9 @@ object SceneCompiler {
                 // 锁屏专属行为开关不随 linkSurfaces 继承息屏值:外观可以联动,这几个开关
                 // 是锁屏自己的,必须来自锁屏 profile。
                 multiLineLyrics = lockscreenSource.multiLineLyrics,
+                embedInMediaCard = lockscreenSource.embedInMediaCard,
+                embedShowProgressBar = lockscreenSource.embedShowProgressBar,
+                embedShowControls = lockscreenSource.embedShowControls,
                 multiLineHistoryLines = lockscreenSource.multiLineHistoryLines,
                 multiLineNextLines = lockscreenSource.multiLineNextLines,
                 multiLineBlur = lockscreenSource.multiLineBlur,
@@ -370,6 +396,10 @@ object SceneCompiler {
                 else -> "Gradient"
             },
             multiLineLyrics = profile.multiLineLyrics,
+            // 仅锁屏原版样式消费:多行歌词栈优先,两者不叠加(与校验器同源)。
+            embedInMediaCard = !aod && !profile.multiLineLyrics && profile.embedInMediaCard,
+            embedShowProgressBar = profile.embedShowProgressBar,
+            embedShowControls = profile.embedShowControls,
             multiLineHistoryLines = normalizeMultiLineHistoryLines(profile.multiLineHistoryLines),
             multiLineNextLines = normalizeMultiLineNextLines(profile.multiLineNextLines),
             multiLineBlur = normalizeMultiLineBlur(profile.multiLineBlur),
@@ -489,6 +519,7 @@ object SceneCompiler {
     const val AOD_FIXED_MAX_HEIGHT_FRACTION = 0.3f
     const val SURFACE_LOCKSCREEN = "lockscreen"
     const val SURFACE_LOCKSCREEN_MULTI = "lockscreen_multi"
+    const val SURFACE_LOCKSCREEN_EMBED = "lockscreen_embed"
     const val SURFACE_AOD = "aod"
 
     val KNOWN_WIDGETS = setOf("lyrics", "metadata", "media_progress", "spectrum")
@@ -513,7 +544,7 @@ object SceneCompiler {
     // (见 normalizeAuxMode;词表外的值回落「仅主歌词」)。
     private val WEIGHTS = setOf("Regular", "Medium", "Bold")
     private val TEXT_SIZES = setOf("small", "normal", "large", "xlarge", "custom")
-    private val FONT_FAMILIES = setOf("noto", "spotify", "apple", "noto-sc", "custom")
+    private val FONT_FAMILIES = setOf("noto", "spotify", "apple", "noto-sc", "system", "custom")
     private val ANIMATIONS = setOf("Minimal", "Gradient", "BetterLyrics")
     private fun normalizeLineSyncFillMode(value: String): String = when (value) {
         "None",

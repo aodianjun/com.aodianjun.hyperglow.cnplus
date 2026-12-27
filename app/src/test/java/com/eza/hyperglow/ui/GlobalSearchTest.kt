@@ -297,13 +297,18 @@ class GlobalSearchTest {
             SearchRowKeys.APPEARANCE_CLOCK_COLLAPSE,
             GLOBAL_SEARCH_ENTRIES.first { it.titleRes == R.string.setting_clock_collapse }.rowAnchor
         )
-        // 锁屏样式两个页面选项可被搜索命中并切换对应页。
+        // 锁屏样式三个并列选项(原版 / 多行 / 内嵌媒体卡)可被搜索命中并切换对应样式。
         val styleEntries = GLOBAL_SEARCH_ENTRIES.filter {
             it.rowAnchor == SearchRowKeys.APPEARANCE_LYRIC_STYLE
         }
-        assertEquals(2, styleEntries.size)
+        assertEquals(3, styleEntries.size)
         assertTrue(styleEntries.any { it.lockscreenMultiLine == false })
         assertTrue(styleEntries.any { it.lockscreenMultiLine == true })
+        assertTrue(
+            styleEntries.any { it.lockscreenStyle == LockscreenStyle.EMBED_MEDIA_CARD }
+        )
+        assertTrue(styleEntries.any { it.lockscreenStyle == LockscreenStyle.ORIGINAL })
+        assertTrue(styleEntries.any { it.lockscreenStyle == LockscreenStyle.MULTI_LINE })
     }
 
     @Test

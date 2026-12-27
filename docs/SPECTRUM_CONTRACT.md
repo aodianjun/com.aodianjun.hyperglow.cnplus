@@ -64,6 +64,12 @@
   - `bars`：底部向上的柱状 + 峰值帽；
   - `mirror`：以歌词框/条带垂直中心为轴上下对称，并画一条淡中轴线；
   - `line`：横向折线。
+- **音乐进度条（`progressBar`，仅息屏）**：按快照的 `positionMs` / `durationMs` 外推
+  （与歌词扫光同源）绘制低透明度轨道 + 进度填充 + 圆点游标，配色与波形同源；`bars` 与
+  `line` 画在波形底部基线略下方，`mirror` 直接接管中轴（开启时不再另画中轴线）。进度条
+  不随采集帧衰减：暂停/停播后波形淡出，进度条停在当前播放位置；`durationMs <= 0`
+  或 `progressBar=false` 时不绘制。锁屏原版、多行栈与内嵌媒体卡不消费该开关（锁屏已有
+  独立进度条组件）。播放中它和波形共用频谱节拍（AOD 10fps）续帧。
 - 配色：`accent` / `primary` / `gradient`；透明度 `opacity`（10..100，默认 40）。
 - 帧率：歌词逐字/过渡 16ms；仅频谱时 AOD 100ms（10fps）、锁屏 33ms（30fps）；
   系统省电再减半；停播衰减到零即停帧。
@@ -94,6 +100,7 @@
 | `opacity` | 40 | 10..100 |
 | `yOffsetPercent` | 0 | -50..50，频谱整体垂直偏移（息屏可调） |
 | `customColor` | `""` | `#RGB/#RRGGBB/#AARRGGBB`；空=跟随 `color` 预设 |
+| `progressBar` | false | 息屏频谱内音乐进度条；默认值不编码（`@EncodeDefault(NEVER)`），关闭时 JSON 与旧版一致 |
 
 - 关闭时 `normalizeSpectrum` 收敛到默认值，编译 JSON 省略 `spectrum` 字段，
   旧 SystemUI 的 hash 往返仍兼容。
@@ -115,4 +122,6 @@
 - `SpectrumAnalyzerTest`：单音落点、低频、静音、NaN/Inf。
 - `SpectrumWireCodecTest`：Bundle 往返、协议/长度/NaN 拒绝、越界钳制。
 - `SceneCompilerTest`：频谱归一化、widget 同步、canonicalize 保留、关闭时字段省略、
-  开启时 app→JSON→SystemUI 校验 hash 一致、`loopback` 源保真与未知源回退。
+  开启时 app→JSON→SystemUI 校验 hash 一致、`loopback` 源保真与未知源回退、
+  `progressBar` 开关保真。
+- `AodSpectrumProgressTest`：进度比例外推/钳制/零时长回退，以及频谱配置字段透传。

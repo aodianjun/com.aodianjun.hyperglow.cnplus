@@ -414,6 +414,7 @@ internal fun HomeScreen(
     // resolved values (an unset toggle follows multi-line, the preset's default).
     val hmcLockscreenProfile = customizationDocument.profiles[SceneCompiler.SURFACE_LOCKSCREEN]
     val hmcMultiLine = hmcLockscreenProfile?.multiLineLyrics == true
+    val hmcEmbedMediaCard = hmcLockscreenProfile?.embedInMediaCard == true
     val hmcClockCollapse = hmcMultiLine && (hmcLockscreenProfile?.clockCollapse ?: true)
     val hmcMusicIsland = hmcLockscreenProfile?.musicIsland ?: hmcMultiLine
     val hmcSurfaceTransitionAnimation =
@@ -512,12 +513,9 @@ internal fun HomeScreen(
             }
             is HomeDeepLink.AppearanceTarget -> {
                 target.multiLine?.let { want ->
-                    if (hmcMultiLineChecked != want &&
-                        updateLockscreenFeature(
-                            context,
-                            LockscreenFeature.MULTI_LINE,
-                            want
-                        )
+                    val style = if (want) LockscreenStyle.MULTI_LINE else LockscreenStyle.ORIGINAL
+                    if ((hmcMultiLineChecked != want || hmcEmbedMediaCard) &&
+                        updateLockscreenStyle(context, style)
                     ) {
                         hmcMultiLineChecked = want
                         customizationDocument =
@@ -751,6 +749,8 @@ internal fun HomeScreen(
                         surface = appearanceSurface,
                         multiLineStyle = appearanceSurface == SceneCompiler.SURFACE_LOCKSCREEN &&
                             hmcMultiLineChecked,
+                        embedStyle = appearanceSurface == SceneCompiler.SURFACE_LOCKSCREEN &&
+                            hmcEmbedMediaCard,
                         contentPadding = PaddingValues(
                             top = 8.dp,
                             bottom = innerPadding.calculateBottomPadding() + 20.dp
@@ -823,24 +823,28 @@ internal fun HomeScreen(
                                         enabled = lockscreenSupported
                                     )
                                 }
-                                // 两套页面的风格切换放在「在锁屏显示」下面:原版歌词 / 多行歌词。
+                                // 三套页面的风格切换放在「在锁屏显示」下面:原版歌词 / 多行歌词 / 内嵌媒体卡。
                                 val styleTabs = listOf(
                                     stringResource(R.string.option_lyric_style_original),
-                                    stringResource(R.string.option_lyric_style_multi_line)
+                                    stringResource(R.string.option_lyric_style_multi_line),
+                                    stringResource(R.string.option_lyric_style_embed_media_card)
                                 )
-                                val styleIndex = if (hmcMultiLineChecked) 1 else 0
+                                val styleIndex = when {
+                                    hmcMultiLineChecked -> 1
+                                    hmcEmbedMediaCard -> 2
+                                    else -> 0
+                                }
                                 val styleGlassStyle = rememberAppGlassComponentStyle()
                                 val styleBackdrop = LocalAppLayerBackdrop.current
                                 val selectStyle: (Int) -> Unit = { index ->
-                                    val wantMultiLine = index == 1
-                                    if (hmcMultiLineChecked != wantMultiLine &&
-                                        updateLockscreenFeature(
-                                            context,
-                                            LockscreenFeature.MULTI_LINE,
-                                            wantMultiLine
-                                        )
-                                    ) {
-                                        hmcMultiLineChecked = wantMultiLine
+                                    val style = when (index) {
+                                        1 -> LockscreenStyle.MULTI_LINE
+                                        2 -> LockscreenStyle.EMBED_MEDIA_CARD
+                                        else -> LockscreenStyle.ORIGINAL
+                                    }
+                                    if (updateLockscreenStyle(context, style)) {
+                                        hmcMultiLineChecked =
+                                            style == LockscreenStyle.MULTI_LINE
                                         customizationDocument =
                                             CustomizationRepository.loadDocument(context)
                                     }
@@ -1812,18 +1816,45 @@ internal fun HomeScreen(
                                     if (settingsSectionIndex == 2) 0 else settingsSectionIndex
                                 else -> 2
                             }
-                            // 锁屏有原版歌词/多行歌词两页:命中只属于其中一页的条目时先切到
-                            // 对应页面,否则目标分组/行不会渲染。息屏只有单页,不受影响。
-                            entry.lockscreenMultiLine?.let { wantMultiLine ->
-                                if (targetSection == 1 &&
-                                    hmcMultiLineChecked != wantMultiLine &&
-                                    updateLockscreenFeature(
-                                        context,
-                                        LockscreenFeature.MULTI_LINE,
-                                        wantMultiLine
-                                    )
+                            // 锁屏有原版歌词 / 多行歌词 / 内嵌媒体卡三套样式:命中只属于其中一页的
+                            // 条目时先切到对应样式,否则目标分组/行不会渲染。息屏只有单页。
+                            if (targetSection == 1) {
+                                val profile = customizationDocument.profiles[
+                                    SceneCompiler.SURFACE_LOCKSCREEN
+                                ]
+                                val currentStyle = when {
+                                    profile?.multiLineLyrics == true -> LockscreenStyle.MULTI_LINE
+                                    profile?.embedInMediaCard == true ->
+                                        LockscreenStyle.EMBED_MEDIA_CARD
+                                    else -> LockscreenStyle.ORIGINAL
+                                }
+                                val embedVisibleAnchors = setOf(
+                                    GlobalSearchAnchor.APPEARANCE_HEADER,
+                                    GlobalSearchAnchor.APPEARANCE_TEXT_LANGUAGE,
+                                    GlobalSearchAnchor.APPEARANCE_TEXT_STYLE,
+                                    GlobalSearchAnchor.APPEARANCE_EFFECTS,
+                                    GlobalSearchAnchor.APPEARANCE_SPECTRUM,
+                                    GlobalSearchAnchor.APPEARANCE_SPRITES,
+                                    GlobalSearchAnchor.APPEARANCE_COLORS,
+                                    GlobalSearchAnchor.APPEARANCE_LOCKSCREEN_WAKE
+                                )
+                                val targetStyle: LockscreenStyle? = when {
+                                    entry.lockscreenStyle != null -> entry.lockscreenStyle
+                                    entry.lockscreenMultiLine == true -> LockscreenStyle.MULTI_LINE
+                                    entry.lockscreenMultiLine == false -> LockscreenStyle.ORIGINAL
+                                    // 内嵌媒体卡隐藏了位置/歌曲信息/锁屏卡片/锁屏材质/HMC 功能:
+                                    // 命中这些分组时切回原版页再滚动,其余页内条目留在内嵌页。
+                                    currentStyle == LockscreenStyle.EMBED_MEDIA_CARD &&
+                                        entry.anchor != null &&
+                                        entry.anchor !in embedVisibleAnchors ->
+                                        LockscreenStyle.ORIGINAL
+                                    else -> null
+                                }
+                                if (targetStyle != null && currentStyle != targetStyle &&
+                                    updateLockscreenStyle(context, targetStyle)
                                 ) {
-                                    hmcMultiLineChecked = wantMultiLine
+                                    hmcMultiLineChecked =
+                                        targetStyle == LockscreenStyle.MULTI_LINE
                                     customizationDocument =
                                         CustomizationRepository.loadDocument(context)
                                 }

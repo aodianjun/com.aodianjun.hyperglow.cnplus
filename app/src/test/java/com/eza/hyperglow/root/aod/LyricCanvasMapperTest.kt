@@ -50,6 +50,29 @@ class LyricCanvasMapperTest {
     }
 
     @Test
+    fun mapperCarriesDurationAndSpectrumProgressBar() {
+        // 息屏音乐进度条依赖快照的 durationMs 与 per-surface 的 progressBar 开关，两者都
+        // 必须穿过映射层进入画布内容，否则实机永远算出空进度。
+        val profile = SceneCompiler.compile(
+            CustomizationDocument(
+                profiles = mapOf(
+                    SceneCompiler.SURFACE_AOD to SurfaceProfile(
+                        spectrum = com.eza.hyperglow.customization.SpectrumSpec(
+                            enabled = true,
+                            progressBar = true
+                        )
+                    )
+                )
+            )
+        ).profiles.getValue(SceneCompiler.SURFACE_AOD)
+        val content = snapshot().toAodCanvasContent(profile)
+        assertEquals(10_000L, content.durationMs)
+        assertTrue(content.spectrum.enabled)
+        assertTrue(content.spectrum.progressBar)
+        assertFalse(snapshot().toAodCanvasContent(duetOn).spectrum.progressBar)
+    }
+
+    @Test
     fun mapperCarriesHarmonyAsAuxContentEvenWhenDuetSwitchOff() {
         // 和声行与「显示并发歌词(对唱)」解耦:辅助文字内容档选「和声」
         // (SECONDARY_MODE_BACKGROUND_VOCAL)时,role=BG 的 x-bg 回声即使本面关掉对唱开关

@@ -124,7 +124,8 @@ class SceneCompilerTest {
                 barCount = 16,
                 heightPercent = 120,
                 sensitivity = 130,
-                color = "gradient"
+                color = "gradient",
+                progressBar = true
             )
         )
         val canonical = CustomizationRepository.canonicalizeDocument(
@@ -138,6 +139,7 @@ class SceneCompilerTest {
         assertEquals(120, profile.spectrum.heightPercent)
         assertEquals(130, profile.spectrum.sensitivity)
         assertEquals("gradient", profile.spectrum.color)
+        assertTrue(profile.spectrum.progressBar)
         assertTrue(profile.widgets.any { it.type == "spectrum" })
     }
 
@@ -154,7 +156,8 @@ class SceneCompilerTest {
                 barCount = 20,
                 heightPercent = 140,
                 sensitivity = 120,
-                color = "primary"
+                color = "primary",
+                progressBar = true
             )
         )
         val compiled = SceneCompiler.compile(document.copy(profiles = profiles))
@@ -169,6 +172,7 @@ class SceneCompilerTest {
         assertTrue(profile.spectrum.enabled)
         assertEquals("line", profile.spectrum.style)
         assertEquals(20, profile.spectrum.barCount)
+        assertTrue(profile.spectrum.progressBar)
         assertTrue(profile.widgets.any { it.type == "spectrum" })
     }
 
@@ -180,6 +184,36 @@ class SceneCompilerTest {
             SceneCompiler.compile(SceneCompiler.safeDefaultDocument())
         )
         assertFalse(json.contains("\"spectrum\""))
+    }
+
+    @Test
+    fun defaultSpectrumProgressBarIsOmittedAndEnabledOneIsEncoded() {
+        // progressBar 默认 false 用 @EncodeDefault(NEVER)：未开启进度条的频谱配置 JSON
+        // 与新增字段前一致；开启时才落盘，随 app→JSON→SystemUI 校验往返保真。
+        val document = SceneCompiler.safeDefaultDocument()
+        val profiles = document.profiles.toMutableMap()
+        profiles[SceneCompiler.SURFACE_AOD] = profiles.getValue(SceneCompiler.SURFACE_AOD).copy(
+            spectrum = SpectrumSpec(enabled = true, style = "mirror")
+        )
+        val offJson = SceneCompiler.json.encodeToString(
+            SceneCompiler.compile(document.copy(profiles = profiles))
+        )
+        assertFalse(offJson.contains("\"progressBar\""))
+
+        profiles[SceneCompiler.SURFACE_AOD] = profiles.getValue(SceneCompiler.SURFACE_AOD).copy(
+            spectrum = SpectrumSpec(enabled = true, style = "mirror", progressBar = true)
+        )
+        val compiled = SceneCompiler.compile(document.copy(profiles = profiles))
+        val onJson = SceneCompiler.json.encodeToString(compiled)
+        assertTrue(onJson.contains("\"progressBar\":true"))
+        val validated = SystemUiCustomizationValidator.validate(
+            SceneCompiler.json.decodeFromString<CompiledCustomization>(onJson)
+        )
+        assertNotNull(validated)
+        assertEquals(compiled.hash, validated!!.hash)
+        assertTrue(
+            validated.profiles.getValue(SceneCompiler.SURFACE_AOD).spectrum.progressBar
+        )
     }
 
     @Test

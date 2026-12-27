@@ -249,17 +249,22 @@ object CustomizationRepository {
         val baseRaw = migrated.profiles[SceneCompiler.SURFACE_LOCKSCREEN]
             ?: SceneCompiler.safeLockscreenProfile()
         val multiRaw = migrated.profiles[SceneCompiler.SURFACE_LOCKSCREEN_MULTI] ?: baseRaw
+        val embedRaw = migrated.profiles[SceneCompiler.SURFACE_LOCKSCREEN_EMBED] ?: baseRaw
         val aodRaw = migrated.profiles[SceneCompiler.SURFACE_AOD]
             ?: SceneCompiler.safeAodProfile()
         val seeded = migrated.copy(
             profiles = migrated.profiles + (
                 SceneCompiler.SURFACE_LOCKSCREEN_MULTI to multiRaw
+            ) + (
+                SceneCompiler.SURFACE_LOCKSCREEN_EMBED to embedRaw
             )
         )
         val compiled = SceneCompiler.compile(seeded)
         if (compiled.hash.isBlank()) return null
         val multiMode = seeded.profiles[SceneCompiler.SURFACE_LOCKSCREEN]?.multiLineLyrics == true
-        val canonicalLockscreen = if (multiMode) {
+        val embedMode = !multiMode &&
+            seeded.profiles[SceneCompiler.SURFACE_LOCKSCREEN]?.embedInMediaCard == true
+        val canonicalLockscreen = if (multiMode || embedMode) {
             SceneCompiler.canonicalizeSurfaceProfile(
                 seeded,
                 SceneCompiler.SURFACE_LOCKSCREEN,
@@ -277,6 +282,15 @@ object CustomizationRepository {
                 multiRaw
             )
         }
+        val canonicalEmbed = if (embedMode) {
+            compiled.profiles.getValue(SceneCompiler.SURFACE_LOCKSCREEN).toSurfaceProfile()
+        } else {
+            SceneCompiler.canonicalizeSurfaceProfile(
+                seeded,
+                SceneCompiler.SURFACE_LOCKSCREEN_EMBED,
+                embedRaw
+            )
+        }
         return CustomizationDocument(
             version = CURRENT_CUSTOMIZATION_VERSION,
             id = compiled.sourceId,
@@ -290,6 +304,7 @@ object CustomizationRepository {
             profiles = linkedMapOf(
                 SceneCompiler.SURFACE_LOCKSCREEN to canonicalLockscreen,
                 SceneCompiler.SURFACE_LOCKSCREEN_MULTI to canonicalMulti,
+                SceneCompiler.SURFACE_LOCKSCREEN_EMBED to canonicalEmbed,
                 SceneCompiler.SURFACE_AOD to SceneCompiler.canonicalizeSurfaceProfile(
                     seeded,
                     SceneCompiler.SURFACE_AOD,
@@ -370,6 +385,9 @@ object CustomizationRepository {
         // HMC 锁屏专属开关:canonicalize 逐字段重建时必须带上,否则保存一次就被清回默认,
         // 设置页会表现为“开关拨了又弹回、实机无变化”。
         multiLineLyrics = multiLineLyrics,
+        embedInMediaCard = embedInMediaCard,
+        embedShowProgressBar = embedShowProgressBar,
+        embedShowControls = embedShowControls,
         multiLineHistoryLines = multiLineHistoryLines,
         multiLineNextLines = multiLineNextLines,
         multiLineBlur = multiLineBlur,

@@ -694,6 +694,7 @@ internal object ConfigPresetStore {
         if (keepLockScreenSwitches) {
             merged = merged.copy(
                 multiLineLyrics = current.multiLineLyrics,
+                embedInMediaCard = current.embedInMediaCard,
                 clockCollapse = keep(current.clockCollapse, incoming.clockCollapse),
                 musicIsland = keep(current.musicIsland, incoming.musicIsland),
                 surfaceTransitionAnimation = current.surfaceTransitionAnimation,

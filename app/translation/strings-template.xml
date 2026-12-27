@@ -367,6 +367,12 @@
     <string name="summary_multi_line_lyrics">Show the previous lines above the active one, AMLL style.</string>
     <string name="option_lyric_style_original">Original lyrics (single focus)</string>
     <string name="option_lyric_style_multi_line">Multi-line lyrics (HyperMusicCover)</string>
+    <string name="option_lyric_style_embed_media_card">Embedded in media card</string>
+    <string name="note_embed_media_card">The embedded media card keeps the stock media card as its container (cover, title/artist and progress stay native); lyrics are drawn inside the card using the text style, effects and color settings below. The card background is dimmed automatically from its measured brightness, and lyric colors auto-invert with the media card default text color (light text on dark cards, dark text on light cards).</string>
+    <string name="setting_embed_show_progress">Show progress bar</string>
+    <string name="summary_embed_show_progress">Hide it to give the lyrics the whole card below the header row.</string>
+    <string name="setting_embed_show_controls">Show playback controls</string>
+    <string name="summary_embed_show_controls">Keep the playback buttons replaced by lyrics; the lyrics move below the progress bar.</string>
     <string name="setting_clock_collapse">Collapse clock for lyrics</string>
     <string name="summary_clock_collapse">Drive the system clock into its collapsed pose while lyrics are visible; restore it when they hide.</string>
     <string name="setting_music_island">Capsule</string>
@@ -651,6 +657,8 @@
     <string name="section_spectrum">Music spectrum</string>
     <string name="setting_spectrum_enabled">Show music spectrum</string>
     <string name="summary_spectrum_enabled">A music rhythm under the lyrics. The default source follows playback only and does not listen to audio.</string>
+    <string name="setting_spectrum_progress_bar">Show music progress bar</string>
+    <string name="summary_spectrum_progress_bar">Draws the song progress inside the spectrum: bars and line along the bottom baseline, mirror along the center axis. AOD only.</string>
     <string name="setting_spectrum_background">Background layer (inside lyric frame)</string>
     <string name="summary_spectrum_background">Draw the spectrum as a transparent layer inside the lyric frame; turn off for a separate strip below the lyrics.</string>
     <string name="setting_spectrum_opacity">Spectrum opacity</string>

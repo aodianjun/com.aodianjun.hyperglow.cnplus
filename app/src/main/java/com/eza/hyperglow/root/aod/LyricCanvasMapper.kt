@@ -130,6 +130,7 @@ internal fun LyricSnapshot.toAodCanvasContent(
     lineStartMs = lineStartMs,
     lineEndMs = lineEndMs,
     positionMs = positionMs,
+    durationMs = durationMs,
     sampledAtElapsedMs = sampledAtElapsedMs,
     // 快照的投递时间基准随内容进画布:换行过渡按它判「过期旧账」并跳过三段动画。
     updatedAtElapsedMs = updatedAtElapsedMs,

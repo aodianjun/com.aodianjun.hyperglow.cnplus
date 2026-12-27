@@ -2356,7 +2356,10 @@ internal class MiniPlayerController(
         // No music island without its card: a session outlives a dismissed card, and the row
         // kept an island for it that no card would ever be there to back.
         val music = traced("MC r.music") {
-            controller?.takeIf(sessionSource::isUsable)?.takeIf { HmcMain.miniPlayerMediaCardPresent() || musicMoving }
+            // 内嵌媒体卡:只压掉媒体胶囊(MUSIC_ISLAND),通知岛(LockIslands)照常。
+            controller?.takeIf(sessionSource::isUsable)
+                ?.takeIf { HmcMain.miniPlayerMediaCardPresent() || musicMoving }
+                ?.takeUnless { MiniPlayerRuntime.isMediaCapsuleSuppressed() }
         }
         val notes = traced("MC r.notes") { LockIslands.notes }
         // One island out as its card, the rest in the row (the super island's expanded state):
@@ -2386,6 +2389,9 @@ internal class MiniPlayerController(
         flightState.noteMorphKey?.let { key -> islandKeys = keptInPlace(islandKeys, key) }
         // Every island of a switch holds its place in the row till it is over.
         cardExchange.exchange?.let { x -> for (key in x.keys()) islandKeys = keptInPlace(islandKeys, key) }
+        if (MiniPlayerRuntime.isMediaCapsuleSuppressed()) {
+            islandKeys = islandKeys.filter { it != MUSIC_ISLAND }
+        }
         // The time unlocked does not count against an island: the row comes back as it was left.
         val locked = HmcMain.keyguardLocked()
         if (locked && !knownLocked) for (k in islandMissing.keys) islandMissing[k] = now

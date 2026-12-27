@@ -71,3 +71,24 @@ internal fun continuousFillAt(
 } else {
     ((progress.coerceIn(0f, 1f) * totalWidth - precedingWidth) / width).coerceIn(0f, 1f)
 }
+
+/**
+ * 频谱内音乐进度条的归一化进度（0..1）：用采样位置 + 挂钟外推（与画布/预览同源），
+ * 时长未知（<=0）时返回 null，调用方据此不绘制进度条。
+ */
+internal fun spectrumProgressFraction(
+    positionMs: Long,
+    durationMs: Long,
+    sampledAtElapsedMs: Long,
+    speed: Float,
+    nowElapsedMs: Long
+): Float? {
+    if (durationMs <= 0L) return null
+    val projected = projectedPositionMs(
+        positionMs = positionMs.coerceAtLeast(0L),
+        sampledAtElapsedMs = sampledAtElapsedMs,
+        speed = speed.takeIf { it.isFinite() && it > 0f } ?: 0f,
+        nowElapsedMs = nowElapsedMs
+    )
+    return (projected.toDouble() / durationMs.toDouble()).toFloat().coerceIn(0f, 1f)
+}

@@ -238,6 +238,16 @@ data class SurfaceProfile(
      */
     val multiLineLyrics: Boolean = false,
     /**
+     * 锁屏歌词内嵌原生媒体卡:开启后不再显示独立歌词卡片/多行栈,而是把当前歌词绘制进
+     * 系统锁屏媒体卡(album/title/artist 下方),卡片随歌词高度伸展。仅锁屏原版样式生效;
+     * 多行歌词栈优先,两者不叠加。
+     */
+    val embedInMediaCard: Boolean = false,
+    /** 内嵌媒体卡时是否保留卡片底部的进度条与时间标签(关闭则隐藏,歌词可用到卡片底边)。 */
+    val embedShowProgressBar: Boolean = true,
+    /** 内嵌媒体卡时是否保留被歌词替换的播放控制按钮(保留时歌词改放到进度条下方)。 */
+    val embedShowControls: Boolean = false,
+    /**
      * 多行歌词栈:当前行上方保留的已唱行数(0-[MULTI_LINE_HISTORY_LINES_MAX],默认 1,
      * 与历史行为一致)。仅锁屏多行栈消费;0 = 只显示当前行与未唱行。
      */
@@ -531,6 +541,12 @@ data class CompiledSurfaceProfile(
     val animation: String,
     /** 多行歌词栈开关,由 [SurfaceProfile.multiLineLyrics] 编译而来;仅锁屏消费。 */
     val multiLineLyrics: Boolean = false,
+    /** 歌词内嵌原生媒体卡开关,由 [SurfaceProfile.embedInMediaCard] 编译而来;仅锁屏原版样式消费。 */
+    val embedInMediaCard: Boolean = false,
+    /** 内嵌样式:保留进度条与时间标签,由 [SurfaceProfile.embedShowProgressBar] 编译而来。 */
+    val embedShowProgressBar: Boolean = true,
+    /** 内嵌样式:保留播放控制按钮(歌词移到进度条下方),由 [SurfaceProfile.embedShowControls] 编译而来。 */
+    val embedShowControls: Boolean = false,
     /** 多行栈已唱行数,由 [SurfaceProfile.multiLineHistoryLines] 归一化编译而来。 */
     val multiLineHistoryLines: Int = MULTI_LINE_HISTORY_LINES_DEFAULT,
     /** 多行栈未唱行数,由 [SurfaceProfile.multiLineNextLines] 归一化编译而来。 */

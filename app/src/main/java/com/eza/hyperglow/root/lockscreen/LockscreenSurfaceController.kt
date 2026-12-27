@@ -669,20 +669,23 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
             nowElapsedMs = SystemClock.elapsedRealtime(),
             delaySeconds = lockscreenProfile.tailTimeoutDelaySeconds
         )
-        val baseVisible = eligibleSnapshot != null && shouldShowLockscreen(visibilityInputs)
-            // 无歌词内容(纯音乐标记行或真无歌词) RESTORE_DEFAULT(per-surface):本面「交还
-            // 系统默认」——不显示 CN+ 歌词卡片(含卡片背景/进度条),整块交还系统锁屏默认内容。
-            // 纯音乐识别接管例外:本面改画配置文本(有内容可画),不交还。
-            && !(eligibleSnapshot != null && (shouldReleaseStockForNoContent(
-                pureMusic = eligibleSnapshot.pureMusic,
-                noLyrics = eligibleSnapshot.noLyrics,
-                noLyricsBehavior = lockscreenProfile.noLyricsBehavior,
-                pureMusicTextOverride = eligibleSnapshot.pureMusic &&
-                    lockscreenProfile.pureMusicDisplay
-            ) || shouldReleaseStockForTailTimeout(
-                tailActive = tailActive,
-                tailTimeoutBehavior = lockscreenProfile.tailTimeoutBehavior
-            )))
+        // 无歌词内容(纯音乐标记行或真无歌词) RESTORE_DEFAULT(per-surface):本面「交还
+        // 系统默认」——不显示 CN+ 歌词卡片(含卡片背景/进度条),整块交还系统锁屏默认内容。
+        // 纯音乐识别接管例外:本面改画配置文本(有内容可画),不交还。
+        val releaseStock = eligibleSnapshot != null && (shouldReleaseStockForNoContent(
+            pureMusic = eligibleSnapshot.pureMusic,
+            noLyrics = eligibleSnapshot.noLyrics,
+            noLyricsBehavior = lockscreenProfile.noLyricsBehavior,
+            pureMusicTextOverride = eligibleSnapshot.pureMusic &&
+                lockscreenProfile.pureMusicDisplay
+        ) || shouldReleaseStockForTailTimeout(
+            tailActive = tailActive,
+            tailTimeoutBehavior = lockscreenProfile.tailTimeoutBehavior
+        ))
+        // 内嵌原生媒体卡:仅原版锁屏样式生效;独立歌词卡片/多行栈让位给内嵌渲染。
+        val embedMode = lockscreenProfile.embedInMediaCard && !lockscreenProfile.multiLineLyrics
+        val baseVisible = eligibleSnapshot != null && shouldShowLockscreen(visibilityInputs) &&
+            !releaseStock
         val anchorReady = !reverseAnchorGateActive ||
             (rect != null && reverseAnchorGate.observe(rect, SystemClock.elapsedRealtime()))
         val anchorPending = reverseAnchorGateActive && eligibleSnapshot != null && !anchorReady
@@ -695,7 +698,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
             HookLogger.i(TAG, "Reverse anchor stable mode=$anchorMode rect=$rect")
         }
         val visible = baseVisible && anchorReady
-        lastPresentationVisible = visible
+        lastPresentationVisible = visible && !embedMode
         if (!visibilityInputs.keyguardShowing) {
             lastStableNotificationObstacleTop = -1
             LinkageTransitionCoordinator.onKeyguardHidden()
@@ -748,8 +751,52 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         val islandProfile = layoutResult?.profile ?: currentLockscreenProfile()
         // HMC 运行时由 enableForModule 常开,用户关掉「胶囊」时必须把开关传过去,
         // 否则锁屏/状态栏的媒体胶囊与通知岛仍会出现,且 OEM 媒体卡被继续压着(2026-12-02)。
-        MiniPlayerRuntime.setModuleWanted(islandProfile.musicIsland == true)
-        MiniPlayerRuntime.setStackedCapsule(islandProfile.stackedCapsule)
+        // 内嵌媒体卡样式同理:歌词已嵌进原生媒体卡,必须压掉胶囊并放行原生卡片,
+        // 否则胶囊会取代媒体卡,内嵌歌词无处可挂。
+        val effectiveMusicIsland = islandProfile.musicIsland == true
+        MiniPlayerRuntime.setModuleWanted(effectiveMusicIsland)
+        MiniPlayerRuntime.setStackedCapsule(effectiveMusicIsland && islandProfile.stackedCapsule)
+        // 内嵌媒体卡只压掉「媒体胶囊」(歌词已嵌进原生媒体卡);其他通知仍可变成胶囊/通知岛。
+        MiniPlayerRuntime.setMediaCapsuleSuppressed(embedMode)
+        // 锁屏原生媒体卡内嵌:不走独立歌词卡片布局(不需要 rect/可用区),直接用可见的
+        // MiuiMediaHeaderView 做宿主;卡片不可见(bouncer/通知面板)就恢复原尺寸。
+        // 真无歌词(视频等 lyricKind NONE 媒体,含空行兜底判出的纯音乐占位)不内嵌:
+        // 视频的媒体卡上不盖歌词占位。纯音乐标记曲目(歌词源返回标记行)照常内嵌占位。
+        val embedNoLyrics = eligibleSnapshot?.noLyrics == true
+        val embedVisible = embedMode && eligibleSnapshot != null && !releaseStock &&
+            !embedNoLyrics &&
+            shouldShowLockscreen(visibilityInputs.copy(usableArea = true)) &&
+            !panelOpen && host.display?.state == Display.STATE_ON &&
+            !MiniPlayerRuntime.nativeMediaSuppressed()
+        // 独立歌词画布可见 = 业务可见且不是内嵌样式;内嵌样式由 embedVisible 表示。
+        val lyricsVisible = visible && !embedMode
+        // 内嵌样式:屏上的歌词实际是内嵌画布上的那张。只有把它记为 presentation visible,
+        // 休眠信号(灭屏瞬间、doze 重排/释放锁屏表面之前)的源行 hold 才会启动并抓住正确
+        // 起始位置;否则 hold 缺席,过渡只能等 Linkage 时从已被重排/释放的表面重新采样。
+        lastPresentationVisible = if (embedMode) embedVisible else lyricsVisible
+        val keepLockscreenAwake = shouldKeepLockscreenAwake(
+            enabled = customization?.lockscreenKeepAwake == true,
+            visible = lyricsVisible || embedVisible,
+            bouncerShowing = visibilityInputs.bouncerShowing,
+            mediaPlayerPresent = mediaPlayerPresent,
+            playbackSpeed = eligibleSnapshot?.speed ?: 0f
+        )
+        if (embedMode) {
+            // 锁屏可能同时有多张媒体卡(视频 + 音乐):歌词要挂到歌词所属应用的那张,
+            // 固定取第一张会把歌词画到视频卡上、音乐卡反而没有。
+            val embedHeader = stack?.let { findEmbedMediaHeader(it, eligibleSnapshot) }
+            logEmbedHeaderSelection(stack, embedHeader, eligibleSnapshot)
+            MediaCardLyricEmbedController.update(
+                header = embedHeader,
+                snapshot = eligibleSnapshot.takeIf { embedVisible },
+                profile = lockscreenProfile,
+                visible = embedVisible,
+                keepScreenOn = keepLockscreenAwake,
+                onNeedsRefresh = { requestRefresh() }
+            )
+        } else {
+            MediaCardLyricEmbedController.release()
+        }
         val islandInteractive = visibilityInputs.keyguardShowing &&
             !visibilityInputs.bouncerShowing &&
             host.display?.state == Display.STATE_ON
@@ -761,7 +808,6 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         lastIslandInteractive = islandInteractive
         // The reference layout keeps the big OEM clock while the capsule is up; the clock
         // only gives way when the island is off.
-        val lyricsVisible = visible
         val wantClockCollapse = lyricsVisible && layoutResult?.profile?.clockCollapse == true
         if (wantClockCollapse) {
             // ClockRoom: the clock gives way to the card's own top, not to a fixed fraction.
@@ -775,7 +821,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         } else {
             ClockCollapseHook.restore()
         }
-        if (visible && layoutResult?.profile?.mediaCardTitleTap == true) {
+        if (lyricsVisible && layoutResult?.profile?.mediaCardTitleTap == true) {
             MediaCardTapHook.arm(host) { toggleMediaPlayback(host.context) }
         }
         // Only lyric reservation here. The media card's own position belongs to MIUI's keyguard
@@ -793,14 +839,8 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
             if (reserveAllowed) layoutResult?.mediaHeaderOffsetPx ?: 0 else 0,
             if (reserveAllowed) layoutResult?.notificationOffsetPx ?: 0 else 0
         )
-        directSurface.keepScreenOn = shouldKeepLockscreenAwake(
-            enabled = customization?.lockscreenKeepAwake == true,
-            visible = visible,
-            bouncerShowing = visibilityInputs.bouncerShowing,
-            mediaPlayerPresent = mediaPlayerPresent,
-            playbackSpeed = eligibleSnapshot?.speed ?: 0f
-        )
-        if (visible && rect != null && sceneRole == LinkageSceneRole.AUTHORITATIVE) {
+        directSurface.keepScreenOn = keepLockscreenAwake
+        if (lyricsVisible && rect != null && sceneRole == LinkageSceneRole.AUTHORITATIVE) {
             settledRectTracker.observe(rect, SystemClock.elapsedRealtime())
         }
         logVisibilityDiagnostic(visible, visibilityInputs)
@@ -877,7 +917,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         // 自定义主题的锁屏背景/容器可能盖在默认插入位(index=0)之上,卡片虽然
         // visible=true 却看不见。仅在非默认主题且确实被压住时提到最前;默认主题
         // 保持原有的「在原生子视图之后」层级,避免改变既有视觉。
-        if (visible && defaultThemeProbe == false) {
+        if (lyricsVisible && defaultThemeProbe == false) {
             val parent = directSurface.parent as? ViewGroup
             if (parent != null &&
                 parent.indexOfChild(directSurface) != parent.childCount - 1
@@ -939,7 +979,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         }
         // ready 是「本面刚变为可见」的边沿信号,不是每帧心跳。每帧发送会让
         // LinkageTransition 在自定义主题上刷屏并拖住主线程。
-        if (visible && !wasVisible) {
+        if (lyricsVisible && !wasVisible) {
             LinkageTransitionCoordinator.onSurfaceReady(LyricSurfaceKind.LOCKSCREEN)
         }
     }
@@ -2305,12 +2345,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
     private fun findMediaHeader(stack: ViewGroup, requireVisible: Boolean): View? {
         for (index in 0 until stack.childCount) {
             val child = stack.getChildAt(index)
-            val className = notificationContentClassName(child)?.substringAfterLast('.')
-                ?: child.javaClass.name.substringAfterLast('.')
-            val isMediaHeader = className == "MiuiMediaHeaderView" ||
-                className.contains("MediaHeader", ignoreCase = true) ||
-                className.contains("MediaControl", ignoreCase = true)
-            if (!isMediaHeader) continue
+            if (!isMediaHeaderCard(child)) continue
             if (!requireVisible ||
                 (child.visibility == View.VISIBLE && child.alpha > MIN_VISIBLE_ALPHA)
             ) {
@@ -2330,6 +2365,136 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
             }
         }
         return null
+    }
+
+    /** 与 [isMediaHeader] 的严格类名判断不同,这里沿用 findMediaHeader 的宽松口径(含 MediaControl)。 */
+    private fun isMediaHeaderCard(child: View): Boolean {
+        val className = notificationContentClassName(child)?.substringAfterLast('.')
+            ?: child.javaClass.name.substringAfterLast('.')
+        return className == "MiuiMediaHeaderView" ||
+            className.contains("MediaHeader", ignoreCase = true) ||
+            className.contains("MediaControl", ignoreCase = true)
+    }
+
+    /**
+     * 内嵌歌词的宿主媒体卡:按歌词快照的歌名/歌手在锁屏的媒体卡里挑(见 [MediaCardMatcher]);
+     * 一张都找不到时退回旧的「取第一张可见媒体卡」。
+     */
+    private fun findEmbedMediaHeader(stack: ViewGroup, snapshot: LyricSnapshot?): View? {
+        val candidates = collectMediaHeaders(stack)
+        if (candidates.isEmpty()) return findMediaHeader(stack, requireVisible = true)
+        if (snapshot == null) return candidates.first()
+        return MediaCardMatcher.pick(
+            cards = candidates,
+            labels = ::mediaCardLabels,
+            title = snapshot.title,
+            artist = snapshot.artist
+        )
+    }
+
+    /**
+     * 锁屏媒体区的所有媒体卡:直接挂在通知栈下的,以及嵌在媒体轮播容器(MediaContainerView /
+     * MediaScrollView / 分页容器)里的。HyperOS 4 同时有视频和音乐时会各占一页,只找第一层
+     * 会漏掉音乐页,歌词就被判成「没有对应的卡」。通知行(ExpandableNotificationRow 等)整棵跳过。
+     */
+    private fun collectMediaHeaders(stack: ViewGroup): List<View> {
+        val result = ArrayList<View>()
+        fun inside(view: View, depth: Int) {
+            if (depth > 8 || result.size >= 6) return
+            if (view !== stack && isMediaHeaderCard(view)) {
+                result += view
+                return
+            }
+            if (view !is ViewGroup) return
+            val className = view.javaClass.name
+            if (view !== stack && className.contains("NotificationRow")) return
+            for (index in 0 until view.childCount) inside(view.getChildAt(index), depth + 1)
+        }
+        inside(stack, 0)
+        return result
+    }
+
+    /** 日志用:候选卡的父链(类名),用来确认第二张卡挂在哪个容器下。 */
+    private fun parentChain(view: View): String {
+        val names = ArrayList<String>(4)
+        var parent = view.parent
+        var guard = 0
+        while (parent is View && guard < 4) {
+            names += parent.javaClass.simpleName
+            parent = parent.parent
+            guard++
+        }
+        return names.joinToString(">")
+    }
+
+    /**
+     * 媒体卡此刻显示的歌曲。HyperOS 4 的锁屏只有一张媒体卡,视频/音乐靠重绑定同一张卡切换,
+     * 所以以卡片上实际显示的歌名/歌手文本为准;卡片自己的 MediaData 是轮播的顶层媒体,
+     * 和当前显示的可能不同步,只在文本读不到时兜底。
+     */
+    private fun mediaCardLabels(header: View): List<MediaCardLabel> {
+        val resources = header.resources
+        val pkg = header.context.packageName
+        val titleId = resources.getIdentifier("header_title", "id", pkg)
+        val artistId = resources.getIdentifier("header_artist", "id", pkg)
+        fun text(idName: String): String? = resources.getIdentifier(idName, "id", pkg)
+            .takeIf { it != 0 }
+            ?.let { (header.findViewById<View>(it) as? android.widget.TextView)?.text?.toString() }
+        val labels = ArrayList<MediaCardLabel>(3)
+        val displayed = MediaCardLabel(text("header_title"), text("header_artist"))
+        if (displayed.readable) {
+            labels += displayed
+        } else {
+            val data = readHierarchyField(header, "topMediaData")
+            val dataTitle = data?.let { readTextMember(it, "song") ?: readTextMember(it, "title") }
+            if (dataTitle != null) {
+                labels += MediaCardLabel(dataTitle, data?.let { readTextMember(it, "artist") })
+            }
+        }
+        // 同一头里可能并排视频/音乐多页:把所有页显示的标题/歌手也纳入比对,
+        // 否则页头只读到可见页(视频)时会错过里面的音乐页;具体挂哪页由内嵌控制器按页再挑并按页面可见性裁决。
+        if (titleId != 0) {
+            val titles = ArrayList<String?>()
+            val artists = ArrayList<String?>()
+            fun visit(view: View, depth: Int) {
+                if (depth > 10 || titles.size > 6) return
+                if (view is android.widget.TextView) {
+                    if (view.id == titleId) titles += view.text?.toString()
+                    if (view.id == artistId) artists += view.text?.toString()
+                }
+                if (view is ViewGroup) {
+                    for (index in 0 until view.childCount) visit(view.getChildAt(index), depth + 1)
+                }
+            }
+            visit(header, 0)
+            val count = maxOf(titles.size, artists.size)
+            for (index in 0 until count) {
+                val label = MediaCardLabel(titles.getOrNull(index), artists.getOrNull(index))
+                if (label.readable && label !in labels) labels += label
+            }
+        }
+        if (labels.isEmpty()) labels += displayed
+        return labels
+    }
+
+    private fun readTextMember(owner: Any, name: String): String? = runCatching {
+        val getter = owner.javaClass.methods.firstOrNull {
+            it.name == "get${name.replaceFirstChar(Char::uppercase)}" && it.parameterCount == 0
+        }
+        val value = getter?.invoke(owner) ?: owner.javaClass.getField(name).get(owner)
+        (value as? CharSequence)?.toString()
+    }.getOrNull()
+
+    private fun logEmbedHeaderSelection(stack: ViewGroup?, picked: View?, snapshot: LyricSnapshot?) {
+        HookLogger.iThrottled("embedHeader", 3000L, TAG) {
+            val cards = stack?.let(::collectMediaHeaders) ?: emptyList()
+            val description = cards.joinToString(" ; ") {
+                "${it.hashCode()}:${mediaCardLabels(it)}@${parentChain(it)}"
+            }
+            "embed header cards=${cards.size} picked=${picked?.hashCode()} " +
+                "lyric=${snapshot?.title}/${snapshot?.artist} " +
+                "latest=${latestSnapshot?.title}/${latestSnapshot?.visible} cards=[$description]"
+        }
     }
 
     /**
@@ -2613,6 +2778,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
     }
 
     private fun hideSurface() {
+        MediaCardLyricEmbedController.release()
         surface?.keepScreenOn = false
         surface?.visibility = View.GONE
         sceneCard?.visibility = View.GONE
@@ -2626,6 +2792,10 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
 
     private fun detachCurrent() {
         attachmentGeneration++
+        MediaCardLyricEmbedController.release()
+        // 卸载/换宿主时清掉交接隐藏态:unregisterSurface 对未注册实例会提前返回,
+        // 不能指望它兜底复位,避免下一张画布一直 INVISIBLE。
+        MediaCardLyricEmbedController.setHandoffActive(false, reverse = false)
         cancelPendingRefresh()
         setNotificationMotionView(null)
         clearReverseAnchorGate()
@@ -2698,8 +2868,13 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
 
     /** The view that currently owns the lyric scene: the multi-line stack or the single card. */
     private fun activeSceneView(): View? {
-        val multi = (lastRenderedProfile ?: currentLockscreenProfile()).multiLineLyrics
-        return if (multi) stackView else sceneCard
+        val profile = lastRenderedProfile ?: currentLockscreenProfile()
+        if (profile.embedInMediaCard && !profile.multiLineLyrics) {
+            // 内嵌样式只认挂在卡上的内嵌画布。画布已释放/未挂载时返回 null 让目标重试,
+            // 绝不回落独立 sceneCard(它在内嵌样式下不参与布局,位置是错的)。
+            return MediaCardLyricEmbedController.currentCanvas()
+        }
+        return if (profile.multiLineLyrics) stackView else sceneCard
     }
 
     override fun transitionRectInWindow(): TransitionRect? =
@@ -2723,6 +2898,9 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         handoffActive = active
         lyricCanvas?.setHandoffActive(active)
         val reverse = active && sceneRole == LinkageSceneRole.TRANSITION_TARGET
+        // 内嵌画布同样进出交接态:灭屏时作源隐藏活动行;亮屏时作目标整张压 INVISIBLE
+        // (保持布局供采集目标几何/字形),交接落地后再恢复。
+        MediaCardLyricEmbedController.setHandoffActive(active, reverse = reverse)
         if (reverse) {
             stackView?.settleForHandoff()
             reverseExpectedRect = settledRectTracker.settledRect(SystemClock.elapsedRealtime())
@@ -2777,12 +2955,21 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
     }
 
     private fun activeLineView(): View? {
-        val multi = (lastRenderedProfile ?: currentLockscreenProfile()).multiLineLyrics
-        return if (multi) stackView else lyricCanvas
+        val profile = lastRenderedProfile ?: currentLockscreenProfile()
+        // 内嵌样式:活动行在内嵌画布里(媒体卡内),过渡的源/目标几何、字形与快照都取它。
+        // 画布不在(已释放/未挂载)时返回 null:独立 lyricCanvas 在内嵌样式下是隐藏且不
+        // 参与布局的旧几何,回落到它会让飞行行从错误位置起飞(锁屏→AOD 起始位置错位)。
+        if (profile.embedInMediaCard && !profile.multiLineLyrics) {
+            return MediaCardLyricEmbedController.currentCanvas()
+        }
+        return if (profile.multiLineLyrics) stackView else lyricCanvas
     }
 
     override fun captureActiveLineSnapshot(): LinkageLineSnapshot? {
         val view = activeLineView() ?: return null
+        // 换行(退场/位移/入场)途中的绘制位置带位移/缩放,而 activeLineBoundsInView 取的是
+        // 目标布局几何:先落定过渡再裁图,否则睡眠交接的源行/休眠 hold 会从错位处起飞。
+        (view as? AodLyricCanvasView)?.settleLineTransitionNow()
         val bounds = when (view) {
             is HmcLyricStackView -> view.activeLineBoundsInView()
             is AodLyricCanvasView -> view.activeLineBoundsInView()
@@ -2807,6 +2994,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
 
     override fun activeLineGlyphsOnScreen(): List<LinkageGlyphOnScreen>? {
         val view = activeLineView() ?: return null
+        (view as? AodLyricCanvasView)?.settleLineTransitionNow()
         val local = when (view) {
             is HmcLyricStackView -> view.activeLineGlyphsInView()
             is AodLyricCanvasView -> view.activeLineGlyphsInView()
@@ -2825,6 +3013,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
         // behind the reverse-anchor gate; the stack keeps a valid laid-out geometry, so do not
         // reject hidden surfaces here or wake transitions wait ~300ms before showing the line.
         val view = activeLineView() ?: return null
+        (view as? AodLyricCanvasView)?.settleLineTransitionNow()
         val bounds = when (view) {
             is HmcLyricStackView -> view.activeLineBoundsInView()
             is AodLyricCanvasView -> view.activeLineBoundsInView()
@@ -2851,6 +3040,7 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
     override fun resetTransition() {
         clearReverseAnchorGate()
         transitionFailedHidden = false
+        MediaCardLyricEmbedController.setHandoffActive(false, reverse = false)
         resetLinkageView(surface)
         resetLinkageView(sceneCard)
         resetLinkageView(lyricCanvas)
@@ -2882,6 +3072,10 @@ internal object LockscreenSurfaceController : SystemUiLyricSubscriber, LinkageSu
                 stack.invalidate()
             }
         } else {
+            // 内嵌样式:冻结快照同步推进内嵌画布(目标字形几何按它算),再推独立画布兜底。
+            if (profile.embedInMediaCard) {
+                MediaCardLyricEmbedController.applyTransitionSnapshot(snapshot, profile)
+            }
             lyricCanvas?.setContent(snapshot.toAodCanvasContent(profile, duet = true))
         }
     }

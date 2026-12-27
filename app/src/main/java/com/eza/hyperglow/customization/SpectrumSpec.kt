@@ -32,7 +32,13 @@ data class SpectrumSpec(
     /** 频谱垂直位置偏移（相对歌词框高度，-50..50；正数向下）。 */
     val yOffsetPercent: Int = 0,
     /** 独立频谱颜色（#RGB/#RRGGBB/#AARRGGBB）；空=跟随上面的配色预设。 */
-    val customColor: String = ""
+    val customColor: String = "",
+    /**
+     * 在频谱上叠加音乐播放进度条（息屏专用）：bars/line 画在底部基线上，mirror 沿中轴。
+     * 默认 false 且不落盘——关闭时编译 JSON 与旧版逐字节一致。
+     */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val progressBar: Boolean = false
 )
 
 fun normalizeSpectrumCustomColor(value: String): String {
@@ -58,7 +64,8 @@ fun normalizeSpectrum(value: SpectrumSpec): SpectrumSpec {
         background = value.background,
         opacity = value.opacity.coerceIn(10, 100),
         yOffsetPercent = value.yOffsetPercent.coerceIn(-50, 50),
-        customColor = normalizeSpectrumCustomColor(value.customColor)
+        customColor = normalizeSpectrumCustomColor(value.customColor),
+        progressBar = value.progressBar
     )
 }
 

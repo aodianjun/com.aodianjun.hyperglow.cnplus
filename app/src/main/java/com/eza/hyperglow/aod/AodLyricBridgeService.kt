@@ -62,29 +62,68 @@ class AodLyricBridgeService : Service() {
         }
     }
 
+    private var startCommandReceived = false
+
     override fun onCreate() {
         super.onCreate()
         ensureNotificationChannel()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startCommandReceived = true
         // 提升为前台服务,避免 MIUI GreezeManager 在息屏时反复冻结 HyperGlow 进程,
         // 导致 AOD/锁屏歌词无法更新。bindService 不会触发 onStartCommand,所以
         // HyperGlowApplication.onCreate 主动 startForegroundService 来激活前台状态。
-        startForeground(
-            NOTIFICATION_ID,
-            buildNotification(),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-        )
+        val foreground = runCatching {
+            startForeground(
+                NOTIFICATION_ID,
+                buildNotification(),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            )
+        }.isSuccess
+        if (!foreground) {
+            // 极少数情况下(系统后台拉起后转前台被拒)至少把常驻通知直挂出来。
+            postBridgeNotificationDirect()
+        }
         // "常驻通知"关闭时:保持前台服务(进程不被冻结)但隐藏通知栏,让通知栏更干净。
         if (!AodRenderPreferences.read(this).persistentNotification) {
             getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
         }
-        AppLog.bootstrap(TAG, "foreground_service_started")
+        AppLog.bootstrap(TAG, "foreground_service_started foreground=$foreground")
         return START_STICKY
     }
 
-    override fun onBind(intent: Intent?): IBinder = binder
+    override fun onBind(intent: Intent?): IBinder {
+        ensureBridgeNotification()
+        return binder
+    }
+
+    /**
+     * 进程被系统在后台拉起(安装更新/SystemUI 重启后重新 bindService)时,
+     * Application.onCreate 里的 startForegroundService 会被 Android 12+ 后台前台服务限制
+     * 拒绝(BFGS denied, startForegroundCount=0):服务只有绑定、onStartCommand 不来,
+     * 常驻通知就丢了(用户反馈「常驻通知呢」)。绑定建立时补一次:
+     * 先尝试正常升前台;仍被拒则用通知管理器把同一 ID/内容的常驻通知直接挂上。
+     */
+    private fun ensureBridgeNotification() {
+        if (startCommandReceived) return
+        if (!AodRenderPreferences.read(this).persistentNotification) return
+        val promoted = runCatching {
+            startForegroundService(Intent(this, AodLyricBridgeService::class.java))
+        }.isSuccess
+        if (promoted) return
+        postBridgeNotificationDirect()
+    }
+
+    private fun postBridgeNotificationDirect() {
+        runCatching {
+            ensureNotificationChannel()
+            getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, buildNotification())
+            AppLog.bootstrap(TAG, "bridge_notification_posted_direct")
+        }.onFailure { error ->
+            AppLog.w(TAG, "bridge notification fallback failed", error)
+        }
+    }
 
     private fun isSystemUiCaller(): Boolean {
         val uid = Binder.getCallingUid()

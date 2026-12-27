@@ -40,7 +40,9 @@ internal data class AodCanvasSpectrum(
     val background: Boolean = true,
     val opacity: Int = 40,
     val yOffsetPercent: Int = 0,
-    val customColor: String = ""
+    val customColor: String = "",
+    /** 频谱内叠加的音乐进度条开关（仅息屏画布消费）。 */
+    val progressBar: Boolean = false
 )
 
 internal fun SpectrumSpec.toAodCanvasSpectrum(enabledOverride: Boolean = enabled): AodCanvasSpectrum =
@@ -55,7 +57,8 @@ internal fun SpectrumSpec.toAodCanvasSpectrum(enabledOverride: Boolean = enabled
         background = background,
         opacity = opacity,
         yOffsetPercent = yOffsetPercent,
-        customColor = customColor
+        customColor = customColor,
+        progressBar = progressBar
     )
 
 internal data class AodCanvasContent(
@@ -73,6 +76,8 @@ internal data class AodCanvasContent(
     val lineStartMs: Long,
     val lineEndMs: Long,
     val positionMs: Long,
+    /** 当前曲目总时长（毫秒）；<=0 表示未知，频谱进度条据此隐藏。 */
+    val durationMs: Long = 0L,
     val sampledAtElapsedMs: Long,
     /**
      * 快照的投递时间基准(producer 侧 `updatedAtElapsedMs`):画布用它判「过期旧账」——
