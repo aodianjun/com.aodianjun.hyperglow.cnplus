@@ -208,6 +208,9 @@ internal object SongArtworkRepository {
             if (!attempts.tryAcquire(requestKey)) return
             pending += requestKey
         }
+        if (AppLog.traceEnabled) {
+            AppLog.i(TAG, "artwork ensure title='$title' artist='$artist'")
+        }
         val appContext = context.applicationContext ?: context
         artworkExecutor.execute {
             val frame = runCatching { fetchArtwork(appContext, title, artist) }
@@ -253,9 +256,21 @@ internal object SongArtworkRepository {
         "${title.trim().lowercase()} ${artist.trim().lowercase()}"
 
     private fun fetch(context: Context, title: String, artist: String): ArtworkFrame? {
-        val manager = context.getSystemService(MediaSessionManager::class.java) ?: return null
+        val manager = context.getSystemService(MediaSessionManager::class.java) ?: run {
+            AppLog.w(TAG, "artwork fetch skipped: MediaSessionManager unavailable")
+            return null
+        }
         val component = ComponentName(context, LyricInfoNotificationListener::class.java)
-        val sessions = runCatching { manager.getActiveSessions(component) }.getOrNull() ?: return null
+        val sessions = try {
+            manager.getActiveSessions(component)
+        } catch (error: Throwable) {
+            AppLog.w(
+                TAG,
+                "artwork sessions failed notificationListenerGranted=${notificationListenerGranted(context)}",
+                error
+            )
+            return null
+        }
         val samples = sessions.map { controller ->
             ArtworkSessionSample(
                 packageName = controller.packageName.orEmpty(),
@@ -266,13 +281,43 @@ internal object SongArtworkRepository {
                     ?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
             )
         }
-        val chosen = resolveVerifiedArtworkSession(samples, title, artist) ?: return null
+        if (AppLog.traceEnabled) {
+            AppLog.i(
+                TAG,
+                "artwork sessions n=${sessions.size} " +
+                    samples.joinToString(" | ") {
+                        "pkg=${it.packageName} playing=${it.playing} " +
+                            "title='${it.title}' artist='${it.artist}'"
+                    }
+            )
+        }
+        val chosen = resolveVerifiedArtworkSession(samples, title, artist)
+        if (chosen == null) {
+            if (AppLog.traceEnabled) {
+                AppLog.i(TAG, "artwork verify rejected title='$title' artist='$artist'")
+            }
+            return null
+        }
         val controller = sessions.firstOrNull {
             it.packageName == chosen.packageName &&
                 it.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty() == chosen.title
         } ?: sessions.firstOrNull { it.packageName == chosen.packageName } ?: return null
-        val bitmap = artworkBitmap(controller.metadata) ?: return null
-        val jpeg = encodeBoundedJpeg(bitmap) ?: return null
+        val bitmap = artworkBitmap(controller.metadata)
+        if (bitmap == null) {
+            if (AppLog.traceEnabled) {
+                AppLog.i(
+                    TAG,
+                    "artwork bitmap missing pkg=${chosen.packageName} " +
+                        "keys=${controller.metadata?.keySet()?.joinToString(",")}"
+                )
+            }
+            return null
+        }
+        val jpeg = encodeBoundedJpeg(bitmap)
+        if (jpeg == null) {
+            AppLog.w(TAG, "artwork jpeg rejected bitmap=${bitmap.width}x${bitmap.height}")
+            return null
+        }
         return ArtworkFrame(
             // 稳定键必须有界(≤ wire 键上限 64 字符):包名截断 + 曲目身份哈希,
             // 长歌名/歌手名不会把键撑爆、更不会连累快照被拒收。
@@ -283,6 +328,19 @@ internal object SongArtworkRepository {
             sourcePackage = chosen.packageName
         )
     }
+
+    /** 本应用的通知监听组件是否在已授权列表里(仅用于取图失败诊断)。 */
+    private fun notificationListenerGranted(context: Context): Boolean = runCatching {
+        val enabled = android.provider.Settings.Secure.getString(
+            context.contentResolver,
+            "enabled_notification_listeners"
+        ).orEmpty()
+        enabled.split(':').any { flat ->
+            val component = ComponentName.unflattenFromString(flat) ?: return@any false
+            component.packageName == context.packageName &&
+                component.className == LyricInfoNotificationListener::class.java.name
+        }
+    }.getOrDefault(false)
 
     /** 同曲目键稳定、跨曲目可区分,长度恒 ≤ 41 字符(< wire MAX_ARTWORK_KEY_CHARS)。 */
     private fun boundedFrameKey(packageName: String, title: String, artist: String): String {

@@ -162,24 +162,47 @@ object LyricTypefaceResolver {
     ): File? {
         val local = CustomFontContract.fontFile(assetContext.filesDir, id)
         if (local.canRead()) return local
-        return runCatching {
-            val safeVersion = version.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
-            val target = File(cacheContext.cacheDir, "$CUSTOM_CACHE_PREFIX${id}_$safeVersion.ttf")
-            if (!target.exists()) {
-                val copied = runCatching {
-                    val stream = cacheContext.contentResolver
-                        .openInputStream(CustomFontContract.customFontUri(family))
-                        ?: return@runCatching false
-                    stream.use { input ->
-                        target.outputStream().use { output -> input.copyTo(output) }
-                    }
-                    true
-                }.getOrDefault(false)
-                if (!copied) return@runCatching null
-                pruneStaleCopies(cacheContext, target.name)
+        val trace = HookLogger.traceEnabled
+        val safeVersion = version.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
+        val target = File(cacheContext.cacheDir, "$CUSTOM_CACHE_PREFIX${id}_$safeVersion.ttf")
+        if (target.exists()) {
+            if (trace) {
+                HookLogger.i(TAG, "font file cached path=${target.absolutePath} bytes=${target.length()}")
             }
-            target
-        }.getOrNull()
+            return target
+        }
+        var stage = "open"
+        var failure: Throwable? = null
+        val copied = runCatching {
+            val stream = cacheContext.contentResolver
+                .openInputStream(CustomFontContract.customFontUri(family))
+                ?: return@runCatching false
+            stream.use { input ->
+                stage = "write"
+                target.outputStream().use { output -> input.copyTo(output) }
+            }
+            true
+        }.onFailure { failure = it }.getOrDefault(false)
+        if (!copied) {
+            if (trace) {
+                val reason = failure?.let { "${it.javaClass.name}:${it.message}" } ?: "open-null"
+                HookLogger.i(
+                    TAG,
+                    "font file fetch failed stage=$stage error=$reason " +
+                        "uri=${CustomFontContract.customFontUri(family)} " +
+                        "cacheDir=${cacheContext.cacheDir.absolutePath} " +
+                        "cacheDirWritable=${cacheContext.cacheDir.canWrite()} " +
+                        "target=${target.absolutePath} targetExists=${target.exists()} " +
+                        "targetBytes=${if (target.exists()) target.length() else -1L}"
+                )
+            }
+            return null
+        }
+        if (trace) {
+            HookLogger.i(TAG, "font file fetched path=${target.absolutePath} bytes=${target.length()}")
+        }
+        pruneStaleCopies(cacheContext, target.name)
+        return target
     }
 
     /**
