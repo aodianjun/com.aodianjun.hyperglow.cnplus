@@ -7,6 +7,7 @@ import com.eza.hyperglow.root.HookLogger
 import com.eza.hyperglow.root.HookRegistry
 import com.eza.hyperglow.root.loaderTag
 import com.eza.hyperglow.root.aod.AodRenderedClockBounds
+import com.eza.hyperglow.root.aod.physicalClockBoundsInRoot
 import com.eza.hyperglow.root.hierarchyField
 import com.eza.hyperglow.root.symbols.SymbolRequest
 import com.eza.hyperglow.root.symbols.SymbolResolver
@@ -24,6 +25,7 @@ internal object SystemUiClockMorphHook {
     )
     private var clockViewRef = WeakReference<View>(null)
     private var morphingToAod = false
+    private var loggedUnusableClock = false
     private val clockScratch = Rect()
     private val rootLocation = IntArray(2)
 
@@ -83,9 +85,30 @@ internal object SystemUiClockMorphHook {
         ) return null
         if (!clock.getGlobalVisibleRect(clockScratch) || clockScratch.height() <= 0) return null
         root.getLocationInWindow(rootLocation)
-        val top = (clockScratch.top - rootLocation[1]).coerceIn(0, root.height)
-        val bottom = (clockScratch.bottom - rootLocation[1]).coerceIn(top, root.height)
-        return AodRenderedClockBounds(top, bottom).takeIf { it.height > 0 }
+        val bounds = physicalClockBoundsInRoot(
+            clockScratch.top,
+            clockScratch.bottom,
+            rootLocation[1],
+            root.height
+        )
+        if (bounds == null) logUnusableClock(root.height)
+        return bounds
+    }
+
+    /**
+     * A captured view that cannot be measured as a clock (issue #275: a root-sized layer
+     * container) used to read as "no clock visible", which is indistinguishable from the capture
+     * working. Name the reading once per captured view, with its extent.
+     */
+    private fun logUnusableClock(rootHeight: Int) {
+        if (loggedUnusableClock) return
+        loggedUnusableClock = true
+        HookLogger.i(
+            TAG,
+            "SystemUI clock morph view is not a clock measurement " +
+                "visible=${clockScratch.top}..${clockScratch.bottom} root=$rootHeight " +
+                "view=${clockViewRef.get()?.javaClass?.name}; using measured stock bounds"
+        )
     }
 
     fun isMorphingToAod(): Boolean = morphingToAod
@@ -124,6 +147,7 @@ internal object SystemUiClockMorphHook {
                     allContainerField.get(it) as? View
                 } ?: clockViewField.get(helper) as? View
                 clockViewRef = WeakReference(clockView)
+                loggedUnusableClock = false
                 HookLogger.i(
                     TAG,
                     "SystemUI clock morph view captured=${clockView?.javaClass?.name}"

@@ -192,6 +192,7 @@ internal object AodPositionHook {
     private val controllerStates = WeakHashMap<Any, ControllerState>()
     private var lastControllerRef = WeakReference<Any>(null)
     private var targetViewRef = WeakReference<View>(null)
+    private var loggedUnusableTarget = false
     private val targetViewScratch = Rect()
     private val targetRootLocation = IntArray(2)
 
@@ -251,9 +252,26 @@ internal object AodPositionHook {
             return null
         }
         root.getLocationInWindow(targetRootLocation)
-        val top = (targetViewScratch.top - targetRootLocation[1]).coerceIn(0, root.height)
-        val bottom = (targetViewScratch.bottom - targetRootLocation[1]).coerceIn(top, root.height)
-        return AodRenderedClockBounds(top, bottom).takeIf { it.height > 0 }
+        val bounds = physicalClockBoundsInRoot(
+            targetViewScratch.top,
+            targetViewScratch.bottom,
+            targetRootLocation[1],
+            root.height
+        )
+        if (bounds == null) logUnusableTarget(root.height)
+        return bounds
+    }
+
+    /** Same one-shot evidence as [SystemUiClockMorphHook]: a root-sized target is not a clock (issue #275). */
+    private fun logUnusableTarget(rootHeight: Int) {
+        if (loggedUnusableTarget) return
+        loggedUnusableTarget = true
+        HookLogger.i(
+            TAG,
+            "AOD position target is not a clock measurement " +
+                "visible=${targetViewScratch.top}..${targetViewScratch.bottom} root=$rootHeight " +
+                "view=${targetViewRef.get()?.javaClass?.name}; using measured stock bounds"
+        )
     }
 
     fun isLinkageMode(): Boolean = synchronized(controllerStates) {
@@ -880,6 +898,7 @@ internal object AodPositionHook {
         val previous = targetViewRef.get()
         if (previous === target) return
         targetViewRef = WeakReference(target)
+        loggedUnusableTarget = false
         HookLogger.i(TAG, "AOD position target captured=${target?.javaClass?.name}")
     }
 

@@ -108,6 +108,7 @@ internal object AodSurfaceController : SystemUiLyricSubscriber, LinkageSurface {
     private var lastSnapshotTrace: String? = null
     private var lastBrightClockMorphPhase: Boolean? = null
     private var lastClockGeometryAuthority: String? = null
+    private var lastClockReserveFallback: AodRenderedClockBounds? = null
     private var lastDrawWakePulseResult: AodDrawWakePulseResult? = null
     private var lastDrawWakeRuntimeClass = ""
     private var postHandoffDiagnosticGeneration = 0L
@@ -1774,7 +1775,10 @@ internal object AodSurfaceController : SystemUiLyricSubscriber, LinkageSurface {
         // 不再用 (可能是过期的) remembered 值去喂锚定器——否则 stale 的低位值会被当成"下行"硬
         // 同步进锚、把歌词压到低位,且真实位置上行恢复又被 40s 防抖压住,长期锁死(#38)。
         val aodClockFollow = currentAodProfile().aodClockFollow
-        val effectiveClockBounds = if (aodClockFollow) {
+        // 「允许重叠」:歌词按锚点位置直接绘制,系统时钟不参与布局——不分区、不避让,也不因
+        // 时钟范围(哪怕是整屏容器)而 fail-closed。
+        val ignoresClock = aodLayoutIgnoresClock(currentAodProfile().collisionPolicy)
+        val anchoredClockBounds = if (aodClockFollow) {
             rawClockBounds
         } else {
             val anchor = resolveAnchoredAodClockBounds(
@@ -1787,6 +1791,24 @@ internal object AodSurfaceController : SystemUiLyricSubscriber, LinkageSurface {
             droppedAnchorHoldSinceMs = null
             clockAnchor = anchor
             AodRenderedClockBounds(anchor.top, anchor.bottom)
+        }
+        // issue #275: bounds that cover the root are a container, not the clock, and leave no
+        // room for lyrics on either side. Lay out against the top reserve instead of failing closed.
+        val effectiveClockBounds = if (ignoresClock) {
+            anchoredClockBounds
+        } else {
+            layoutAodClockBounds(anchoredClockBounds, root.height)
+        }
+        if (effectiveClockBounds != anchoredClockBounds &&
+            effectiveClockBounds != lastClockReserveFallback
+        ) {
+            lastClockReserveFallback = effectiveClockBounds
+            HookLogger.i(
+                TAG,
+                "Clock bounds ${anchoredClockBounds.top}..${anchoredClockBounds.bottom} cover " +
+                    "the root ${root.height}; laying out against " +
+                    "${effectiveClockBounds.top}..${effectiveClockBounds.bottom}"
+            )
         }
         val effectiveClockTop = effectiveClockBounds.top
         val effectiveClockBottom = effectiveClockBounds.bottom
@@ -1808,7 +1830,9 @@ internal object AodSurfaceController : SystemUiLyricSubscriber, LinkageSurface {
                     "${controlledClockTop ?: "?"}..${controlledClockBottom ?: "?"}"
             )
         }
-        val layoutZone = if (brightLinkage || physicalClockBounds != null) {
+        val layoutZone = if (ignoresClock) {
+            AodSceneZone.CLOCK_TOP
+        } else if (brightLinkage || physicalClockBounds != null) {
             resolveRenderedAodSceneZone(
                 AodSceneZone.CLOCK_TOP,
                 effectiveClockBounds,
@@ -1981,7 +2005,8 @@ internal object AodSurfaceController : SystemUiLyricSubscriber, LinkageSurface {
         }
         // 自定义位置由用户通过 verticalBias 主动设定(全屏画布)。此模式下歌词应无视系统时钟的
         // 下移,固定在用户选择的位置,不做硬避让("自定义位置"即用户已按自身喜好摆放)。
-        val rect = if (profile.anchor == "custom_vertical_bias") {
+        // 「允许重叠」同理:时钟不参与布局,歌词留在锚点位置。
+        val rect = if (profile.anchor == "custom_vertical_bias" || ignoresClock) {
             orientedRect
         } else {
             avoidStockClockOverlap(

@@ -82,6 +82,63 @@ internal fun selectPhysicalAodClockBounds(
 ): AodRenderedClockBounds? = systemUiBounds ?: aodControllerBounds
 
 /**
+ * Share of the root height beyond which a reading is the container the clock lives in, not the
+ * clock. A measured clock is 21-40% of the root (263..837, 493..1574 on a 2670 root).
+ */
+internal const val PHYSICAL_CLOCK_MAX_ROOT_FRACTION = 0.8f
+
+internal fun isRootSizedClockBounds(top: Int, bottom: Int, rootHeight: Int): Boolean =
+    rootHeight > 0 && bottom - top >= rootHeight * PHYSICAL_CLOCK_MAX_ROOT_FRACTION
+
+/**
+ * Maps a view's window-space visible extent onto the AOD root, or returns null when it cannot be
+ * the clock.
+ *
+ * [visibleTop] and [visibleBottom] are the view's `getGlobalVisibleRect` extent; [rootWindowY] is
+ * the root's `getLocationInWindow` Y. On Redmi K90 / HyperOS 4.0.7.0 (issue #275) the view captured
+ * as the SystemUI clock-morph container is `AllInOneHourClock`, a layer container that fills the
+ * whole AOD root, so the reading was `0..2510`. Taken as the clock it left no room for lyrics:
+ * every layout failed closed and the AOD showed nothing. A view that covers most of the root says
+ * nothing about where the clock is drawn, so the reading is dropped and the layout falls back to
+ * the measured bounds.
+ */
+internal fun physicalClockBoundsInRoot(
+    visibleTop: Int,
+    visibleBottom: Int,
+    rootWindowY: Int,
+    rootHeight: Int
+): AodRenderedClockBounds? {
+    if (rootHeight <= 0) return null
+    val top = (visibleTop - rootWindowY).coerceIn(0, rootHeight)
+    val bottom = (visibleBottom - rootWindowY).coerceIn(top, rootHeight)
+    if (top >= bottom || isRootSizedClockBounds(top, bottom, rootHeight)) return null
+    return AodRenderedClockBounds(top, bottom)
+}
+
+/**
+ * 「允许重叠」(collisionPolicy=behind_system):歌词按锚点位置直接绘制,系统时钟不参与布局。
+ * PlacementEngine 本就不看时钟下沿;分区与 [com.eza.hyperglow.root.aod.AodSurfaceController]
+ * 的时钟避让也要按此跳过。
+ */
+internal fun aodLayoutIgnoresClock(collisionPolicy: String): Boolean =
+    collisionPolicy == "behind_system"
+
+/**
+ * Clock extent to lay out against. The fallbacks behind the physical reading (rendered leaves,
+ * the measured burn-in children, a managed target) can be a root-sized container as well, and such
+ * bounds leave no room on either side, so the lyrics never show. They are not a clock position:
+ * the layout uses the same top reserve as the bright clock morph instead of failing closed.
+ */
+internal fun layoutAodClockBounds(
+    bounds: AodRenderedClockBounds,
+    rootHeight: Int
+): AodRenderedClockBounds = if (isRootSizedClockBounds(bounds.top, bounds.bottom, rootHeight)) {
+    brightLinkageClockBounds(rootHeight)
+} else {
+    bounds
+}
+
+/**
  * Held stable position of the AOD clock, used as an anchor for lyric placement.
  *
  * @param sinceElapsedMs monotonic time the held position was last confirmed (set to the current

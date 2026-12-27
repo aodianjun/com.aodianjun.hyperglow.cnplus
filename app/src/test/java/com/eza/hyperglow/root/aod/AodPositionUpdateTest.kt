@@ -70,6 +70,63 @@ class AodPositionUpdateTest {
     }
 
     @Test
+    fun rootSizedContainerIsNotAClockMeasurement() {
+        // issue #275: on Redmi K90 the captured clock-morph view is AllInOneHourClock, a layer
+        // container that fills the 2510 root. As a clock it left no room, so every layout failed.
+        assertNull(physicalClockBoundsInRoot(0, 2510, 0, 2510))
+        assertNull(physicalClockBoundsInRoot(120, 2510, 0, 2510))
+        assertNull(physicalClockBoundsInRoot(263, 837, 0, 0))
+    }
+
+    @Test
+    fun clockMeasurementIsMappedOntoTheRoot() {
+        assertEquals(
+            AodRenderedClockBounds(167, 741),
+            physicalClockBoundsInRoot(263, 837, 96, 2670)
+        )
+        assertEquals(
+            AodRenderedClockBounds(2000, 2670),
+            physicalClockBoundsInRoot(2000, 3000, 0, 2670)
+        )
+        assertNull(physicalClockBoundsInRoot(3000, 3100, 0, 2670))
+    }
+
+    @Test
+    fun rootSizedClockReadingFallsBackToTheMeasuredClock() {
+        // The rejected reading must reach the layout neither as the clock extent nor as a
+        // remembered one; the measured burn-in bounds decide where the lyrics go.
+        val reading = physicalClockBoundsInRoot(0, 2510, 0, 2510)
+        assertNull(reading)
+        val measured = AodRenderedClockBounds(426, 837)
+        assertEquals(
+            measured,
+            resolvedAodClockBounds(
+                renderedBounds = null,
+                controlledTop = null,
+                controlledBottom = null,
+                measuredTop = measured.top,
+                measuredBottom = measured.bottom,
+                exactPhysicalBounds = reading,
+                rememberedPhysicalBounds = reading
+            )
+        )
+    }
+
+    @Test
+    fun rootSizedClockBoundsLayOutAgainstTheTopReserve() {
+        assertEquals(
+            AodRenderedClockBounds(0, 935),
+            layoutAodClockBounds(AodRenderedClockBounds(0, 2510), 2670)
+        )
+        assertEquals(
+            AodRenderedClockBounds(0, 879),
+            layoutAodClockBounds(AodRenderedClockBounds(0, 2510), 2510)
+        )
+        val clock = AodRenderedClockBounds(493, 1574)
+        assertEquals(clock, layoutAodClockBounds(clock, 2670))
+    }
+
+    @Test
     fun opposingClockCrossfadeUsesManagedTargetBounds() {
         assertEquals(
             AodRenderedClockBounds(1851, 2425),
