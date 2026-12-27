@@ -329,6 +329,73 @@ class LinkageTransitionModelsTest {
         assertTrue(debouncer.accept(toLockscreen = true, nowElapsedMs = 2_201))
     }
 
+    @Test
+    fun aodOnlySleepEdgeStillHandsTheSceneToAod() {
+        // issue #275: lock-screen lyrics off, AOD lyrics on.
+        assertTrue(
+            isAodOnlyLinkageEntry(
+                toLockscreen = false,
+                blockReason = LinkageStartBlockReason.SURFACE_DISABLED,
+                aodEnabled = true,
+                lockscreenEnabled = false,
+                aodProfileEnabled = true
+            )
+        )
+        // The wake direction, a request that was not rejected, AOD off, or the AOD profile off
+        // keep the plain rejection.
+        assertFalse(
+            isAodOnlyLinkageEntry(true, LinkageStartBlockReason.SURFACE_DISABLED, true, false, true)
+        )
+        assertFalse(isAodOnlyLinkageEntry(false, null, true, true, true))
+        assertFalse(
+            isAodOnlyLinkageEntry(false, LinkageStartBlockReason.SURFACE_DISABLED, false, true, true)
+        )
+        assertFalse(
+            isAodOnlyLinkageEntry(false, LinkageStartBlockReason.SURFACE_DISABLED, true, false, false)
+        )
+    }
+
+    @Test
+    fun aodWithoutLockscreenOwnsTheSceneUntilItDetaches() {
+        val machine = LinkageStateMachine()
+        machine.onDisplayState(2)
+        machine.attach(LyricSurfaceKind.LOCKSCREEN)
+        assertEquals(LinkageTransitionState.LOCKSCREEN, machine.state)
+
+        // The sleep edge arrives before the AOD root does: there is nothing to own yet.
+        assertFalse(machine.enterAodWithoutLockscreen())
+
+        machine.attach(LyricSurfaceKind.AOD)
+        assertEquals(LinkageTransitionState.LOCKSCREEN, machine.state)
+        assertTrue(machine.enterAodWithoutLockscreen())
+        assertEquals(LinkageTransitionState.AOD, machine.state)
+        assertEquals(LyricSurfaceKind.AOD, machine.authority.stableSurface)
+        assertTrue(machine.authority.isSceneActive(LyricSurfaceKind.AOD))
+        assertFalse(machine.authority.isSceneActive(LyricSurfaceKind.LOCKSCREEN))
+
+        // The held-bright panel keeps reporting ON and the DOZE edge changes nothing; the AOD
+        // stops owning the scene when its root detaches after a wake.
+        machine.onDisplayState(2, applyState = false)
+        assertEquals(LinkageTransitionState.AOD, machine.state)
+        assertFalse(machine.onDisplayState(3))
+        assertEquals(LinkageTransitionState.AOD, machine.state)
+        machine.detach(LyricSurfaceKind.AOD)
+        assertEquals(LinkageTransitionState.LOCKSCREEN, machine.state)
+        assertEquals(LyricSurfaceKind.LOCKSCREEN, machine.authority.stableSurface)
+    }
+
+    @Test
+    fun aodWithoutLockscreenNeverInterruptsARealHandoff() {
+        val machine = LinkageStateMachine()
+        machine.attach(LyricSurfaceKind.LOCKSCREEN)
+        machine.linkage(toLockscreen = false)
+        machine.attach(LyricSurfaceKind.AOD)
+
+        assertFalse(machine.enterAodWithoutLockscreen())
+        assertEquals(LinkageTransitionState.TO_AOD, machine.state)
+        assertEquals(LyricSurfaceKind.AOD, machine.authority.transitionTarget)
+    }
+
     private fun snapshot(generation: Long, text: String) = LyricSnapshot(
         revision = generation,
         trackGeneration = generation,

@@ -53,6 +53,21 @@ internal fun linkageStartBlockReason(
     else -> null
 }
 
+/**
+ * AOD-only configuration (the lock-screen lyric surface is off): a to-AOD request is rejected
+ * because the handoff has no lock-screen source, but the AOD itself is enabled and the device is
+ * on its way to it. Such a request still hands the scene to the AOD (issue #275).
+ */
+internal fun isAodOnlyLinkageEntry(
+    toLockscreen: Boolean,
+    blockReason: LinkageStartBlockReason?,
+    aodEnabled: Boolean,
+    lockscreenEnabled: Boolean,
+    aodProfileEnabled: Boolean
+): Boolean = !toLockscreen &&
+    blockReason == LinkageStartBlockReason.SURFACE_DISABLED &&
+    aodEnabled && !lockscreenEnabled && aodProfileEnabled
+
 internal data class LinkageSceneAuthority(
     val stableSurface: LyricSurfaceKind? = null,
     val transitionSource: LyricSurfaceKind? = null,
@@ -205,6 +220,21 @@ internal class LinkageStateMachine {
             token = token
         )
         return token
+    }
+
+    /**
+     * The AOD owns the scene without a handoff. With the lock-screen lyric surface off there is
+     * no source to travel from, and until the panel reaches DOZE SystemServerDisplayHold keeps it
+     * dimly on for up to 4s — the lyrics must not be missing for that whole window (issue #275).
+     * Returns false while the AOD root is not attached or a real handoff is running.
+     */
+    fun enterAodWithoutLockscreen(): Boolean {
+        if (!aodAttached || state == LinkageTransitionState.TO_AOD ||
+            state == LinkageTransitionState.TO_LOCKSCREEN
+        ) return false
+        state = LinkageTransitionState.AOD
+        syncStableAuthority()
+        return true
     }
 
     fun targetReady(expectedToken: Long): Boolean {

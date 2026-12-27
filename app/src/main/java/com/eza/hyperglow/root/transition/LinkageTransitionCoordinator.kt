@@ -120,6 +120,9 @@ internal object LinkageTransitionCoordinator {
     }
     private var pendingDisplayWake = false
     private var pendingAodCompleteToken = -1L
+    /** AOD-only sleep edge waiting for the AOD root to attach before the AOD takes the scene. */
+    private var pendingDirectAodEntry = false
+    private var directAodEntryAtElapsed = 0L
     private val displayWakeFallback = Runnable {
         if (!pendingDisplayWake) return@Runnable
         pendingDisplayWake = false
@@ -161,7 +164,9 @@ internal object LinkageTransitionCoordinator {
         } else if (!isTransitionActive()) {
             val snapshot = SystemUiLyricProjectionRuntime.projection.cachedSnapshot()
             snapshot?.let(surface::applyTransitionSnapshot)
-            if (surface.linkageSurfaceKind == LyricSurfaceKind.AOD) {
+            if (surface.linkageSurfaceKind == LyricSurfaceKind.AOD &&
+                !enterAodWithoutLockscreen("aod-attached")
+            ) {
                 tryConsumeDeferredWakeLinkage(snapshot)
             }
         }
@@ -466,6 +471,7 @@ internal object LinkageTransitionCoordinator {
             AodEarlyDozeReset.onWakeEdge()
             val now = SystemClock.elapsedRealtime()
             wakeSignalAtElapsed = now
+            pendingDirectAodEntry = false
             clearSleepHold()
             val forwardAod = stateMachine.state == LinkageTransitionState.TO_AOD &&
                 targetKind == LyricSurfaceKind.AOD
@@ -589,8 +595,44 @@ internal object LinkageTransitionCoordinator {
         tryStartTarget()
     }
 
+    /**
+     * AOD-only entry (issue #275): the sleep edge has no lock-screen lyric surface to hand off
+     * from, so the AOD takes the scene as soon as its root is attached — during the bright
+     * display-hold window, not only once the panel reaches DOZE.
+     *
+     * @return true when a pending entry was handled; false when none was pending.
+     */
+    private fun enterAodWithoutLockscreen(reason: String): Boolean {
+        if (!pendingDirectAodEntry) return false
+        val surface = surfaces[LyricSurfaceKind.AOD]
+        if (surface != null) {
+            pendingDirectAodEntry = false
+            if (stateMachine.enterAodWithoutLockscreen()) {
+                surface.resetTransition()
+                publishAuthority()
+                SystemUiLyricProjectionRuntime.projection.cachedSnapshot()
+                    ?.let(surface::applyTransitionSnapshot)
+                HookLogger.i(
+                    TAG,
+                    "AOD-only entry: AOD owns the scene reason=$reason state=${stateMachine.state}"
+                )
+            }
+        } else if (SystemClock.elapsedRealtime() - directAodEntryAtElapsed >
+            DIRECT_AOD_ENTRY_MAX_AGE_MS
+        ) {
+            // The AOD root never came (e.g. tap-to-show AOD): a later attach must not be
+            // mistaken for this sleep edge.
+            pendingDirectAodEntry = false
+            HookLogger.i(TAG, "AOD-only entry expired before the AOD root attached reason=$reason")
+        }
+        return true
+    }
+
     fun onLinkage(toLockscreen: Boolean) = onMain {
-        if (toLockscreen) AodEarlyDozeReset.onWakeEdge()
+        if (toLockscreen) {
+            AodEarlyDozeReset.onWakeEdge()
+            pendingDirectAodEntry = false
+        }
         cancelPendingDisplayWake()
         pendingAodCompleteToken = -1L
         val currentState = stateMachine.state
@@ -643,6 +685,19 @@ internal object LinkageTransitionCoordinator {
                 "surfaces=${surfaces.keys}"
         )
         if (blockReason != null) {
+            if (isAodOnlyLinkageEntry(
+                    toLockscreen = toLockscreen,
+                    blockReason = blockReason,
+                    aodEnabled = snapshot?.aodEnabled == true,
+                    lockscreenEnabled = snapshot?.lockscreenEnabled == true,
+                    aodProfileEnabled = aodProfile?.enabled != false
+                )
+            ) {
+                pendingDirectAodEntry = true
+                directAodEntryAtElapsed = SystemClock.elapsedRealtime()
+                enterAodWithoutLockscreen("sleep-edge")
+                return@onMain
+            }
             HookLogger.i(TAG, "Linkage rejected reason=$blockReason")
             return@onMain
         }
@@ -1173,6 +1228,7 @@ internal object LinkageTransitionCoordinator {
     fun onKeyguardHidden() = onMain {
         cancelPendingDisplayWake()
         pendingWakeStart = false
+        pendingDirectAodEntry = false
         val displayOn = lastDisplayState == DISPLAY_STATE_ON
         if (!isTransitionActive()) {
             if (displayOn) {
@@ -1259,6 +1315,7 @@ internal object LinkageTransitionCoordinator {
     private const val LOCKSCREEN_TO_AOD_MIN_TOTAL_MS = 900L
     private const val LINE_HANDOFF_DURATION_MS = 340L
     private const val TARGET_TIMEOUT_MS = 4_000L
+    private const val DIRECT_AOD_ENTRY_MAX_AGE_MS = 6_000L
     private const val TARGET_RETRY_MS = 16L
     private const val TAG = "LinkageTransition"
 }
