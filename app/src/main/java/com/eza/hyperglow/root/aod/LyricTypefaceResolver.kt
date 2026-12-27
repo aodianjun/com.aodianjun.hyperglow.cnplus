@@ -231,7 +231,7 @@ object LyricTypefaceResolver {
             if (dir != null && dirs.none { it.absolutePath == dir.absolutePath }) dirs += dir
         }
         add(runCatching { cacheContext.cacheDir }.getOrNull())
-        add(runCatching { cacheContext.applicationContext?.cacheDir }.getOrNull())
+        add(runCatching { (cacheContext.applicationContext ?: cacheContext).cacheDir }.getOrNull())
         val systemUiContext = runCatching {
             cacheContext.createPackageContext("com.android.systemui", 0)
         }.getOrNull()
