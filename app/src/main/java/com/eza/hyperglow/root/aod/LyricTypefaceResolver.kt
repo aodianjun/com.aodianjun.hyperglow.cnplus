@@ -150,8 +150,13 @@ object LyricTypefaceResolver {
 
     /**
      * 自定义字体文件:应用的私有目录可读就直接用;SystemUI 读不到时经 Provider 取流并缓存到
-     * [cacheContext] 自己的 cacheDir(文件名带版本号,字体更新后自然失效;同时清掉同前缀的
-     * 历史副本避免无限增长)。
+     * 本进程可写的 cacheDir(文件名带版本号,字体更新后自然失效;同时清掉同前缀的历史副本
+     * 避免无限增长)。
+     *
+     * 缓存位置不能只看 [cacheContext]:AOD 画布挂在 `com.miui.aod` 的窗口上下文上,HyperOS
+     * 4.0.6 的 SystemUI 是独立 uid 时该包的 device-protected cacheDir 不可写
+     * (open failed: ENOENT / cacheDirWritable=false),所以按 [fontCacheDirs] 的候选目录
+     * 依次尝试,写成功且非空才算命中。
      */
     private fun customFontFile(
         assetContext: Context,
@@ -164,45 +169,75 @@ object LyricTypefaceResolver {
         if (local.canRead()) return local
         val trace = HookLogger.traceEnabled
         val safeVersion = version.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
-        val target = File(cacheContext.cacheDir, "$CUSTOM_CACHE_PREFIX${id}_$safeVersion.ttf")
-        if (target.exists()) {
-            if (trace) {
-                HookLogger.i(TAG, "font file cached path=${target.absolutePath} bytes=${target.length()}")
+        val fileName = "$CUSTOM_CACHE_PREFIX${id}_$safeVersion.ttf"
+        val dirs = fontCacheDirs(cacheContext)
+        val failures = ArrayList<String>(dirs.size)
+        for (dir in dirs) {
+            val target = File(dir, fileName)
+            if (target.exists() && target.length() > 0L) {
+                if (trace) {
+                    HookLogger.i(TAG, "font file cached path=${target.absolutePath} bytes=${target.length()}")
+                }
+                return target
             }
+            if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) {
+                failures += "dir=${dir.absolutePath} mkdir-failed"
+                continue
+            }
+            var stage = "open"
+            var failure: Throwable? = null
+            val copied = runCatching {
+                val stream = cacheContext.contentResolver
+                    .openInputStream(CustomFontContract.customFontUri(family))
+                    ?: return@runCatching false
+                stream.use { input ->
+                    stage = "write"
+                    target.outputStream().use { output -> input.copyTo(output) }
+                }
+                true
+            }.onFailure { failure = it }.getOrDefault(false)
+            if (!copied) {
+                val reason = failure?.let { "${it.javaClass.name}:${it.message}" } ?: "open-null"
+                failures += "dir=${dir.absolutePath} stage=$stage error=$reason " +
+                    "dirWritable=${dir.canWrite()} targetExists=${target.exists()} " +
+                    "targetBytes=${if (target.exists()) target.length() else -1L}"
+                continue
+            }
+            if (trace) {
+                HookLogger.i(TAG, "font file fetched path=${target.absolutePath} bytes=${target.length()}")
+            }
+            pruneStaleCopies(dir, target.name)
             return target
         }
-        var stage = "open"
-        var failure: Throwable? = null
-        val copied = runCatching {
-            val stream = cacheContext.contentResolver
-                .openInputStream(CustomFontContract.customFontUri(family))
-                ?: return@runCatching false
-            stream.use { input ->
-                stage = "write"
-                target.outputStream().use { output -> input.copyTo(output) }
-            }
-            true
-        }.onFailure { failure = it }.getOrDefault(false)
-        if (!copied) {
-            if (trace) {
-                val reason = failure?.let { "${it.javaClass.name}:${it.message}" } ?: "open-null"
-                HookLogger.i(
-                    TAG,
-                    "font file fetch failed stage=$stage error=$reason " +
-                        "uri=${CustomFontContract.customFontUri(family)} " +
-                        "cacheDir=${cacheContext.cacheDir.absolutePath} " +
-                        "cacheDirWritable=${cacheContext.cacheDir.canWrite()} " +
-                        "target=${target.absolutePath} targetExists=${target.exists()} " +
-                        "targetBytes=${if (target.exists()) target.length() else -1L}"
-                )
-            }
-            return null
-        }
         if (trace) {
-            HookLogger.i(TAG, "font file fetched path=${target.absolutePath} bytes=${target.length()}")
+            HookLogger.i(
+                TAG,
+                "font file fetch failed uri=${CustomFontContract.customFontUri(family)} " +
+                    "candidates=${dirs.joinToString(",") { it.absolutePath }} " +
+                    "failures=${failures.joinToString(" ; ")}"
+            )
         }
-        pruneStaleCopies(cacheContext, target.name)
-        return target
+        return null
+    }
+
+    /**
+     * 字体副本候选缓存目录(按优先级):视图上下文 cacheDir、本进程 Application cacheDir、
+     * `com.android.systemui` 自己的 cacheDir(CE/DE)。AOD 画布视图上下文属于 com.miui.aod,
+     * 其 cacheDir 在独立 uid 的 SystemUI 进程里不可写,需要后面的兜底。
+     */
+    private fun fontCacheDirs(cacheContext: Context): List<File> {
+        val dirs = ArrayList<File>(4)
+        fun add(dir: File?) {
+            if (dir != null && dirs.none { it.absolutePath == dir.absolutePath }) dirs += dir
+        }
+        add(runCatching { cacheContext.cacheDir }.getOrNull())
+        add(runCatching { cacheContext.applicationContext?.cacheDir }.getOrNull())
+        val systemUiContext = runCatching {
+            cacheContext.createPackageContext("com.android.systemui", 0)
+        }.getOrNull()
+        add(runCatching { systemUiContext?.cacheDir }.getOrNull())
+        add(runCatching { systemUiContext?.createDeviceProtectedStorageContext()?.cacheDir }.getOrNull())
+        return dirs
     }
 
     /**
@@ -270,9 +305,9 @@ object LyricTypefaceResolver {
         result?.getString(CustomFontContract.EXTRA_VERSION)
     }.getOrNull()
 
-    private fun pruneStaleCopies(cacheContext: Context, keepName: String) {
+    private fun pruneStaleCopies(dir: File, keepName: String) {
         runCatching {
-            cacheContext.cacheDir.listFiles()
+            dir.listFiles()
                 ?.filter { it.isFile && it.name.startsWith(CUSTOM_CACHE_PREFIX) && it.name != keepName }
                 ?.forEach { it.delete() }
         }
