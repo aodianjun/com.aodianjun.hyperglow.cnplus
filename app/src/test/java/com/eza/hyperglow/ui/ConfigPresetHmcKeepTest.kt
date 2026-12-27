@@ -95,7 +95,9 @@ class ConfigPresetHmcKeepTest {
                         lyricGlassFont = true,
                         cardMaterial = "gaussian",
                         cardMaterialAlpha = 77,
-                        spectrum = SpectrumSpec(enabled = true)
+                        embedShowProgressBar = false,
+                        embedShowControls = true,
+                        spectrum = SpectrumSpec(enabled = true, progressBar = true)
                     ),
                     SceneCompiler.SURFACE_AOD to SurfaceProfile(
                         enabled = true,
@@ -120,7 +122,9 @@ class ConfigPresetHmcKeepTest {
                     lyricGlassFont = false,
                     cardMaterial = "solid",
                     cardMaterialAlpha = 100,
-                    spectrum = SpectrumSpec(enabled = false)
+                    embedShowProgressBar = true,
+                    embedShowControls = false,
+                    spectrum = SpectrumSpec(enabled = false, progressBar = false)
                 ),
                 SceneCompiler.SURFACE_AOD to SurfaceProfile(
                     enabled = true,
@@ -150,11 +154,35 @@ class ConfigPresetHmcKeepTest {
         assertEquals("gaussian", oldLock.cardMaterial)
         assertEquals(77, oldLock.cardMaterialAlpha)
         assertTrue(oldLock.spectrum.enabled)
+        assertTrue(oldLock.spectrum.progressBar)
+        assertFalse(oldLock.embedShowProgressBar)
+        assertTrue(oldLock.embedShowControls)
         val oldAod = oldDoc.profiles.getValue(SceneCompiler.SURFACE_AOD)
         assertTrue(oldAod.aodAlignLockscreenLayout)
         assertTrue(oldAod.lyricGlassFont)
         // 行为开关仍归用户,旧预设也不能关掉。
         assertTrue(oldLock.multiLineLyrics)
+
+        // 旧云端预设带 spectrum 对象但没有 progressBar 键：其它频谱字段按预设，
+        // progressBar 保持用户当前的 true，不能被解码默认 false 关掉。
+        val oldCloudPayload = buildJsonObject {
+            put(ConfigBackupCodec.CUSTOMIZATION_KEY, buildJsonObject {
+                put("profiles", buildJsonObject {
+                    put("lockscreen", buildJsonObject {
+                        put("spectrum", buildJsonObject { put("enabled", false) })
+                    })
+                })
+            })
+        }
+        val keptOldCloud = ConfigPresetStore.keepLockScreenFeatures(
+            context,
+            decoded,
+            oldCloudPayload
+        ) as ConfigBackupDecodeResult.Success
+        val oldCloudLock = keptOldCloud.customizationDocument!!
+            .profiles.getValue(SceneCompiler.SURFACE_LOCKSCREEN)
+        assertFalse(oldCloudLock.spectrum.enabled)
+        assertTrue(oldCloudLock.spectrum.progressBar)
 
         // 补全后的预设显式携带这些键:按预设应用,但行为开关仍保持用户当前值。
         val completePayload = buildJsonObject {
@@ -168,7 +196,12 @@ class ConfigPresetHmcKeepTest {
                         put("lyricGlassFont", false)
                         put("cardMaterial", "solid")
                         put("cardMaterialAlpha", 100)
-                        put("spectrum", buildJsonObject { put("enabled", false) })
+                        put("embedShowProgressBar", true)
+                        put("embedShowControls", false)
+                        put("spectrum", buildJsonObject {
+                            put("enabled", false)
+                            put("progressBar", false)
+                        })
                     })
                     put("aod", buildJsonObject {
                         put("aodAlignLockscreenLayout", false)
@@ -191,6 +224,9 @@ class ConfigPresetHmcKeepTest {
         assertEquals("solid", newLock.cardMaterial)
         assertEquals(100, newLock.cardMaterialAlpha)
         assertFalse(newLock.spectrum.enabled)
+        assertFalse(newLock.spectrum.progressBar)
+        assertTrue(newLock.embedShowProgressBar)
+        assertFalse(newLock.embedShowControls)
         assertTrue("behaviour switches stay user-owned", newLock.multiLineLyrics)
         val newAod = newDoc.profiles.getValue(SceneCompiler.SURFACE_AOD)
         assertFalse(newAod.aodAlignLockscreenLayout)

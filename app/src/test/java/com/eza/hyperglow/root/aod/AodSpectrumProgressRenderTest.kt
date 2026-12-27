@@ -3,6 +3,7 @@ package com.eza.hyperglow.root.aod
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.SystemClock
+import com.eza.hyperglow.aod.SpectrumFrame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,7 +27,9 @@ class AodSpectrumProgressRenderTest {
     private fun content(
         style: String,
         progressBar: Boolean,
-        background: Boolean
+        background: Boolean,
+        opacity: Int = 100,
+        source: String = "rhythm"
     ): AodCanvasContent = AodCanvasContent(
         trackGeneration = 1L,
         metadata = "",
@@ -66,20 +69,30 @@ class AodSpectrumProgressRenderTest {
             style = style,
             barCount = 24,
             background = background,
-            opacity = 100,
+            opacity = opacity,
+            source = source,
             progressBar = progressBar
         )
     )
 
-    private fun render(content: AodCanvasContent): Bitmap {
+    private fun render(content: AodCanvasContent, frame: SpectrumFrame? = null): Bitmap {
         val context = RuntimeEnvironment.getApplication()
         val view = AodLyricCanvasView(context)
         view.layout(0, 0, 400, 300)
         view.setContent(content)
+        if (frame != null) view.setSpectrum(frame)
         val bitmap = Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888)
         view.draw(Canvas(bitmap))
         return bitmap
     }
+
+    private fun captureFrame(): SpectrumFrame = SpectrumFrame(
+        sequence = 1L,
+        capturedAtElapsedMs = SystemClock.elapsedRealtime(),
+        active = true,
+        rms = 0.5f,
+        bands = FloatArray(24) { 0.5f }
+    )
 
     private fun alphaSum(bitmap: Bitmap, left: Int, top: Int, right: Int, bottom: Int): Long {
         // Robolectric 原生光栅化下 getPixel 不可靠，统一用 getPixels 批量读取。
@@ -94,22 +107,17 @@ class AodSpectrumProgressRenderTest {
     }
 
     @Test
-    fun progressBarDrawsWhenWaveformIsSilentForAllStyles() {
-        val failures = ArrayList<String>()
+    fun progressDrawsNoExtraCursorWhenWaveformIsSilent() {
+        // 进度只由波形自身高亮表达：没有波形时不应再画圆点、横线或光柱。
         for (style in listOf("bars", "mirror", "line")) {
             for (background in listOf(false, true)) {
                 val bitmap = render(content(style, progressBar = true, background = background))
-                val total = alphaSum(bitmap, 0, 0, bitmap.width, bitmap.height)
-                val leftHalf = alphaSum(bitmap, 0, 0, bitmap.width / 2, bitmap.height)
-                val rightHalf = alphaSum(bitmap, bitmap.width / 2, 0, bitmap.width, bitmap.height)
-                if (total <= 0L) failures += "style=$style bg=$background total=0"
-                // 进度 50%：左半（已播填充 + 游标）alpha 总和应明显高于右半（30% 轨道）。
-                if (leftHalf <= rightHalf) {
-                    failures += "style=$style bg=$background left=$leftHalf right=$rightHalf"
-                }
+                assertTrue(
+                    "style=$style bg=$background 静默态不应有额外进度标记",
+                    alphaSum(bitmap, 0, 0, bitmap.width, bitmap.height) == 0L
+                )
             }
         }
-        assertTrue(failures.joinToString("; "), failures.isEmpty())
     }
 
     @Test
@@ -121,5 +129,60 @@ class AodSpectrumProgressRenderTest {
                 alphaSum(bitmap, 0, 0, bitmap.width, bitmap.height) == 0L
             )
         }
+    }
+
+    @Test
+    fun barsAndMirrorHighlightPassedBarsAtLowOpacity() {
+        // opacity=40% 下：开启进度条后左半（已走过柱）高亮增亮应远大于右半（未走过柱），
+        // 且右半只多一条轨道（bars/mirror 都有）。
+        val failures = ArrayList<String>()
+        for (style in listOf("bars", "mirror")) {
+            val withProgress = render(
+                content(style, progressBar = true, background = false, opacity = 40, source = "capture"),
+                captureFrame()
+            )
+            val withoutProgress = render(
+                content(style, progressBar = false, background = false, opacity = 40, source = "capture"),
+                captureFrame()
+            )
+            val leftWith = alphaSum(withProgress, 0, 0, 200, 300)
+            val leftWithout = alphaSum(withoutProgress, 0, 0, 200, 300)
+            val rightWith = alphaSum(withProgress, 200, 0, 400, 300)
+            val rightWithout = alphaSum(withoutProgress, 200, 0, 400, 300)
+            if (leftWith <= leftWithout * 1.5) {
+                failures += "$style leftWith=$leftWith leftWithout=$leftWithout"
+            }
+            if (leftWith - leftWithout <= (rightWith - rightWithout) * 2) {
+                failures += "$style leftDelta=${leftWith - leftWithout} " +
+                    "rightDelta=${rightWith - rightWithout}"
+            }
+        }
+        assertTrue(failures.joinToString("; "), failures.isEmpty())
+    }
+
+    @Test
+    fun lineHighlightMarksPlayedSegmentWithGlowAndNoBaseline() {
+        val bitmap = render(
+            content("line", progressBar = true, background = false, opacity = 40, source = "capture"),
+            captureFrame()
+        )
+        val pixels = IntArray(400 * 300)
+        bitmap.getPixels(pixels, 0, 400, 0, 0, 400, 300)
+        // 400x300、density=1：strip=50 → areaTop=255、areaBottom=293、areaHeight=38；
+        // 首帧 display=0.5×0.55=0.275 → 曲线 y=293-0.275×38≈282.5、进度 x=6+388×0.5=200。
+        // 已播区 x=100 曲线行：高亮 alpha≈212；未播区 x=300 曲线行：原透明度 alpha≈102。
+        val played = pixels[282 * 400 + 100] ushr 24
+        val unplayed = pixels[282 * 400 + 300] ushr 24
+        assertTrue("played=$played", played > 150)
+        assertTrue("unplayed=$unplayed", unplayed in 60..140)
+        // 外发光：已播区曲线下方约 2.5px 处有柔和辉光（宽描边），非高亮细线覆盖区。
+        val glow = pixels[285 * 400 + 100] ushr 24
+        assertTrue("glow=$glow", glow in 20..150)
+        // 不再画圆点/光柱：边界 x=200 上方（y=270）应无像素。
+        val aboveBoundary = pixels[270 * 400 + 200] ushr 24
+        assertTrue("aboveBoundary=$aboveBoundary", aboveBoundary == 0)
+        // 基线 y=293 右侧（未播区）无任何像素：已取消底部进度线。
+        val baselineRight = pixels[293 * 400 + 300] ushr 24
+        assertTrue("baselineRight=$baselineRight", baselineRight == 0)
     }
 }

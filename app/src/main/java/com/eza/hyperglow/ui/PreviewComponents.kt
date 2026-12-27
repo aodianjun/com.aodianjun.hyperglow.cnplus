@@ -30,6 +30,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -123,6 +124,11 @@ import com.eza.hyperglow.root.aod.LyricTypefaceResolver
 import com.eza.hyperglow.root.aod.LYRIC_LINE_EXTRA_HEIGHT_DP
 import com.eza.hyperglow.root.aod.LYRIC_LINE_GAP_DP
 import com.eza.hyperglow.root.aod.LYRIC_WORD_GAP_DP
+import com.eza.hyperglow.root.aod.SPECTRUM_PROGRESS_LINE_DP
+import com.eza.hyperglow.root.aod.SPECTRUM_PROGRESS_LINE_GLOW_ALPHA
+import com.eza.hyperglow.root.aod.SPECTRUM_PROGRESS_LINE_GLOW_DP
+import com.eza.hyperglow.root.aod.SPECTRUM_PROGRESS_MIN_STRENGTH
+import com.eza.hyperglow.root.aod.buildSmoothCurvePath
 import com.eza.hyperglow.root.aod.MAX_SECONDARY_LAYOUT_LINES
 import com.eza.hyperglow.root.aod.METADATA_LYRIC_GAP_DP
 import com.eza.hyperglow.root.aod.ROW_GAP_BEFORE_NEXT_LINE_DP
@@ -1479,6 +1485,14 @@ private fun PreviewSpectrum(
     val paintEnd = baseEnd.copy(alpha = alpha)
     val height = (SPECTRUM_BASE_HEIGHT_DP * spectrum.heightPercent.coerceIn(50, 200) / 100f).dp
     val peakAlpha = alpha * 0.55f
+    // 进度条/已走柱高亮与实机同源：频谱 opacity 很低时也托底提亮，保证进度清晰可辨。
+    val customAlpha = customColor?.alpha ?: 1f
+    val progressStrength = (SPECTRUM_PROGRESS_MIN_STRENGTH +
+        (1f - SPECTRUM_PROGRESS_MIN_STRENGTH) *
+        (spectrum.opacity.coerceIn(10, 100) / 100f)) * customAlpha
+    val progressStart = baseStart.copy(alpha = progressStrength)
+    val progressEnd = baseEnd.copy(alpha = progressStrength)
+    val progressPeakAlpha = progressStrength * 0.55f
 
     Canvas(
         if (background) modifier else modifier.fillMaxWidth().height(height)
@@ -1517,6 +1531,7 @@ private fun PreviewSpectrum(
             .coerceAtLeast(1f)
         val totalWidth = barWidth * bars + gap * (bars - 1)
         val startX = edgeInset + (drawWidth - totalWidth) / 2f
+        val progressX = if (progressNow != null) edgeInset + drawWidth * progressNow else 0f
         val brush = androidx.compose.ui.graphics.Brush.verticalGradient(
             colors = listOf(paintStart, paintEnd),
             startY = areaBottom,
@@ -1526,6 +1541,19 @@ private fun PreviewSpectrum(
             colors = listOf(
                 paintStart.copy(alpha = peakAlpha),
                 paintEnd.copy(alpha = peakAlpha)
+            ),
+            startY = areaBottom,
+            endY = areaTop
+        )
+        val highlightBrush = androidx.compose.ui.graphics.Brush.verticalGradient(
+            colors = listOf(progressStart, progressEnd),
+            startY = areaBottom,
+            endY = areaTop
+        )
+        val highlightPeakBrush = androidx.compose.ui.graphics.Brush.verticalGradient(
+            colors = listOf(
+                progressStart.copy(alpha = progressPeakAlpha),
+                progressEnd.copy(alpha = progressPeakAlpha)
             ),
             startY = areaBottom,
             endY = areaTop
@@ -1547,8 +1575,10 @@ private fun PreviewSpectrum(
                         val half = (display[index].coerceIn(0f, 1f) * areaHeight * 0.45f)
                             .coerceAtLeast(0.8.dp.toPx())
                         val x = startX + index * (barWidth + gap)
+                        // 镜像样式与柱状同口径：已走到的柱（柱心在进度游标左侧）高亮。
+                        val passed = progressNow != null && (x + barWidth / 2f) <= progressX
                         drawRoundRect(
-                            brush = brush,
+                            brush = if (passed) highlightBrush else brush,
                             topLeft = Offset(x, center - half),
                             size = Size(barWidth, half * 2f),
                             cornerRadius = CornerRadius(barWidth / 2f)
@@ -1559,17 +1589,46 @@ private fun PreviewSpectrum(
                 "line" -> {
                     val path = Path()
                     val step = if (bars <= 1) 0f else drawWidth / (bars - 1)
-                    for (index in 0 until bars) {
-                        val x = edgeInset + index * step
-                        val y = areaBottom - display[index].coerceIn(0f, 1f) *
-                            areaHeight * amplitude
-                        if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                    }
+                    // 与实机同源：Catmull-Rom 三次贝塞尔平滑曲线，经过每个采样点。
+                    buildSmoothCurvePath(
+                        count = bars,
+                        xAt = { index -> edgeInset + index * step },
+                        yAt = { index ->
+                            areaBottom - display[index].coerceIn(0f, 1f) *
+                                areaHeight * amplitude
+                        },
+                        moveTo = { x, y -> path.moveTo(x, y) },
+                        cubicTo = { x1, y1, x2, y2, x3, y3 ->
+                            path.cubicTo(x1, y1, x2, y2, x3, y3)
+                        }
+                    )
                     drawPath(
                         path = path,
                         color = paintEnd,
                         style = Stroke(width = 2.dp.toPx())
                     )
+                    if (progressNow != null && progressNow > 0f) {
+                        // 已播段按进度 x 裁剪后重描高亮（先宽描外发光再叠细高亮线），与实机同式。
+                        clipRect(
+                            left = edgeInset - 8.dp.toPx(),
+                            top = 0f,
+                            right = progressX,
+                            bottom = size.height
+                        ) {
+                            drawPath(
+                                path = path,
+                                color = progressEnd.copy(
+                                    alpha = progressStrength * SPECTRUM_PROGRESS_LINE_GLOW_ALPHA
+                                ),
+                                style = Stroke(width = SPECTRUM_PROGRESS_LINE_GLOW_DP.dp.toPx())
+                            )
+                            drawPath(
+                                path = path,
+                                color = progressEnd,
+                                style = Stroke(width = SPECTRUM_PROGRESS_LINE_DP.dp.toPx())
+                            )
+                        }
+                    }
                 }
 
                 else -> {
@@ -1578,8 +1637,10 @@ private fun PreviewSpectrum(
                         val barHeight = (value * areaHeight * amplitude)
                             .coerceAtLeast(1.2.dp.toPx())
                         val x = startX + index * (barWidth + gap)
+                        // 柱状样式：已走到的柱（柱心在进度游标左侧）用进度高亮色重画。
+                        val passed = progressNow != null && (x + barWidth / 2f) <= progressX
                         drawRoundRect(
-                            brush = brush,
+                            brush = if (passed) highlightBrush else brush,
                             topLeft = Offset(x, areaBottom - barHeight),
                             size = Size(barWidth, barHeight),
                             cornerRadius = CornerRadius(barWidth / 2f)
@@ -1588,7 +1649,7 @@ private fun PreviewSpectrum(
                             .coerceIn(0f, areaHeight)
                         if (peak > 0.01f) {
                             drawRoundRect(
-                                brush = peakBrush,
+                                brush = if (passed) highlightPeakBrush else peakBrush,
                                 topLeft = Offset(x, areaBottom - peak - 1.dp.toPx()),
                                 size = Size(barWidth, 1.dp.toPx()),
                                 cornerRadius = CornerRadius(barWidth / 2f)
@@ -1598,47 +1659,7 @@ private fun PreviewSpectrum(
                 }
             }
         }
-        if (progressNow != null) {
-            // 与实机 drawSpectrumProgress 同式：bars/line 沿底部基线略下方，mirror 沿中轴。
-            val progressY = when (spectrum.style) {
-                "mirror" -> (areaTop + areaBottom) / 2f
-                else -> areaBottom + 3.dp.toPx()
-            }
-            val trackWidth = 2.dp.toPx()
-            val dotRadius = 3.dp.toPx()
-            val fillEnd = edgeInset + drawWidth * progressNow
-            val dotX = if (drawWidth <= dotRadius * 2f) {
-                size.width / 2f
-            } else {
-                fillEnd.coerceIn(edgeInset + dotRadius, size.width - edgeInset - dotRadius)
-            }
-            val progressBrush = androidx.compose.ui.graphics.Brush.horizontalGradient(
-                colors = listOf(paintStart, paintEnd),
-                startX = edgeInset,
-                endX = size.width - edgeInset
-            )
-            drawLine(
-                color = baseStart.copy(alpha = alpha * 0.30f),
-                start = Offset(edgeInset, progressY),
-                end = Offset(size.width - edgeInset, progressY),
-                strokeWidth = trackWidth,
-                cap = StrokeCap.Round
-            )
-            if (progressNow > 0f) {
-                drawLine(
-                    brush = progressBrush,
-                    start = Offset(edgeInset, progressY),
-                    end = Offset(maxOf(fillEnd, edgeInset + trackWidth / 2f), progressY),
-                    strokeWidth = trackWidth,
-                    cap = StrokeCap.Round
-                )
-            }
-            drawCircle(
-                brush = progressBrush,
-                radius = dotRadius,
-                center = Offset(dotX, progressY)
-            )
-        }
+        // 进度不再额外画圆点/横线/光柱：只保留已走柱高亮与已播曲线高光，边界由明暗分界表达。
     }
 }
 

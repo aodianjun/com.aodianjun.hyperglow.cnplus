@@ -7,6 +7,7 @@ import com.eza.hyperglow.customization.CompiledSurfaceProfile
 import com.eza.hyperglow.customization.CustomizationDocument
 import com.eza.hyperglow.customization.CustomizationRepository
 import com.eza.hyperglow.customization.SceneCompiler
+import com.eza.hyperglow.customization.SpectrumSpec
 import com.eza.hyperglow.customization.SurfaceProfile
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
@@ -464,11 +465,13 @@ internal object ConfigPresetStore {
             val currentProfile = currentProfiles[surface] ?: return@forEach
             val rawProfile = profileJson(presetPayload, surface)
             val has = { key: String -> rawProfile?.containsKey(key) == true }
+            val rawSpectrum = rawProfile?.get("spectrum") as? JsonObject
             val merged = mergePresetProfile(
                 current = currentProfile,
                 incoming = incomingProfile,
                 has = has,
-                keepLockScreenSwitches = surface == SceneCompiler.SURFACE_LOCKSCREEN
+                keepLockScreenSwitches = surface == SceneCompiler.SURFACE_LOCKSCREEN,
+                rawSpectrum = rawSpectrum
             )
             if (merged != incomingProfile) {
                 profiles = profiles + (surface to merged)
@@ -490,7 +493,8 @@ internal object ConfigPresetStore {
         current: SurfaceProfile,
         incoming: SurfaceProfile,
         has: (String) -> Boolean,
-        keepLockScreenSwitches: Boolean
+        keepLockScreenSwitches: Boolean,
+        rawSpectrum: JsonObject?
     ): SurfaceProfile {
         fun <T> from(key: String, currentValue: T, presetValue: T): T =
             if (has(key)) presetValue else currentValue
@@ -685,11 +689,17 @@ internal object ConfigPresetStore {
                 current.cardMaterialTuning,
                 incoming.cardMaterialTuning
             ),
-            spectrum = from(
-                "spectrum",
-                current.spectrum,
-                incoming.spectrum
-            )
+            embedShowProgressBar = from(
+                "embedShowProgressBar",
+                current.embedShowProgressBar,
+                incoming.embedShowProgressBar
+            ),
+            embedShowControls = from(
+                "embedShowControls",
+                current.embedShowControls,
+                incoming.embedShowControls
+            ),
+            spectrum = mergePresetSpectrum(current.spectrum, incoming.spectrum, rawSpectrum)
         )
         if (keepLockScreenSwitches) {
             merged = merged.copy(
@@ -707,6 +717,21 @@ internal object ConfigPresetStore {
             )
         }
         return merged
+    }
+
+    /**
+     * 频谱配置合并:预设有 `spectrum` 对象时整体采用预设值,但 [SpectrumSpec.progressBar]
+     * 是后加字段且默认不编码——旧预设的 spectrum 对象没有该键,不能让解码默认 false 把
+     * 用户当前开关关掉;新预设显式携带 `progressBar` 键时按预设覆盖。
+     */
+    private fun mergePresetSpectrum(
+        current: SpectrumSpec,
+        incoming: SpectrumSpec,
+        rawSpectrum: JsonObject?
+    ): SpectrumSpec = when {
+        rawSpectrum == null -> current
+        rawSpectrum.containsKey("progressBar") -> incoming
+        else -> incoming.copy(progressBar = current.progressBar)
     }
 
     private fun currentEnvelope(context: Context): JsonObject? = runCatching {

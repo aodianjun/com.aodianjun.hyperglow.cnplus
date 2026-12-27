@@ -157,6 +157,8 @@
           "metadataSeparators": "newline",
           "hideAlbumWhenSameAsTitle": false,
           "duetMarkers": true,
+          "embedShowProgressBar": true,
+          "embedShowControls": false,
           "spectrum": {
             "enabled": false,
             "style": "bars",
@@ -168,7 +170,8 @@
             "background": true,
             "opacity": 40,
             "yOffsetPercent": 0,
-            "customColor": ""
+            "customColor": "",
+            "progressBar": false
           }
         },
         "aod": {
@@ -309,6 +312,8 @@
           "metadataSeparators": "newline",
           "hideAlbumWhenSameAsTitle": false,
           "duetMarkers": true,
+          "embedShowProgressBar": true,
+          "embedShowControls": false,
           "spectrum": {
             "enabled": false,
             "style": "bars",
@@ -320,7 +325,8 @@
             "background": true,
             "opacity": 40,
             "yOffsetPercent": 0,
-            "customColor": ""
+            "customColor": "",
+            "progressBar": false
           }
         }
       }

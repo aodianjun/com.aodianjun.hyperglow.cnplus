@@ -668,6 +668,9 @@ internal fun LyricAppearanceSection(
                             updateSelected { it.copy(embedShowProgressBar = enabled) }
                         },
                         stringResource(R.string.setting_embed_show_progress),
+                        modifier = Modifier.searchRowAnchor(
+                            SearchRowKeys.APPEARANCE_EMBED_SHOW_PROGRESS
+                        ),
                         summary = stringResource(R.string.summary_embed_show_progress)
                     )
                     SwitchPreference(
@@ -676,6 +679,9 @@ internal fun LyricAppearanceSection(
                             updateSelected { it.copy(embedShowControls = enabled) }
                         },
                         stringResource(R.string.setting_embed_show_controls),
+                        modifier = Modifier.searchRowAnchor(
+                            SearchRowKeys.APPEARANCE_EMBED_SHOW_CONTROLS
+                        ),
                         summary = stringResource(R.string.summary_embed_show_controls)
                     )
                 }

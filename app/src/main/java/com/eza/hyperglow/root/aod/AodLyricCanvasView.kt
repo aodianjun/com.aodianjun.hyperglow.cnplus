@@ -271,19 +271,6 @@ internal class AodLyricCanvasView(
     private val spectrumBarRect = RectF()
     private var spectrumShader: android.graphics.Shader? = null
     private var spectrumShaderKey = ""
-    private val spectrumProgressTrackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-    }
-    private val spectrumProgressFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-    }
-    private val spectrumProgressDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    private var spectrumProgressShader: android.graphics.Shader? = null
-    private var spectrumProgressShaderKey = ""
 
     // ---- AOD 画布随设备旋转(刚性绘制变换)配置 ----
     @Volatile
@@ -2220,14 +2207,19 @@ internal class AodLyricCanvasView(
             )
             spectrumShaderKey = shaderKey
         }
-        val baseAlpha = 255f * (spectrumSpec.opacity / 100f) * handoffSpectrumAlpha
+        val opacityFraction = spectrumSpec.opacity / 100f
+        val baseAlpha = 255f * opacityFraction * handoffSpectrumAlpha
         val waveformAlpha = if (waveformVisible) {
             (baseAlpha * fade).roundToInt().coerceIn(0, 255)
         } else {
             0
         }
-        // 进度条不随采集帧衰减：停播/暂停后波形淡出，进度条仍停在当前播放位置。
-        val progressAlpha = baseAlpha.roundToInt().coerceIn(0, 255)
+        // 进度条/已走柱的高亮强度：不跟着频谱的低不透明度一起变暗（常见 opacity=40%），
+        // 按最低强度托底；同时不随采集帧衰减：停播/暂停后波形淡出，进度条仍停在当前位置。
+        val progressStrength = SPECTRUM_PROGRESS_MIN_STRENGTH +
+            (1f - SPECTRUM_PROGRESS_MIN_STRENGTH) * opacityFraction
+        val progressAlpha = (255f * progressStrength * handoffSpectrumAlpha)
+            .roundToInt().coerceIn(0, 255)
         if (waveformAlpha == 0 && (progress == null || progressAlpha == 0)) return
         if (waveformAlpha > 0) {
             spectrumPaint.shader = spectrumShader
@@ -2259,6 +2251,8 @@ internal class AodLyricCanvasView(
         }
         canvas.clipRect(0f, frameTop, ow.toFloat(), frameBottom)
         canvas.translate(0f, yShift)
+        val progressFraction = progress?.coerceIn(0f, 1f)
+        val progressX = if (progressFraction == null) 0f else left + width * progressFraction
         try {
             if (waveformAlpha > 0) {
                 when (spectrumSpec.style) {
@@ -2277,6 +2271,11 @@ internal class AodLyricCanvasView(
                             val half = (spectrumDisplay[index].coerceIn(0f, 1f) *
                                 areaHeight * 0.45f).coerceAtLeast(0.8f * density)
                             val x = startX + index * (barWidth + gap)
+                            // 镜像样式与柱状同口径：已走到的柱（柱心在进度游标左侧）高亮，
+                            // 未走到的柱保持频谱原透明度。
+                            val passed = progressFraction != null && progressAlpha > 0 &&
+                                (x + barWidth / 2f) <= progressX
+                            spectrumPaint.alpha = if (passed) progressAlpha else waveformAlpha
                             spectrumBarRect.set(x, center - half, x + barWidth, center + half)
                             canvas.drawRoundRect(
                                 spectrumBarRect,
@@ -2290,16 +2289,45 @@ internal class AodLyricCanvasView(
                     "line" -> {
                         spectrumPath.reset()
                         val step = if (bars <= 1) 0f else width / (bars - 1)
-                        for (index in 0 until bars) {
-                            val x = left + index * step
-                            val y = areaBottom - spectrumDisplay[index].coerceIn(0f, 1f) *
-                                areaHeight * amplitudeFactor
-                            if (index == 0) spectrumPath.moveTo(x, y) else spectrumPath.lineTo(x, y)
-                        }
+                        // 平滑曲线（Catmull-Rom 三次贝塞尔）经过每个采样点，替代直角折线。
+                        buildSmoothCurvePath(
+                            count = bars,
+                            xAt = { index -> left + index * step },
+                            yAt = { index ->
+                                areaBottom - spectrumDisplay[index].coerceIn(0f, 1f) *
+                                    areaHeight * amplitudeFactor
+                            },
+                            moveTo = { x, y -> spectrumPath.moveTo(x, y) },
+                            cubicTo = { x1, y1, x2, y2, x3, y3 ->
+                                spectrumPath.cubicTo(x1, y1, x2, y2, x3, y3)
+                            }
+                        )
                         spectrumLinePaint.shader = spectrumShader
                         spectrumLinePaint.alpha = waveformAlpha
                         spectrumLinePaint.strokeWidth = 2f * density
                         canvas.drawPath(spectrumPath, spectrumLinePaint)
+                        if (progressFraction != null && progressAlpha > 0 && progressFraction > 0f) {
+                            // 已播段重描高亮：按进度 x 裁剪后重画整条曲线，未播段保持频谱原透明度。
+                            // 先宽描一层低透明外发光作「高光」，再叠高亮细线，替代圆点游标。
+                            val highlightSave = canvas.save()
+                            canvas.clipRect(
+                                left - 8f * density,
+                                areaTop - areaHeight,
+                                progressX,
+                                areaBottom + areaHeight
+                            )
+                            spectrumLinePaint.alpha =
+                                (progressAlpha * SPECTRUM_PROGRESS_LINE_GLOW_ALPHA)
+                                    .roundToInt().coerceIn(0, 255)
+                            spectrumLinePaint.strokeWidth =
+                                SPECTRUM_PROGRESS_LINE_GLOW_DP * density
+                            canvas.drawPath(spectrumPath, spectrumLinePaint)
+                            spectrumLinePaint.alpha = progressAlpha
+                            spectrumLinePaint.strokeWidth =
+                                SPECTRUM_PROGRESS_LINE_DP * density
+                            canvas.drawPath(spectrumPath, spectrumLinePaint)
+                            canvas.restoreToCount(highlightSave)
+                        }
                     }
 
                     else -> {
@@ -2308,6 +2336,14 @@ internal class AodLyricCanvasView(
                             val height = (value * areaHeight * amplitudeFactor)
                                 .coerceAtLeast(1.2f * density)
                             val x = startX + index * (barWidth + gap)
+                            // 柱状样式：已走到的柱（柱心在进度游标左侧）用进度高亮强度重画，
+                            // 未走到的柱保持频谱原透明度，进度边界由下方游标圆点标出。
+                            val passed = progressFraction != null && progressAlpha > 0 &&
+                                (x + barWidth / 2f) <= progressX
+                            val barAlpha = if (passed) progressAlpha else waveformAlpha
+                            spectrumPaint.alpha = barAlpha
+                            spectrumPeakPaint.alpha =
+                                (barAlpha * 0.55f).roundToInt().coerceIn(0, 255)
                             spectrumBarRect.set(x, areaBottom - height, x + barWidth, areaBottom)
                             canvas.drawRoundRect(
                                 spectrumBarRect,
@@ -2330,86 +2366,10 @@ internal class AodLyricCanvasView(
                     }
                 }
             }
-            if (progress != null && progressAlpha > 0) {
-                // bars/line 沿底部基线略下方的留白带绘制；mirror 直接压在对称中轴上。
-                val progressY = when (spectrumSpec.style) {
-                    "mirror" -> (areaTop + areaBottom) / 2f
-                    else -> areaBottom + SPECTRUM_PROGRESS_TRACK_GAP_DP * density
-                }
-                drawSpectrumProgress(
-                    canvas,
-                    left,
-                    right,
-                    progressY,
-                    progress,
-                    startColor,
-                    endColor,
-                    progressAlpha
-                )
-            }
+            // 进度不再额外画圆点/横线/光柱：只保留已走柱高亮与已播曲线高光，边界由明暗分界表达。
         } finally {
             canvas.restore()
         }
-    }
-
-    /**
-     * 频谱内音乐进度条：低透明度轨道 + 进度填充 + 圆点游标。
-     * 配色与波形同源（自定义色 / 预设色），渐变档沿水平方向从 startColor 过渡到 endColor；
-     * 叠加在半透明波形之上，因此 bars/mirror/line 三种样式共享同一绘制。
-     */
-    private fun drawSpectrumProgress(
-        canvas: Canvas,
-        left: Float,
-        right: Float,
-        y: Float,
-        progress: Float,
-        startColor: Int,
-        endColor: Int,
-        alpha: Int
-    ) {
-        val width = right - left
-        if (width <= 0f || alpha <= 0) return
-        val key = "$startColor|$endColor|${left.roundToInt()}|${right.roundToInt()}"
-        if (key != spectrumProgressShaderKey) {
-            spectrumProgressShader = android.graphics.LinearGradient(
-                left,
-                0f,
-                right,
-                0f,
-                startColor,
-                endColor,
-                android.graphics.Shader.TileMode.CLAMP
-            )
-            spectrumProgressShaderKey = key
-        }
-        val fraction = progress.coerceIn(0f, 1f)
-        val trackWidth = SPECTRUM_PROGRESS_TRACK_DP * density
-        val dotRadius = SPECTRUM_PROGRESS_DOT_RADIUS_DP * density
-        val fillEnd = left + width * fraction
-        val dotX = if (width <= dotRadius * 2f) {
-            (left + right) / 2f
-        } else {
-            fillEnd.coerceIn(left + dotRadius, right - dotRadius)
-        }
-        spectrumProgressTrackPaint.shader = spectrumProgressShader
-        spectrumProgressTrackPaint.strokeWidth = trackWidth
-        spectrumProgressTrackPaint.alpha = (alpha * 0.30f).roundToInt().coerceIn(0, 255)
-        canvas.drawLine(left, y, right, y, spectrumProgressTrackPaint)
-        if (fraction > 0f) {
-            spectrumProgressFillPaint.shader = spectrumProgressShader
-            spectrumProgressFillPaint.strokeWidth = trackWidth
-            spectrumProgressFillPaint.alpha = alpha
-            canvas.drawLine(
-                left,
-                y,
-                fillEnd.coerceAtLeast(left + trackWidth / 2f),
-                y,
-                spectrumProgressFillPaint
-            )
-        }
-        spectrumProgressDotPaint.shader = spectrumProgressShader
-        spectrumProgressDotPaint.alpha = alpha
-        canvas.drawCircle(dotX, y, dotRadius, spectrumProgressDotPaint)
     }
 
     /**
@@ -6671,10 +6631,6 @@ internal class AodLyricCanvasView(
         private const val SPECTRUM_PEAK_DECAY = 0.018f
         private const val SPECTRUM_FADE_MS = 500f
         private const val SPECTRUM_EDGE_INSET_DP = 6f
-        /** 频谱进度条：轨道宽度 / 游标半径 / bars 与 line 样式下轨道相对基线向下的间距。 */
-        private const val SPECTRUM_PROGRESS_TRACK_DP = 2f
-        private const val SPECTRUM_PROGRESS_DOT_RADIUS_DP = 3f
-        private const val SPECTRUM_PROGRESS_TRACK_GAP_DP = 3f
         /** 频谱单独出帧的省电间隔：AOD 10fps，锁屏 30fps（系统省电时再减半）。 */
         private const val SPECTRUM_AOD_FRAME_INTERVAL_MS = 100L
         private const val SPECTRUM_LOCK_FRAME_INTERVAL_MS = 33L

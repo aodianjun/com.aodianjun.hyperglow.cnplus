@@ -155,6 +155,8 @@ internal object SearchRowKeys {
     const val APPEARANCE_MATERIAL_TUNING = "appearance_material_tuning"
     const val APPEARANCE_CARD_TRANSPARENCY = "appearance_card_transparency"
     const val APPEARANCE_SPECTRUM_COLOR = "appearance_spectrum_color"
+    const val APPEARANCE_EMBED_SHOW_PROGRESS = "appearance_embed_show_progress"
+    const val APPEARANCE_EMBED_SHOW_CONTROLS = "appearance_embed_show_controls"
     const val APPEARANCE_CUSTOM_FONT = "appearance_custom_font"
     const val APPEARANCE_LYRIC_SIZE = "appearance_lyric_size"
     const val APPEARANCE_LYRIC_AUTO_SIZE = "appearance_lyric_auto_size"
@@ -681,7 +683,8 @@ private fun appearanceRow(
     rowAnchor: String,
     keywords: String,
     appearanceSection: Int? = null,
-    lockscreenMultiLine: Boolean? = null
+    lockscreenMultiLine: Boolean? = null,
+    lockscreenStyle: LockscreenStyle? = null
 ): GlobalSearchEntry = GlobalSearchEntry(
     titleRes = titleRes,
     sectionLabelRes = sectionLabelRes,
@@ -691,7 +694,8 @@ private fun appearanceRow(
     appearanceSection = appearanceSection,
     anchor = anchor,
     rowAnchor = rowAnchor,
-    lockscreenMultiLine = lockscreenMultiLine
+    lockscreenMultiLine = lockscreenMultiLine,
+    lockscreenStyle = lockscreenStyle
 )
 
 /** 外观下拉项:行级 key 由 [AodChoiceKind] 自动生成,和 AodChoiceRow 里的登记保持一致。 */
@@ -1130,7 +1134,7 @@ private val APPEARANCE_ROW_ENTRIES: List<GlobalSearchEntry> = listOf(
         AodChoiceKind.FONT,
         R.string.section_effects,
         GlobalSearchAnchor.APPEARANCE_TEXT_STYLE,
-        "字体 字形 font"
+        "字体 字形 跟随系统 系统字体 HyperOS MiSans font follow system"
     ),
     appearanceRow(
         R.string.action_import_custom_font,
@@ -1320,7 +1324,7 @@ private val APPEARANCE_ROW_ENTRIES: List<GlobalSearchEntry> = listOf(
         R.string.section_spectrum,
         GlobalSearchAnchor.APPEARANCE_SPECTRUM,
         SearchRowKeys.APPEARANCE_SPECTRUM_PROGRESS_BAR,
-        "频谱 进度条 播放进度 spectrum progress bar"
+        "频谱 进度条 音乐进度 播放进度 高亮 已播 已走 spectrum progress bar highlight"
     ),
     appearanceRow(
         R.string.setting_spectrum_background,
@@ -1435,6 +1439,26 @@ private val APPEARANCE_ROW_ENTRIES: List<GlobalSearchEntry> = listOf(
         anchor = GlobalSearchAnchor.APPEARANCE_HEADER,
         rowAnchor = SearchRowKeys.APPEARANCE_LYRIC_STYLE,
         lockscreenMultiLine = false,
+        lockscreenStyle = LockscreenStyle.EMBED_MEDIA_CARD
+    ),
+    appearanceRow(
+        R.string.setting_embed_show_progress,
+        R.string.summary_embed_show_progress,
+        R.string.section_appearance,
+        GlobalSearchAnchor.APPEARANCE_HEADER,
+        SearchRowKeys.APPEARANCE_EMBED_SHOW_PROGRESS,
+        "内嵌 媒体卡 歌词 进度条 时间 显示 隐藏 embed media card progress bar time",
+        appearanceSection = 1,
+        lockscreenStyle = LockscreenStyle.EMBED_MEDIA_CARD
+    ),
+    appearanceRow(
+        R.string.setting_embed_show_controls,
+        R.string.summary_embed_show_controls,
+        R.string.section_appearance,
+        GlobalSearchAnchor.APPEARANCE_HEADER,
+        SearchRowKeys.APPEARANCE_EMBED_SHOW_CONTROLS,
+        "内嵌 媒体卡 歌词 播放 控制 按钮 播放暂停 上一首 下一首 embed media card playback controls buttons",
+        appearanceSection = 1,
         lockscreenStyle = LockscreenStyle.EMBED_MEDIA_CARD
     ),
     appearanceRow(

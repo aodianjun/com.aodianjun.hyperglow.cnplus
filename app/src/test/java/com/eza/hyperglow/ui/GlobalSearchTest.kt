@@ -92,6 +92,27 @@ class GlobalSearchTest {
     }
 
     @Test
+    fun embedMediaCardRowsRouteToEmbedStyleAndHaveAnchors() {
+        val progress = GLOBAL_SEARCH_ENTRIES.first {
+            it.rowAnchor == SearchRowKeys.APPEARANCE_EMBED_SHOW_PROGRESS
+        }
+        assertEquals(1, progress.appearanceSection)
+        assertEquals(LockscreenStyle.EMBED_MEDIA_CARD, progress.lockscreenStyle)
+        assertEquals(GlobalSearchAnchor.APPEARANCE_HEADER, progress.anchor)
+
+        val controls = GLOBAL_SEARCH_ENTRIES.first {
+            it.rowAnchor == SearchRowKeys.APPEARANCE_EMBED_SHOW_CONTROLS
+        }
+        assertEquals(1, controls.appearanceSection)
+        assertEquals(LockscreenStyle.EMBED_MEDIA_CARD, controls.lockscreenStyle)
+
+        val spectrumProgress = GLOBAL_SEARCH_ENTRIES.first {
+            it.rowAnchor == SearchRowKeys.APPEARANCE_SPECTRUM_PROGRESS_BAR
+        }
+        assertEquals(GlobalSearchAnchor.APPEARANCE_SPECTRUM, spectrumProgress.anchor)
+    }
+
+    @Test
     fun forceProviderIsNotMarkedExperimental() {
         // 「强制歌词提供者」在设置页始终渲染,索引不能把它当实验模式专属条目,
         // 否则会出现「按钮在、却搜不到」的反向不一致。

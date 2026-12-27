@@ -24,10 +24,12 @@ preset JSON and are published to the cloud preset hub (`presets` release, `prese
   appearance and plugin settings untouched. Presets created in the app may carry every section.
 - Each profile in these files carries the complete current `SurfaceProfile` appearance schema
   (card materials, text shadow/opacity/glass font, main-lyric auto size, multi-line appearance,
-  per-surface song-info content and spectrum defaults), so applying a preset is deterministic and
-  does not silently rely on defaults. User-owned HMC switches (`multiLineLyrics`, `clockCollapse`,
-  `musicIsland`, `surfaceTransitionAnimation`, `stackedCapsule`, `islandGestures`,
-  `mediaCardTitleTap`) are intentionally omitted; the app keeps the user's live choices for them.
+  per-surface song-info content, embed-in-media-card display options `embedShowProgressBar` /
+  `embedShowControls`, and spectrum defaults including `spectrum.progressBar`), so applying a
+  preset is deterministic and does not silently rely on defaults. User-owned HMC switches
+  (`multiLineLyrics`, `embedInMediaCard`, `clockCollapse`, `musicIsland`,
+  `surfaceTransitionAnimation`, `stackedCapsule`, `islandGestures`, `mediaCardTitleTap`) are
+  intentionally omitted; the app keeps the user's live choices for them.
   Older presets that omit newly added appearance keys also keep the user's current values.
 - The cloud copies are curated (`author: aodianjun`, no anonymous `owner`), so they cannot be
   overwritten through the anonymous upload path.

@@ -34,8 +34,8 @@ class CuratedPresetFilesTest {
     )
 
     private val behaviorFields = setOf(
-        "multiLineLyrics", "clockCollapse", "musicIsland", "surfaceTransitionAnimation",
-        "stackedCapsule", "islandGestures", "mediaCardTitleTap"
+        "multiLineLyrics", "embedInMediaCard", "clockCollapse", "musicIsland",
+        "surfaceTransitionAnimation", "stackedCapsule", "islandGestures", "mediaCardTitleTap"
     )
 
     private val requiredAppearanceFields = setOf(
@@ -52,7 +52,8 @@ class CuratedPresetFilesTest {
         "islandProgressGlow", "islandGlowCoverColor", "islandProgressGradient",
         "islandProgressColor", "islandProgressStyle", "wordEffect", "cardMaterial",
         "cardHdrHighlight", "cardMaterialAlpha", "cardMaterialTuning", "metadataParts",
-        "metadataSeparators", "hideAlbumWhenSameAsTitle", "duetMarkers", "spectrum"
+        "metadataSeparators", "hideAlbumWhenSameAsTitle", "duetMarkers", "spectrum",
+        "embedShowProgressBar", "embedShowControls"
     )
 
     @Test
@@ -92,6 +93,12 @@ class CuratedPresetFilesTest {
                 val keys = profile!!.keys
                 val missing = requiredAppearanceFields - keys
                 assertTrue("$name/$surface lacks $missing", missing.isEmpty())
+                val spectrum = profile["spectrum"]?.jsonObject
+                assertNotNull("$name/$surface spectrum missing", spectrum)
+                assertTrue(
+                    "$name/$surface spectrum lacks progressBar",
+                    spectrum!!.containsKey("progressBar")
+                )
                 val behavior = keys intersect behaviorFields
                 assertTrue(
                     "$name/$surface must not own HMC switches: $behavior",
