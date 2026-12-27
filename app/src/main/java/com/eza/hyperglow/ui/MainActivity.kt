@@ -168,6 +168,14 @@ class MainActivity : ComponentActivity() {
                                         }
                                         backStack.pushRoute(AppRoute.AodBehavior)
                                     }
+                                    UpdateQuickJumpTarget.AOD_SPECTRUM -> {
+                                        popToHome()
+                                        homeDeepLink = HomeDeepLink.AppearanceTarget(
+                                            section = 0,
+                                            anchor = GlobalSearchAnchor.APPEARANCE_SPECTRUM,
+                                            rowAnchor = SearchRowKeys.APPEARANCE_SPECTRUM_PROGRESS_BAR
+                                        )
+                                    }
                                     UpdateQuickJumpTarget.PLUGINS -> {
                                         if (backStack.lastOrNull() is AppRoute.WhatsNew) {
                                             backStack.popRoute()

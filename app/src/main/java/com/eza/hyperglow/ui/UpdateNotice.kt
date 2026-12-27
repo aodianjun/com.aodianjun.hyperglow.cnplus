@@ -31,26 +31,12 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 全新安装不弹（新手引导优先），并把当前 id 记为已读，避免引导结束后误弹。
  */
 internal object UpdateNoticeCatalog {
-    const val CURRENT_UPDATE_ID = "2026-12-26-0.4.3-r3"
+    const val CURRENT_UPDATE_ID = "2026-12-28-0.4.4"
 
     val points: List<UpdatePoint> = listOf(
         UpdatePoint(
-            titleRes = R.string.update_notice_feature_title,
-            summaryRes = R.string.update_notice_feature_summary
-        ),
-        UpdatePoint(
-            titleRes = R.string.update_notice_hmc_title,
-            summaryRes = R.string.update_notice_hmc_summary,
-            jumps = listOf(
-                UpdateQuickJump(
-                    R.string.update_notice_jump_hmc,
-                    UpdateQuickJumpTarget.LOCKSCREEN_HMC
-                )
-            )
-        ),
-        UpdatePoint(
-            titleRes = R.string.update_notice_lyric_look_title,
-            summaryRes = R.string.update_notice_lyric_look_summary,
+            titleRes = R.string.update_notice_embed_card_title,
+            summaryRes = R.string.update_notice_embed_card_summary,
             jumps = listOf(
                 UpdateQuickJump(
                     R.string.update_notice_jump_lyric_look,
@@ -59,72 +45,26 @@ internal object UpdateNoticeCatalog {
             )
         ),
         UpdatePoint(
-            titleRes = R.string.update_notice_transition_title,
-            summaryRes = R.string.update_notice_transition_summary,
+            titleRes = R.string.update_notice_follow_system_font_title,
+            summaryRes = R.string.update_notice_follow_system_font_summary
+        ),
+        UpdatePoint(
+            titleRes = R.string.update_notice_spectrum_progress_title,
+            summaryRes = R.string.update_notice_spectrum_progress_summary,
             jumps = listOf(
                 UpdateQuickJump(
-                    R.string.update_notice_jump_aod_behavior,
-                    UpdateQuickJumpTarget.AOD_BEHAVIOR
+                    R.string.update_notice_jump_aod_spectrum,
+                    UpdateQuickJumpTarget.AOD_SPECTRUM
                 )
             )
         ),
         UpdatePoint(
-            titleRes = R.string.update_notice_song_spectrum_title,
-            summaryRes = R.string.update_notice_song_spectrum_summary,
-            jumps = listOf(
-                UpdateQuickJump(
-                    R.string.update_notice_jump_lock_song_info,
-                    UpdateQuickJumpTarget.LOCKSCREEN_SONG_INFO
-                )
-            )
+            titleRes = R.string.update_notice_compat_406_title,
+            summaryRes = R.string.update_notice_compat_406_summary
         ),
         UpdatePoint(
-            titleRes = R.string.update_notice_lyric_source_title,
-            summaryRes = R.string.update_notice_lyric_source_summary,
-            jumps = listOf(
-                UpdateQuickJump(
-                    R.string.update_notice_jump_lyric_source,
-                    UpdateQuickJumpTarget.LYRIC_SOURCE
-                )
-            )
-        ),
-        UpdatePoint(
-            titleRes = R.string.update_notice_source_plugins_title,
-            summaryRes = R.string.update_notice_source_plugins_summary,
-            jumps = listOf(
-                UpdateQuickJump(
-                    R.string.update_notice_jump_provider_packs,
-                    UpdateQuickJumpTarget.PROVIDER_PACKS
-                ),
-                UpdateQuickJump(
-                    R.string.update_notice_jump_plugins,
-                    UpdateQuickJumpTarget.PLUGINS
-                )
-            )
-        ),
-        UpdatePoint(
-            titleRes = R.string.update_notice_ui_compat_title,
-            summaryRes = R.string.update_notice_ui_compat_summary,
-            jumps = listOf(
-                UpdateQuickJump(
-                    R.string.update_notice_jump_app_appearance,
-                    UpdateQuickJumpTarget.APP_APPEARANCE
-                )
-            )
-        ),
-        UpdatePoint(
-            titleRes = R.string.update_notice_fixes_title,
-            summaryRes = R.string.update_notice_fixes_summary
-        ),
-        UpdatePoint(
-            titleRes = R.string.update_notice_cloud_upload_title,
-            summaryRes = R.string.update_notice_cloud_upload_summary,
-            jumps = listOf(
-                UpdateQuickJump(
-                    R.string.update_notice_jump_cloud_upload,
-                    UpdateQuickJumpTarget.CLOUD_PRESET_UPLOAD
-                )
-            )
+            titleRes = R.string.update_notice_44_fixes_title,
+            summaryRes = R.string.update_notice_44_fixes_summary
         )
     )
 
@@ -148,6 +88,7 @@ internal enum class UpdateQuickJumpTarget {
     LOCKSCREEN_HMC,
     LYRIC_APPEARANCE,
     AOD_BEHAVIOR,
+    AOD_SPECTRUM,
     LOCKSCREEN_SONG_INFO,
     LYRIC_SOURCE,
     PROVIDER_PACKS,

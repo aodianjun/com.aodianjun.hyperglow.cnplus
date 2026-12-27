@@ -68,14 +68,7 @@ class UpdateNoticePreferencesTest {
         assertTrue(UpdateNoticeCatalog.CURRENT_UPDATE_ID.isNotBlank())
         assertTrue(UpdateNoticeCatalog.points.isNotEmpty())
         val targets = UpdateNoticeCatalog.quickJumps.map { it.target }.toSet()
-        assertTrue(UpdateQuickJumpTarget.LOCKSCREEN_HMC in targets)
         assertTrue(UpdateQuickJumpTarget.LYRIC_APPEARANCE in targets)
-        assertTrue(UpdateQuickJumpTarget.AOD_BEHAVIOR in targets)
-        assertTrue(UpdateQuickJumpTarget.PLUGINS in targets)
-        assertTrue(UpdateQuickJumpTarget.PROVIDER_PACKS in targets)
-        assertTrue(UpdateQuickJumpTarget.LYRIC_SOURCE in targets)
-        assertTrue(UpdateQuickJumpTarget.APP_APPEARANCE in targets)
-        assertTrue(UpdateQuickJumpTarget.CLOUD_PRESET_UPLOAD in targets)
-        assertTrue(UpdateQuickJumpTarget.LOCKSCREEN_SONG_INFO in targets)
+        assertTrue(UpdateQuickJumpTarget.AOD_SPECTRUM in targets)
     }
 }

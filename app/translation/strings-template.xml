@@ -1283,4 +1283,15 @@
     <string name="update_notice_jump_aod_behavior">AOD behavior · landscape</string>
     <string name="update_notice_jump_plugins">Plugin management</string>
     <string name="update_notice_jump_lock_song_info">Lock-screen appearance · song info</string>
+    <string name="update_notice_embed_card_title">Embedded media-card lyrics</string>
+    <string name="update_notice_embed_card_summary">New &quot;Embedded media card&quot; lyric style: lyrics are drawn inside the system media card while the cover, title/artist and progress bar stay native; the card dims against its actual brightness and the lyric colour inverts automatically. Includes &quot;Show progress bar&quot; and &quot;Show playback controls&quot; options.</string>
+    <string name="update_notice_follow_system_font_title">Follow-system font</string>
+    <string name="update_notice_follow_system_font_summary">New &quot;Follow system&quot; font choice: builds a MiSans variable-font instance from the HyperOS weight tiers, text-size grade and system font-weight slider, so lyrics match the system UI.</string>
+    <string name="update_notice_spectrum_progress_title">AOD spectrum progress bar</string>
+    <string name="update_notice_spectrum_progress_summary">The AOD spectrum progress bar now highlights what has played: bars and mirror columns light up, and the line style highlights the played segment with an outer glow on a smooth curve. Turn on &quot;Show music progress bar&quot; in the AOD spectrum settings.</string>
+    <string name="update_notice_compat_406_title">HyperOS 4.0.6 support</string>
+    <string name="update_notice_compat_406_summary">Adapted to HyperOS 4.0.6, where SystemUI runs under its own app uid: custom fonts load again in the AOD canvas with a writable cache fallback, the permission status page gains a &quot;Notification access&quot; row, and font/artwork failures now leave diagnostic logs.</string>
+    <string name="update_notice_44_fixes_title">Fixes</string>
+    <string name="update_notice_44_fixes_summary">Fixed AOD lyrics missing with the full-screen clock, missing lyrics right after turning the screen off when only AOD lyrics are enabled, the playing-line custom font falling back to the system font, and the diagnostic-logging toggle not taking effect until restart.</string>
+    <string name="update_notice_jump_aod_spectrum">AOD spectrum progress bar</string>
 </resources>

@@ -33,6 +33,7 @@ A row in this table is a claim, not a promise. Every row carries an evidence lab
 | Device (codename) | HyperOS | SystemUI | Xiaomi AOD | Profile state | Resolved capabilities | Missing probes | Evidence | Source | Date | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Redmi K80 Pro (`miro`) | HyperOS 3 | 16.03.251211.r (202501210) | DEV-2327.0.0.1-03022115 (22327001) | available | full set (capability protocol v2 report) | none | device-verified | maintainer daily driver | 2026-09-25 | Reference device behind every behavior spec. |
+| Redmi 2510DRK44C (`annibale`) | HyperOS 4.0.6 (Android 17) | 17.03.260226.r (202602260) | DEV-2455.2.0.1-10230949 (22455201) | available | full set (capability protocol v2 report) | none | trace-observed | diagnostic report R1-6P0NEXD3T7FYP1JHEAWA62XZF9 | 2026-12-28 | Android 17; SystemUI runs under its own app uid (10219) on this build. |
 
 No other devices are verified yet. Until a row exists for a device, expect fail-closed behavior:
 the module installs but resolves no runtime capabilities.
@@ -75,6 +76,7 @@ HyperGlow 的能力来自精确符号探测，而不是机型白名单：未知 
 | 机型（代号） | HyperOS | SystemUI | Xiaomi AOD | Profile 状态 | 已解析能力 | 缺失探针 | 证据 | 来源 | 日期 | 备注 |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Redmi K80 Pro (`miro`) | HyperOS 3 | 16.03.251211.r (202501210) | DEV-2327.0.0.1-03022115 (22327001) | available | 全集（capability 协议 v2 报告） | 无 | device-verified | 维护者日常用机 | 2026-09-25 | 全部行为规范背后的参考机型。 |
+| Redmi 2510DRK44C（`annibale`） | HyperOS 4.0.6（Android 17） | 17.03.260226.r（202602260） | DEV-2455.2.0.1-10230949（22455201） | available | 全集（capability 协议 v2 报告） | 无 | trace-observed | 诊断报告 R1-6P0NEXD3T7FYP1JHEAWA62XZF9 | 2026-12-28 | Android 17；此构建上 SystemUI 以独立 app uid（10219）运行。 |
 
 尚无其它已验证机型。在某个机型有对应行之前，预期行为是 fail-closed：模块可以安装，但解析不出
 任何运行时能力。

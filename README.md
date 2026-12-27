@@ -73,6 +73,9 @@ Requires root and LSPosed, plus a lyrics source (the built-in HMC online lookup 
   range and orphan-line avoidance so a wrapped line never ends with just one character.
 - Song info and artwork: choose and order title/artist/album, set a per-slot separator, and show
   the current track's album art (square, or circular with rotation).
+- Lyric fonts: built-in fonts, imported custom fonts, and "Follow system" — a MiSans
+  variable-font instance built from HyperOS's weight tiers, text-size grade and the system
+  font-weight slider so lyrics match the system UI.
 - Per-document lyric time offset (±5 s in 50 ms steps), applied to line selection and the
   word-by-word sweep alike.
 - Transliteration, translation and romaji where the source provides them (Spicy EX Full,
@@ -93,7 +96,8 @@ Requires root and LSPosed, plus a lyrics source (the built-in HMC online lookup 
   privileged SystemUI loopback (LSPosed, no recording permission) or MediaProjection capture.
   Bar/mirror/line styles, separate colour, opacity, height, Y offset and an in-frame background
   layer. On AOD the spectrum can also carry a music progress bar (along the baseline for
-  bars/line, along the centre axis for mirror).
+  bars/line, along the centre axis for mirror): played bars and mirror columns highlight, and
+  the line style highlights the played segment with an outer glow on a smooth curve.
 - HyperLyric-compatible plugins, with an in-app lyric-enhancement section (plugin settings),
   per-song computed-result cache and a cache-management page; the plugin chain covers every
   lyrics source, full-song and line-by-line alike. Six official plugins ship as separate ZIPs
@@ -111,7 +115,11 @@ Requires root and LSPosed, plus a lyrics source (the built-in HMC online lookup 
 - Landscape full-screen lyrics, centred on the display with a configurable safe-area inset.
 - Lock-screen layout: position the lyrics above or below the media card, and optionally pin
   them below the media card so incoming notifications move down instead; choose between the
-  original single-line-focus card and the multi-line lyric stack.
+  original single-line-focus card, the multi-line lyric stack and the embedded media card.
+- Embedded media-card lyrics: draw the lyrics inside the system media card while the cover,
+  title/artist, progress bar and playback controls stay native; "Show progress bar" and
+  "Show playback controls" toggles; the card dims against its actual brightness and lyric
+  colours invert automatically.
 - Lock-screen multi-line stack (HMC): 0–5 sung lines above and unsung lines below, active-line
   vertical position (10%–90%), line spacing, overall/active/inactive text scale, text shadow,
   distance-based blur with configurable start line and strength, background blur (API 37) and
@@ -145,6 +153,12 @@ Requires root and LSPosed, plus a lyrics source (the built-in HMC online lookup 
 - Raise to show AOD instead of the full lock screen.
 - Built-in diagnostics (guided capture, locally generated report ready for a GitHub issue)
   and settings backup/restore.
+- Permission status page: notification permission, notification access (needed for song artwork
+  and media-session lyric sources, with a one-tap jump to the system settings), lyric foreground
+  service, battery optimisation and root.
+- Per-generation platform handling: the HyperOS version is parsed from the system version string
+  (e.g. 4.0.6), driving generation-specific behaviour such as the writable font-cache location
+  when SystemUI runs under its own app uid on HyperOS 4.0.6+.
 
 ## Config presets and cloud sharing
 
@@ -360,17 +374,19 @@ before opening a pull request:
 - 辅助文字：转写、翻译与和声可按需多选，锁屏与息屏各自独立；可选的第二行歌词以辅助文字形态绘制（四行呈现），并支持辅助文字逐字效果。
 - 主歌词自适应大小：按歌词字数与实测宽度自动缩放主歌词，使其适配「歌词行数」设定（Clip 档固定单行）；字号范围可在 50%–200% 内调整，并自动避免「一行排满、下一行只剩一个字」的孤字排版。
 - 歌曲信息与歌曲图片：歌名/歌手/专辑可选可排序、分隔符逐槽设置，并可显示当前曲目的专辑图（方形，或可旋转的圆形）。
+- 歌词字体：内置字体、导入的自定义字体，以及「跟随系统」—— 按 HyperOS 的字重档位、文字大小档与系统「字重」滑块取 MiSans 可变字体实例，观感与系统界面一致。
 - 文档级歌词时间偏移（±5 秒、50ms 档），选行与逐字扫光一并生效。
 - 音译、翻译与罗马音随歌词源提供（Spicy EX Full、Lyricon、LyricInfo 的翻译/罗马音 lane）。
 - 可配置的换行动画：内置 30 种退场/进场预设（淡入淡出、滑动、缩放、翻转、旋转等），另有跟随歌词源的 Auto 档，速率支持 Slowest/Slow/Normal/Fast/Fastest 五档。
 - 自定义单词效果：内置预设之外可导入单词效果包 —— 声明式 DSL 或沙箱字节码程序（渐变、阴影、描边、路径、贴纸与逐词排版），支持整行文本键、贴纸和内置装饰素材。[Word Effect Studio](https://aodianjun.github.io/word-effect-studio/)（源码在 `tools/word-effect-editor/`）在浏览器中运行，含 Motion 编排（14 个预设、效果层、手动逐词摆放、贴纸）与效果包导出/导入。详见 [`docs/WORD_EFFECT_PACKS.md`](docs/WORD_EFFECT_PACKS.md) 与 [`docs/MOTION_EDITOR.md`](docs/MOTION_EDITOR.md)。
-- 音乐频谱：可选的歌词律动视觉，绘制在歌词框内或下方。默认数据源只依据播放状态合成律动，不采集音频；可切换 SystemUI 特权回环（LSPosed，无需录音授权）或 MediaProjection 系统回放捕获。支持柱状/镜像/曲线样式、独立配色、不透明度、高度、Y 轴偏移与框内背景层；息屏频谱可叠加音乐进度条（柱状/曲线沿底部基线，镜像沿中轴）。
+- 音乐频谱：可选的歌词律动视觉，绘制在歌词框内或下方。默认数据源只依据播放状态合成律动，不采集音频；可切换 SystemUI 特权回环（LSPosed，无需录音授权）或 MediaProjection 系统回放捕获。支持柱状/镜像/曲线样式、独立配色、不透明度、高度、Y 轴偏移与框内背景层；息屏频谱可叠加音乐进度条（柱状/曲线沿底部基线，镜像沿中轴）：已播柱高亮，曲线样式已播段高亮并带外发光、采用平滑曲线。
 - HyperLyric 兼容插件，应用内提供「歌词增强」（插件设置）板块、按曲目缓存插件计算结果与缓存管理页；插件链覆盖全部歌词源（整首与逐行皆可）。六个官方插件以独立 ZIP 从 [`plugins` 发行](https://github.com/Xposed-Modules-Repo/com.aodianjun.hyperglow.cnplus/releases/tag/plugins) 下载：**lyricfetch**（在线取词：网易云逐字 / QQ / LRCLIB）、**scriptconvert**（简 ⇄ 繁）、**amll-ttml**（AMLL TTML 逐字歌词，含对唱/和声/翻译）、**ai-translation**（任意 OpenAI 兼容接口）、**ai-translation-words**（AI 逐字翻译：把译文按原词的逐字时间对齐成词级片段）、**animation**（歌词装饰动画：呼吸光晕 / 粒子 / 涟漪 / 频谱条 / 漂浮音符 / 逐词波浪）。插件既可从本地 ZIP 安装，也可在应用内下载与更新。
 
 - AOD 时钟位置、锚定式时钟定位与防烧屏位移。
 - AOD 歌词跟随设备横竖屏旋转（横屏/反向横屏），可选隐藏横屏下的系统息屏内容。
 - 横屏全屏歌词：整块在屏幕上居中，并可设置安全区内边距。
-- 锁屏布局：歌词块可定位到媒体卡上方或下方；可选把歌词固定在媒体卡下方，通知顺延下移；支持原版单行聚焦歌词卡与多行歌词栈两种锁屏样式。
+- 锁屏布局：歌词块可定位到媒体卡上方或下方；可选把歌词固定在媒体卡下方，通知顺延下移；支持原版单行聚焦歌词卡、多行歌词栈与内嵌媒体卡三种锁屏样式。
+- 内嵌媒体卡歌词：歌词直接绘制在系统媒体卡内，封面、歌名/歌手、进度条与播放控制按钮保持系统原生；提供「显示进度条」「显示播放控制按钮」开关，卡片按实际亮度自动压暗、歌词颜色自动反转。
 - 锁屏多行歌词栈（HMC）：上方已唱行数、下方未唱行数均支持 0–5 行，在唱歌词纵向位置 10%–90%，行间距，整体/在唱/已唱未唱字号，文字投影，远处歌词距离虚化（可调起始行与强度），API 37 背景虚化与自动背景压暗。
 - 锁屏增强（HyperMusicCover）：歌词显示时时钟收缩、统一媒体/通知胶囊、岛上拉/下拉手势、媒体卡标题点击、隐藏指纹图案、阻止锁屏自定义、拿起显示 AOD。
 - 锁屏歌词卡片材质：高斯模糊、高光玻璃、液态玻璃、柔光玻璃，可选 HDR 风格高光；卡片颜色与透明度仍可调。
@@ -383,6 +399,8 @@ before opening a pull request:
 - 播放音乐时保持锁屏常亮。
 - 拿起手机显示 AOD 而非完整锁屏。
 - 内置诊断（引导采集、本地生成报告并可一键组装 GitHub issue）与设置备份/恢复。
+- 权限状态：通知权限、通知使用权（歌曲图片与基于媒体会话的歌词源所需，未授予可一键跳转系统设置）、歌词前台服务、电池优化与 Root。
+- 按系统代际分流：解析系统版本串（如 4.0.6），按代际执行对应逻辑，例如 HyperOS 4.0.6 起 SystemUI 独立 uid 时字体副本改用可写的缓存目录。
 
 ## 配置预设与云端共享
 

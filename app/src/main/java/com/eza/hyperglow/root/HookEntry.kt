@@ -137,8 +137,10 @@ class HookEntry : XposedModule() {
         HookLogger.bootstrap(
             TAG,
             "systemui_package_loaded build=$BUILD_TAG os4=${PlatformVersion.isHyperOs4OrNewer} " +
+                "ver=${PlatformVersion.versionLabel} " +
                 "sdk=${android.os.Build.VERSION.SDK_INT} " +
                 "osName=${PlatformVersion.rawVersionName ?: "-"} " +
+                "uid=${android.os.Process.myUid()} " +
                 "process=${processClass(processName)}"
         )
         if (processName.contains(':')) {
@@ -373,8 +375,10 @@ class HookEntry : XposedModule() {
         HookLogger.bootstrap(
             TAG,
             "miui_aod_package_loaded os4=${PlatformVersion.isHyperOs4OrNewer} " +
+                "ver=${PlatformVersion.versionLabel} " +
                 "sdk=${android.os.Build.VERSION.SDK_INT} " +
-                "osName=${PlatformVersion.rawVersionName ?: "-"}"
+                "osName=${PlatformVersion.rawVersionName ?: "-"} " +
+                "uid=${android.os.Process.myUid()}"
         )
         val loader = param.defaultClassLoader
         XiaomiCapabilityResolver.observeAodLoader(loader)
@@ -424,7 +428,7 @@ class HookEntry : XposedModule() {
     companion object {
         private const val TAG = "HookEntry"
         /** 本构建标记:现场日志靠它区分是否已加载新包(SystemUI 进程需重启才会换代码)。 */
-        private const val BUILD_TAG = "v0.4.2"
+        private const val BUILD_TAG = "v0.4.4"
         private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
         private const val SYSTEM_SERVER_PACKAGE = "android"
         private const val MIUI_AOD_PACKAGE = "com.miui.aod"

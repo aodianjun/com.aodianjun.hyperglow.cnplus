@@ -7,6 +7,7 @@ import android.graphics.fonts.FontFamily
 import android.graphics.fonts.FontStyle
 import com.eza.hyperglow.customization.CustomFontContract
 import com.eza.hyperglow.root.HookLogger
+import com.eza.hyperglow.root.utils.PlatformVersion
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -221,16 +222,17 @@ object LyricTypefaceResolver {
     }
 
     /**
-     * 字体副本候选缓存目录(按优先级)。
-     *
-     * 分代差异(按运行时 uid 判别,不写死版本号——与 AodLyricBridgeService 的 SystemUI uid
-     * 动态解析、PlatformVersion 的「SDK_INT 不可靠」同一口径):
+     * 字体副本候选缓存目录(按优先级),按系统代际分流:
      * - HyperOS 4.0.4 及更早:SystemUI 与 com.miui.aod 同为 system uid(1000),AOD 画布
      *   视图上下文(com.miui.aod 的 device-protected Context)的 cacheDir 可直接写,
-     *   仍优先用它(与旧行为一致);
+     *   优先用它(与旧行为一致);
      * - HyperOS 4.0.6 起:SystemUI 以独立 app uid 运行(实测 10219),该 cacheDir 属于
      *   别的 uid 不可写(ENOENT / cacheDirWritable=false),优先用本进程 Application 或
      *   com.android.systemui 自己的 cacheDir(CE/DE)。
+     *
+     * 代际识别以 [PlatformVersion.isHyperOs406OrNewer] 为准(解析系统版本串,不依赖
+     * SDK_INT);版本串读不到时退回运行时 uid 判别(Process.myUid() != SYSTEM_UID,
+     * 与 AodLyricBridgeService / CallerValidator 的 SystemUI uid 动态解析同口径)。
      * 两代都保留全量候选依次尝试,cacheDir 失效时可继续回落。
      */
     private fun fontCacheDirs(cacheContext: Context): List<File> {
@@ -249,7 +251,9 @@ object LyricTypefaceResolver {
         val systemUiDeCacheDir = runCatching {
             systemUiContext?.createDeviceProtectedStorageContext()?.cacheDir
         }.getOrNull()
-        if (android.os.Process.myUid() != android.os.Process.SYSTEM_UID) {
+        val isolatedSystemUi = PlatformVersion.isHyperOs406OrNewer ||
+            android.os.Process.myUid() != android.os.Process.SYSTEM_UID
+        if (isolatedSystemUi) {
             // HyperOS 4.0.6+:SystemUI 独立 uid,AOD 视图上下文 cacheDir 不属于本进程。
             add(ownCacheDir)
             add(systemUiCacheDir)

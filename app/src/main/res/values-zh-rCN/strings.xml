@@ -1292,4 +1292,15 @@
     <string name="update_notice_jump_aod_behavior">息屏行为 · 横屏设置</string>
     <string name="update_notice_jump_plugins">插件管理</string>
     <string name="update_notice_jump_lock_song_info">锁屏外观 · 歌曲信息</string>
+    <string name="update_notice_embed_card_title">内嵌媒体卡歌词</string>
+    <string name="update_notice_embed_card_summary">新增「内嵌媒体卡」歌词样式：以系统媒体卡为容器，封面、歌名/歌手与进度条保持系统原生，歌词按你的文字样式、效果与颜色设置绘制在卡片内；卡片按实际亮度自动压暗、歌词颜色自动反转。支持「显示进度条」与「显示播放控制按钮」。</string>
+    <string name="update_notice_follow_system_font_title">跟随系统字体</string>
+    <string name="update_notice_follow_system_font_summary">字体选择新增「跟随系统」：按 HyperOS 的字重档位、文字大小档与系统「字重」滑块取 MiSans 可变字体实例，观感与系统界面一致。</string>
+    <string name="update_notice_spectrum_progress_title">息屏频谱进度条</string>
+    <string name="update_notice_spectrum_progress_summary">息屏频谱进度条改为高亮表达：柱状与镜像的已播柱高亮，曲线样式已播段高亮并带外发光、改为平滑曲线。可在息屏频谱设置中打开「显示音乐进度条」。</string>
+    <string name="update_notice_compat_406_title">HyperOS 4.0.6 适配</string>
+    <string name="update_notice_compat_406_summary">适配 HyperOS 4.0.6 的 SystemUI 独立 uid：息屏画布可正常加载自定义字体（缓存目录按系统代际与 uid 回退）；「权限状态」新增「通知使用权」项，未授予时点击可跳转系统设置；补充字体与歌曲图片的诊断日志。</string>
+    <string name="update_notice_44_fixes_title">问题修复</string>
+    <string name="update_notice_44_fixes_summary">修复息屏整屏时钟下歌词不显示、只开息屏歌词时熄屏后亮屏保持期没有歌词、正在播放行的自定义字体回落系统字体、诊断日志开关切换后需重启才生效等问题。</string>
+    <string name="update_notice_jump_aod_spectrum">息屏频谱进度条</string>
 </resources>
