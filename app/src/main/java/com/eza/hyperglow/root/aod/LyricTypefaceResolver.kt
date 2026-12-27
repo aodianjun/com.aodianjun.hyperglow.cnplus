@@ -2,6 +2,9 @@ package com.eza.hyperglow.root.aod
 
 import android.content.Context
 import android.graphics.Typeface
+import android.graphics.fonts.Font
+import android.graphics.fonts.FontFamily
+import android.graphics.fonts.FontStyle
 import com.eza.hyperglow.customization.CustomFontContract
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -61,18 +64,77 @@ object LyricTypefaceResolver {
             ?: return fallbackTypeface(family, weight)
         val key = TypefaceKey(family, weight, version)
         cache[key]?.let { return it }
-        val local = CustomFontContract.fontFile(assetContext.filesDir, id)
-        val base = if (local.canRead()) {
-            runCatching { Typeface.createFromFile(local) }.getOrNull()
-        } else {
-            loadViaProvider(cacheContext, family, id, version)
-        }
-        val typeface = base?.let {
-            Typeface.create(it, if (weight == "Bold") Typeface.BOLD else Typeface.NORMAL)
-        } ?: fallbackTypeface(family, weight)
+        val file = customFontFile(assetContext, cacheContext, family, id, version)
+        val typeface = file?.let { customTypefaceFromFile(it, weight) }
+            ?: fallbackTypeface(family, weight)
         cache[key] = typeface
         return typeface
     }
+
+    /**
+     * 自定义字体文件:应用的私有目录可读就直接用;SystemUI 读不到时经 Provider 取流并缓存到
+     * [cacheContext] 自己的 cacheDir(文件名带版本号,字体更新后自然失效;同时清掉同前缀的
+     * 历史副本避免无限增长)。
+     */
+    private fun customFontFile(
+        assetContext: Context,
+        cacheContext: Context,
+        family: String,
+        id: String,
+        version: String
+    ): File? {
+        val local = CustomFontContract.fontFile(assetContext.filesDir, id)
+        if (local.canRead()) return local
+        return runCatching {
+            val safeVersion = version.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
+            val target = File(cacheContext.cacheDir, "$CUSTOM_CACHE_PREFIX${id}_$safeVersion.ttf")
+            if (!target.exists()) {
+                val copied = runCatching {
+                    val stream = cacheContext.contentResolver
+                        .openInputStream(CustomFontContract.customFontUri(family))
+                        ?: return@runCatching false
+                    stream.use { input ->
+                        target.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    true
+                }.getOrDefault(false)
+                if (!copied) return@runCatching null
+                pruneStaleCopies(cacheContext, target.name)
+            }
+            target
+        }.getOrNull()
+    }
+
+    /**
+     * 自定义字体按字重从字体文件构建,不走 `Typeface.create(base, style)` 二次派生。
+     *
+     * HyperOS 的 `createFromFile` 会把 MiSans/MiPro 可变字体族追加进字体族集合(族名改写为
+     * `fallback-font`),`Typeface.create` 又被 `FontManagerStub.getReplacedFontWithStyle`
+     * 接管;请求 `BOLD` 时系统可变字体族的字重匹配胜过只有常规字重的自定义字体,正在播放的
+     * 歌词行(用用户字重)于是回落成系统字体,而固定 Regular 的其余行仍是自定义字体。
+     *
+     * 直接从字体文件构造:`setWeight(700)` 声明字重;可变字体(带 wght 轴)再设 `wght=700`
+     * 真正变粗;静态单字重字体保持文件本身字形,也不会被换成系统字体。
+     */
+    private fun customTypefaceFromFile(file: File, weight: String): Typeface? {
+        if (weight != "Bold") return runCatching { Typeface.createFromFile(file) }.getOrNull()
+        return runCatching {
+            val builder = Font.Builder(file).setWeight(BOLD_WEIGHT)
+            if (hasWeightAxis(file)) {
+                builder.setFontVariationSettings("'wght' $BOLD_WEIGHT")
+            }
+            val font = builder.build()
+            Typeface.CustomFallbackBuilder(FontFamily.Builder(font).build())
+                .setSystemFallback("sans-serif")
+                .setStyle(FontStyle(BOLD_WEIGHT, FontStyle.FONT_SLANT_UPRIGHT))
+                .build()
+        }.getOrNull() ?: runCatching { Typeface.createFromFile(file) }.getOrNull()
+    }
+
+    /** 字体文件是否带可变 `wght` 轴(只有可变字体才设 wght 坐标,静态字体设了会构建失败)。 */
+    private fun hasWeightAxis(file: File): Boolean = runCatching {
+        Font.Builder(file).build().axes?.any { it.tag == "wght" } == true
+    }.getOrDefault(false)
 
     fun invalidateCustomCache() {
         customVersionCache.clear()
@@ -108,34 +170,6 @@ object LyricTypefaceResolver {
         result?.getString(CustomFontContract.EXTRA_VERSION)
     }.getOrNull()
 
-    /**
-     * 经 Provider 取流并缓存到 [cacheContext] 自己的 cacheDir(SystemUI 侧即 SystemUI 缓存),
-     * 文件名带版本号,字体更新后自然失效;同时清掉同前缀的历史副本避免无限增长。
-     */
-    private fun loadViaProvider(
-        cacheContext: Context,
-        family: String,
-        id: String,
-        version: String
-    ): Typeface? = runCatching {
-        val safeVersion = version.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
-        val target = File(cacheContext.cacheDir, "$CUSTOM_CACHE_PREFIX${id}_$safeVersion.ttf")
-        if (!target.exists()) {
-            val copied = runCatching {
-                val stream = cacheContext.contentResolver
-                    .openInputStream(CustomFontContract.customFontUri(family))
-                    ?: return@runCatching false
-                stream.use { input ->
-                    target.outputStream().use { output -> input.copyTo(output) }
-                }
-                true
-            }.getOrDefault(false)
-            if (!copied) return@runCatching null
-            pruneStaleCopies(cacheContext, target.name)
-        }
-        Typeface.createFromFile(target)
-    }.getOrNull()
-
     private fun pruneStaleCopies(cacheContext: Context, keepName: String) {
         runCatching {
             cacheContext.cacheDir.listFiles()
@@ -166,4 +200,5 @@ object LyricTypefaceResolver {
     }
 
     private const val CUSTOM_CACHE_PREFIX = "custom_font_"
+    private const val BOLD_WEIGHT = 700
 }
