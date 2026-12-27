@@ -26,7 +26,7 @@ release with the same name in the mirror repository**.
 | Version number source | `versionCode` / `versionName` in `app/build.gradle.kts` |
 | Mirror credentials | The workspace's classic PAT (`gh_token.txt` / `.gh_pat`) — it has admin on the mirror repo (verified 2026-10-07) |
 
-## Current Push Status (verified 2026-12-26)
+## Current Push Status (verified 2026-12-28)
 
 Repository files: synced to the source `main` on 2026-10-07 (mirror commit `7b9d4e69`,
 "Sync upstream main (v0.3.166 / versionCode 193)") — the first sync since `89-0.3.70`;
@@ -43,7 +43,7 @@ the sync set); re-synced on 2026-11-02 (mirror commit `e2c5d4e`, "Sync upstream 
 byte-verified via blob SHA, mirror-only files — including `README.md` — preserved); re-synced
 on 2026-11-13 (mirror commit `03860b7`, "Sync upstream main (v0.4.0 / versionCode 300)";
 94 added + 93 updated + 0 deleted, 592 source files byte-verified via blob SHA, mirror-only
-files including `README.md` preserved). re-synced on 2026-11-24 (mirror commit `dc9e501`, "Sync upstream main (v0.4.1 / versionCode 301)"; 41 added + 37 updated + 0 deleted, 632 of 633 source files byte-verified via blob SHA — the mirror-owned `README.md` is deliberately excluded from the sync set and preserved); re-synced on 2026-12-20 (mirror commit `62cce408`, "Sync upstream main (v0.4.2 / versionCode 302)"; 123 added + 96 updated + 1 deleted, all source files byte-verified via blob SHA, mirror-only files including `README.md` preserved); re-synced on 2026-12-26 (mirror commit `3d3229f2`, "Sync upstream main (v0.4.3 / versionCode 303)"; 74 added + 111 updated + 0 deleted, 829 source files byte-verified via blob SHA, mirror-only files including `README.md` preserved; the mirror `README.md` was then updated for 0.4.3 in commit `1387fde2`).
+files including `README.md` preserved). re-synced on 2026-11-24 (mirror commit `dc9e501`, "Sync upstream main (v0.4.1 / versionCode 301)"; 41 added + 37 updated + 0 deleted, 632 of 633 source files byte-verified via blob SHA — the mirror-owned `README.md` is deliberately excluded from the sync set and preserved); re-synced on 2026-12-20 (mirror commit `62cce408`, "Sync upstream main (v0.4.2 / versionCode 302)"; 123 added + 96 updated + 1 deleted, all source files byte-verified via blob SHA, mirror-only files including `README.md` preserved); re-synced on 2026-12-26 (mirror commit `3d3229f2`, "Sync upstream main (v0.4.3 / versionCode 303)"; 74 added + 111 updated + 0 deleted, 829 source files byte-verified via blob SHA, mirror-only files including `README.md` preserved; the mirror `README.md` was then updated for 0.4.3 in commit `1387fde2`); re-synced on 2026-12-28 (mirror commit `ed104c18`, "Sync upstream main (v0.4.4 / versionCode 304)"; 14 added + 67 updated + 0 deleted, 843 source files byte-verified via blob SHA, mirror-only files including `README.md` preserved; the mirror `README.md` was then updated for 0.4.4 in commit `34bf47c7`).
 
 Plugin release: the mirror's `plugins` pre-release was refreshed on 2026-10-14 with the
 self-contained (kotlin-stdlib bundled) plugin ZIPs and switched to `prerelease: true` so it
@@ -59,6 +59,7 @@ identical to the source) and the release body synced.
 |---|---|
 | `302-0.4.2` | ✅ Pushed (2026-12-20, workspace classic PAT) — release + debug APKs byte-identical to the source (names, sizes, SHA-256); marked latest; source release promoted to stable. |
 | `303-0.4.3` | ✅ Pushed (2026-12-26, workspace classic PAT) — release + debug APKs byte-identical to the source (names, sizes, SHA-256); marked latest; source release promoted to stable. |
+| `304-0.4.4` | ✅ Pushed (2026-12-28, workspace classic PAT) — release + debug APKs byte-identical to the source (names, sizes, SHA-256); marked latest; source release promoted to stable. |
 | `301-0.4.1` | ✅ Pushed (2026-11-24, workspace classic PAT) — release + debug APKs byte-identical to the source (names, sizes, SHA-256); marked latest; source release promoted to stable. |
 | `300-0.4.0` | ✅ Pushed (2026-11-13, classic PAT) — asset byte sizes match the source repo exactly; `created_at` is current |
 | `198-0.3.171` | ✅ Pushed (2026-11-02, classic PAT) — asset byte sizes match the source repo exactly; `created_at` is current |
@@ -201,7 +202,7 @@ LSPosed 模块仓库（modules.lsposed.org）**实际读取的是
 | 版本号来源 | `app/build.gradle.kts` 的 `versionCode` / `versionName` |
 | 镜像凭证 | 工作区的 classic PAT（`gh_token.txt` / `.gh_pat`）——实测对镜像仓有 admin（2026-10-07 核实） |
 
-## 当前推送状态（2026-12-26 核实）
+## 当前推送状态（2026-12-28 核实）
 
 仓库文件：已于 2026-10-07 同步到源仓库 `main`（镜像 commit `7b9d4e69`，
 "Sync upstream main (v0.3.166 / versionCode 193)"）——`89-0.3.70` 之后首次同步；
@@ -224,13 +225,17 @@ versionCode 300)"；新增 94、更新 93、删除 0，592 个源文件逐 blob 
 2026-12-26 再次同步（镜像 commit `3d3229f2`，"Sync upstream main (v0.4.3 /
 versionCode 303)"；新增 74、更新 111、删除 0，829 个源文件逐 blob SHA 核验一致，
 镜像自有文件（含 `README.md`）保留；随后镜像 README 同步到 0.4.3（commit `1387fde2`））。
+2026-12-28 再次同步（镜像 commit `ed104c18`，"Sync upstream main (v0.4.4 /
+versionCode 304)"；新增 14、更新 67、删除 0，843 个源文件逐 blob SHA 核验一致，
+镜像自有文件（含 `README.md`）保留；随后镜像 README 同步到 0.4.4（commit `34bf47c7`））。
 
 插件发行：镜像仓的 `plugins` 预发行已于 2026-10-14 刷新为自包含（kotlin-stdlib 已打包进 dex）
 的插件 ZIP，并改标为 `prerelease: true`，使其不再参与 `GET /releases/latest`
 的排序。2026-11-13 源仓库新增第六个 ZIP（`animation`），镜像侧已用 `--clobber`
 补齐全部六个 ZIP，逐一 SHA-256 核验一致，并将 release 正文同步为源仓库版本。
 2026-12-26 0.4.3 CI 刷新后再次同步：六个 ZIP 全部 `--clobber` 重新上传（名称、大小、
-SHA-256 摘要与源仓库一致），正文同步为源仓库版本。
+SHA-256 摘要与源仓库一致），正文同步为源仓库版本。2026-12-28 0.4.4 发版后核对六个 ZIP
+的 SHA-256 与源仓库完全一致，无需重传。
 
 每次执行"推送 LSP"后**更新本表**，下次推送前先读此表判断还缺哪些版本。
 
@@ -238,6 +243,7 @@ SHA-256 摘要与源仓库一致），正文同步为源仓库版本。
 |---|---|
 | `302-0.4.2` | ✅ 已推送（2026-12-20，工作区 classic PAT）——release/debug APK 与源仓库字节一致（名称、大小、SHA-256）；已设为 latest，源 release 已转为正式版 |
 | `303-0.4.3` | ✅ 已推送（2026-12-26，工作区 classic PAT）——release/debug APK 与源仓库字节一致（名称、大小、SHA-256）；已设为 latest，源 release 已转为正式版 |
+| `304-0.4.4` | ✅ 已推送（2026-12-28，工作区 classic PAT）——release/debug APK 与源仓库字节一致（名称、大小、SHA-256）；已设为 latest，源 release 已转为正式版 |
 | `301-0.4.1` | ✅ 已推送（2026-11-24，工作区 classic PAT）——资产字节数与源仓库完全一致；已设为 latest |
 | `300-0.4.0` | ✅ 已推送（2026-11-13，classic PAT）——资产字节数与源仓库完全一致；`created_at` 为当前时间 |
 | `198-0.3.171` | ✅ 已推送（2026-11-02，classic PAT）——资产字节数与源仓库完全一致；`created_at` 为当前时间 |
