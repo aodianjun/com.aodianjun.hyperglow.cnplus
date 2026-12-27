@@ -221,22 +221,47 @@ object LyricTypefaceResolver {
     }
 
     /**
-     * 字体副本候选缓存目录(按优先级):视图上下文 cacheDir、本进程 Application cacheDir、
-     * `com.android.systemui` 自己的 cacheDir(CE/DE)。AOD 画布视图上下文属于 com.miui.aod,
-     * 其 cacheDir 在独立 uid 的 SystemUI 进程里不可写,需要后面的兜底。
+     * 字体副本候选缓存目录(按优先级)。
+     *
+     * 分代差异(按运行时 uid 判别,不写死版本号——与 AodLyricBridgeService 的 SystemUI uid
+     * 动态解析、PlatformVersion 的「SDK_INT 不可靠」同一口径):
+     * - HyperOS 4.0.4 及更早:SystemUI 与 com.miui.aod 同为 system uid(1000),AOD 画布
+     *   视图上下文(com.miui.aod 的 device-protected Context)的 cacheDir 可直接写,
+     *   仍优先用它(与旧行为一致);
+     * - HyperOS 4.0.6 起:SystemUI 以独立 app uid 运行(实测 10219),该 cacheDir 属于
+     *   别的 uid 不可写(ENOENT / cacheDirWritable=false),优先用本进程 Application 或
+     *   com.android.systemui 自己的 cacheDir(CE/DE)。
+     * 两代都保留全量候选依次尝试,cacheDir 失效时可继续回落。
      */
     private fun fontCacheDirs(cacheContext: Context): List<File> {
         val dirs = ArrayList<File>(4)
         fun add(dir: File?) {
             if (dir != null && dirs.none { it.absolutePath == dir.absolutePath }) dirs += dir
         }
-        add(runCatching { cacheContext.cacheDir }.getOrNull())
-        add(runCatching { (cacheContext.applicationContext ?: cacheContext).cacheDir }.getOrNull())
+        val viewCacheDir = runCatching { cacheContext.cacheDir }.getOrNull()
+        val ownCacheDir = runCatching {
+            (cacheContext.applicationContext ?: cacheContext).cacheDir
+        }.getOrNull()
         val systemUiContext = runCatching {
             cacheContext.createPackageContext("com.android.systemui", 0)
         }.getOrNull()
-        add(runCatching { systemUiContext?.cacheDir }.getOrNull())
-        add(runCatching { systemUiContext?.createDeviceProtectedStorageContext()?.cacheDir }.getOrNull())
+        val systemUiCacheDir = runCatching { systemUiContext?.cacheDir }.getOrNull()
+        val systemUiDeCacheDir = runCatching {
+            systemUiContext?.createDeviceProtectedStorageContext()?.cacheDir
+        }.getOrNull()
+        if (android.os.Process.myUid() != android.os.Process.SYSTEM_UID) {
+            // HyperOS 4.0.6+:SystemUI 独立 uid,AOD 视图上下文 cacheDir 不属于本进程。
+            add(ownCacheDir)
+            add(systemUiCacheDir)
+            add(systemUiDeCacheDir)
+            add(viewCacheDir)
+        } else {
+            // HyperOS 4.0.4 及更早:与 com.miui.aod 同为 system uid,视图 cacheDir 可用。
+            add(viewCacheDir)
+            add(ownCacheDir)
+            add(systemUiCacheDir)
+            add(systemUiDeCacheDir)
+        }
         return dirs
     }
 
