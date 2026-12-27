@@ -1077,6 +1077,9 @@
     <string name="summary_notification_permission_granted">已授予</string>
     <string name="summary_notification_permission_denied">被拒绝 —— 歌词服务可能被系统杀死</string>
     <string name="action_grant_notification_permission">去授予</string>
+    <string name="label_notification_access">通知使用权</string>
+    <string name="summary_notification_access_granted">已授予</string>
+    <string name="summary_notification_access_denied">未授予 —— 歌曲图片与媒体会话歌词源不可用</string>
     <string name="label_foreground_service">歌词前台服务</string>
     <string name="summary_foreground_service_running">运行中</string>
     <string name="summary_foreground_service_not_running">未运行</string>

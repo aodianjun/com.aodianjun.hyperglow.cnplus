@@ -1046,6 +1046,9 @@
     <string name="summary_notification_permission_granted">已授予</string>
     <string name="summary_notification_permission_denied">被拒絕 —— 歌詞服務可能被系統殺死</string>
     <string name="action_grant_notification_permission">去授予</string>
+    <string name="label_notification_access">通知使用權</string>
+    <string name="summary_notification_access_granted">已授予</string>
+    <string name="summary_notification_access_denied">未授予 —— 歌曲圖片與媒體會話歌詞源不可用</string>
     <string name="label_foreground_service">歌詞前臺服務</string>
     <string name="summary_foreground_service_running">運行中</string>
     <string name="summary_foreground_service_not_running">未運行</string>

@@ -386,6 +386,13 @@ private val BASE_SEARCH_ENTRIES: List<GlobalSearchEntry> = listOf(
         anchor = GlobalSearchAnchor.STATUS_PERMISSION
     ),
     GlobalSearchEntry(
+        titleRes = R.string.label_notification_access,
+        sectionLabelRes = R.string.section_permission_status,
+        tab = SettingsTab.STATUS,
+        keywords = "通知使用权 通知访问 媒体会话 歌曲图片 notification access listener artwork",
+        anchor = GlobalSearchAnchor.STATUS_PERMISSION
+    ),
+    GlobalSearchEntry(
         titleRes = R.string.label_battery_optimization,
         sectionLabelRes = R.string.section_permission_status,
         tab = SettingsTab.STATUS,

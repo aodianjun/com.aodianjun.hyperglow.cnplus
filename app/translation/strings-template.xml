@@ -1068,6 +1068,9 @@
     <string name="summary_notification_permission_granted">Granted</string>
     <string name="summary_notification_permission_denied">Denied — lyric service may be killed</string>
     <string name="action_grant_notification_permission">Grant</string>
+    <string name="label_notification_access">Notification access</string>
+    <string name="summary_notification_access_granted">Granted</string>
+    <string name="summary_notification_access_denied">Not granted — song artwork and media-session lyric sources unavailable</string>
     <string name="label_foreground_service">Lyric foreground service</string>
     <string name="summary_foreground_service_running">Running</string>
     <string name="summary_foreground_service_not_running">Not running</string>

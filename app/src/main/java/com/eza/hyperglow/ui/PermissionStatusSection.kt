@@ -1,6 +1,7 @@
 package com.eza.hyperglow.ui
 
 import android.app.NotificationManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -20,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.eza.hyperglow.R
+import com.eza.hyperglow.producer.LyricInfoNotificationListener
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -30,8 +32,10 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
  * 检查并显示 HyperGlow 运行所需的关键权限与运行状态:
  *
  * 1. 通知权限 —— 前台服务必须有可见通知才能保持前台状态(Android 13+ 需用户授权)
- * 2. 歌词前台服务运行状态 —— AodLyricBridgeService 是否已激活为前台服务
- * 3. 电池优化 —— 若系统对 HyperGlow 启用电池优化,MIUI GreezeManager 在息屏时会反复冻结
+ * 2. 通知使用权 —— 歌曲图片(App 预览/AOD)与基于媒体会话的歌词源都靠它读取系统播放窗口,
+ *    未授予时对应功能静默不可用
+ * 3. 歌词前台服务运行状态 —— AodLyricBridgeService 是否已激活为前台服务
+ * 4. 电池优化 —— 若系统对 HyperGlow 启用电池优化,MIUI GreezeManager 在息屏时会反复冻结
  *    进程,导致 AOD/锁屏歌词不更新
  *
  * 任一项异常都会破坏息屏歌词更新链路。
@@ -42,6 +46,9 @@ internal fun PermissionStatusSection() {
 
     var notificationGranted by remember {
         mutableStateOf(checkNotificationPermission(context))
+    }
+    var notificationAccessGranted by remember {
+        mutableStateOf(checkNotificationAccessGranted(context))
     }
     var foregroundServiceRunning by remember {
         mutableStateOf(checkForegroundServiceRunning(context))
@@ -57,6 +64,7 @@ internal fun PermissionStatusSection() {
         ActivityResultContracts.StartActivityForResult()
     ) {
         notificationGranted = checkNotificationPermission(context)
+        notificationAccessGranted = checkNotificationAccessGranted(context)
         foregroundServiceRunning = checkForegroundServiceRunning(context)
         batteryWhitelisted = checkBatteryOptimizationWhitelisted(context)
     }
@@ -64,6 +72,7 @@ internal fun PermissionStatusSection() {
     LaunchedEffect(Unit) {
         // 进入页面时刷新一次(系统设置变更不会自动通知)
         notificationGranted = checkNotificationPermission(context)
+        notificationAccessGranted = checkNotificationAccessGranted(context)
         foregroundServiceRunning = checkForegroundServiceRunning(context)
         batteryWhitelisted = checkBatteryOptimizationWhitelisted(context)
         rootGranted = checkRootGranted()
@@ -89,7 +98,25 @@ internal fun PermissionStatusSection() {
         )
     }
 
-    // 2. 前台服务运行状态(只读展示)
+    // 2. 通知使用权(歌曲图片与基于媒体会话的歌词源前提;点击跳系统通知使用权列表)
+    if (!notificationAccessGranted) {
+        ArrowPreference(
+            title = stringResource(R.string.label_notification_access),
+            summary = stringResource(R.string.summary_notification_access_denied),
+            onClick = {
+                permissionLauncher.launch(
+                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                )
+            }
+        )
+    } else {
+        BasicComponent(
+            title = stringResource(R.string.label_notification_access),
+            summary = stringResource(R.string.summary_notification_access_granted)
+        )
+    }
+
+    // 3. 前台服务运行状态(只读展示)
     BasicComponent(
         title = stringResource(R.string.label_foreground_service),
         summary = if (foregroundServiceRunning) {
@@ -99,7 +126,7 @@ internal fun PermissionStatusSection() {
         }
     )
 
-    // 3. 电池优化白名单
+    // 4. 电池优化白名单
     if (!batteryWhitelisted) {
         ArrowPreference(
             title = stringResource(R.string.label_battery_optimization),
@@ -128,7 +155,7 @@ internal fun PermissionStatusSection() {
         )
     }
 
-    // 4. Root 权限(重启 SystemUI 等系统级操作需要)
+    // 5. Root 权限(重启 SystemUI 等系统级操作需要)
     if (rootGranted) {
         BasicComponent(
             title = stringResource(R.string.label_root_permission),
@@ -205,6 +232,23 @@ internal fun checkNotificationPermission(context: Context): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
     val manager = context.getSystemService(NotificationManager::class.java) ?: return false
     return manager.areNotificationsEnabled()
+}
+
+/**
+ * 通知使用权(NotificationListenerService 授权)是否已授予本应用:系统把已启用的监听组件
+ * 存在 `enabled_notification_listeners` 安全设置里(完整/短 ComponentName 扁平串都有)。
+ * 歌曲图片取图与 LyricInfo/Hmc 歌词源都依赖这条授权,未授权时 MediaSessionManager
+ * 会抛 SecurityException。
+ */
+internal fun checkNotificationAccessGranted(context: Context): Boolean {
+    val component = ComponentName(context, LyricInfoNotificationListener::class.java)
+    val enabled = runCatching {
+        Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
+    }.getOrNull().orEmpty()
+    return enabled.split(':').any { flat ->
+        val parsed = ComponentName.unflattenFromString(flat) ?: return@any false
+        parsed.packageName == component.packageName && parsed.className == component.className
+    }
 }
 
 /**
