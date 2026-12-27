@@ -6,6 +6,7 @@ import android.graphics.fonts.Font
 import android.graphics.fonts.FontFamily
 import android.graphics.fonts.FontStyle
 import com.eza.hyperglow.customization.CustomFontContract
+import com.eza.hyperglow.root.HookLogger
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -44,12 +45,19 @@ object LyricTypefaceResolver {
         }
         val key = TypefaceKey(family, weight)
         cache[key]?.let { return it }
-        val typeface = runCatching {
+        val fromAsset = runCatching {
             Typeface.createFromAsset(assetContext.assets, assetPath(family, weight))
-        }.getOrElse {
+        }
+        val typeface = fromAsset.getOrElse {
             fallbackTypeface(family, weight)
         }
         cache[key] = typeface
+        HookLogger.i(
+            TAG,
+            "font resolved kind=asset family=$family weight=$weight " +
+                "path=${assetPath(family, weight)} ok=${fromAsset.isSuccess} " +
+                "weightOut=${typeface.weight} styleOut=${typeface.style}"
+        )
         return typeface
     }
 
@@ -59,15 +67,27 @@ object LyricTypefaceResolver {
         family: String,
         weight: String
     ): Typeface {
-        val id = CustomFontContract.fontIdOf(family) ?: return fallbackTypeface(family, weight)
-        val version = customVersion(assetContext, cacheContext, family)
-            ?: return fallbackTypeface(family, weight)
+        val id = CustomFontContract.fontIdOf(family) ?: run {
+            HookLogger.i(TAG, "font resolved kind=custom-bad-id family=$family weight=$weight")
+            return fallbackTypeface(family, weight)
+        }
+        val version = customVersion(assetContext, cacheContext, family) ?: run {
+            HookLogger.i(TAG, "font resolved kind=custom-no-version family=$family weight=$weight id=$id")
+            return fallbackTypeface(family, weight)
+        }
         val key = TypefaceKey(family, weight, version)
         cache[key]?.let { return it }
         val file = customFontFile(assetContext, cacheContext, family, id, version)
-        val typeface = file?.let { customTypefaceFromFile(it, weight) }
-            ?: fallbackTypeface(family, weight)
+        val built = file?.let { customTypefaceFromFile(it, weight) }
+        val typeface = built ?: fallbackTypeface(family, weight)
         cache[key] = typeface
+        HookLogger.i(
+            TAG,
+            "font resolved kind=custom family=$family weight=$weight id=$id version=$version " +
+                "file=${file?.absolutePath ?: "none"} fileExists=${file?.exists() == true} " +
+                "fileSize=${file?.length() ?: -1L} built=${built != null} " +
+                "weightOut=${typeface.weight} styleOut=${typeface.style}"
+        )
         return typeface
     }
 
@@ -201,4 +221,5 @@ object LyricTypefaceResolver {
 
     private const val CUSTOM_CACHE_PREFIX = "custom_font_"
     private const val BOLD_WEIGHT = 700
+    private const val TAG = "LyricTypefaceResolver"
 }
