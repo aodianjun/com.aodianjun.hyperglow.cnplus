@@ -52,12 +52,14 @@ object LyricTypefaceResolver {
             fallbackTypeface(family, weight)
         }
         cache[key] = typeface
-        HookLogger.i(
-            TAG,
-            "font resolved kind=asset family=$family weight=$weight " +
-                "path=${assetPath(family, weight)} ok=${fromAsset.isSuccess} " +
-                "weightOut=${typeface.weight} styleOut=${typeface.style}"
-        )
+        if (HookLogger.traceEnabled) {
+            HookLogger.i(
+                TAG,
+                "font resolved kind=asset family=$family weight=$weight " +
+                    "path=${assetPath(family, weight)} ok=${fromAsset.isSuccess} " +
+                    "weightOut=${typeface.weight} styleOut=${typeface.style}"
+            )
+        }
         return typeface
     }
 
@@ -68,11 +70,18 @@ object LyricTypefaceResolver {
         weight: String
     ): Typeface {
         val id = CustomFontContract.fontIdOf(family) ?: run {
-            HookLogger.i(TAG, "font resolved kind=custom-bad-id family=$family weight=$weight")
+            if (HookLogger.traceEnabled) {
+                HookLogger.i(TAG, "font resolved kind=custom-bad-id family=$family weight=$weight")
+            }
             return fallbackTypeface(family, weight)
         }
         val version = customVersion(assetContext, cacheContext, family) ?: run {
-            HookLogger.i(TAG, "font resolved kind=custom-no-version family=$family weight=$weight id=$id")
+            if (HookLogger.traceEnabled) {
+                HookLogger.i(
+                    TAG,
+                    "font resolved kind=custom-no-version family=$family weight=$weight id=$id"
+                )
+            }
             return fallbackTypeface(family, weight)
         }
         val key = TypefaceKey(family, weight, version)
@@ -81,13 +90,15 @@ object LyricTypefaceResolver {
         val built = file?.let { customTypefaceFromFile(it, weight) }
         val typeface = built ?: fallbackTypeface(family, weight)
         cache[key] = typeface
-        HookLogger.i(
-            TAG,
-            "font resolved kind=custom family=$family weight=$weight id=$id version=$version " +
-                "file=${file?.absolutePath ?: "none"} fileExists=${file?.exists() == true} " +
-                "fileSize=${file?.length() ?: -1L} built=${built != null} " +
-                "weightOut=${typeface.weight} styleOut=${typeface.style}"
-        )
+        if (HookLogger.traceEnabled) {
+            HookLogger.i(
+                TAG,
+                "font resolved kind=custom family=$family weight=$weight id=$id version=$version " +
+                    "file=${file?.absolutePath ?: "none"} fileExists=${file?.exists() == true} " +
+                    "fileSize=${file?.length() ?: -1L} built=${built != null} " +
+                    "weightOut=${typeface.weight} styleOut=${typeface.style}"
+            )
+        }
         return typeface
     }
 
