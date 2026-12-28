@@ -396,7 +396,7 @@
 
     <string name="section_system_integration">System integration</string>
     <string name="setting_foreground_notification">Persistent notification</string>
-    <string name="summary_foreground_notification">Keep the foreground service alive without showing a notification in the status bar.</string>
+    <string name="summary_foreground_notification">Show the ongoing lyrics foreground-service notification so the system keeps the service alive; turn off to remove the notification, which may allow the system to restrict the service in the background.</string>
     <string name="setting_hide_background_card">Hide background card</string>
     <string name="summary_hide_background_card">Exclude HyperGlow from the recent apps list.</string>
     <string name="setting_hide_launcher_icon">Hide launcher icon</string>

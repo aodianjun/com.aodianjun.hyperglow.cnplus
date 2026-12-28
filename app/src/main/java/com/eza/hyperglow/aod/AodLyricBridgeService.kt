@@ -63,6 +63,7 @@ class AodLyricBridgeService : Service() {
     }
 
     private var startCommandReceived = false
+    private var foregroundActive = false
 
     override fun onCreate() {
         super.onCreate()
@@ -71,25 +72,42 @@ class AodLyricBridgeService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startCommandReceived = true
-        // 提升为前台服务,避免 MIUI GreezeManager 在息屏时反复冻结 HyperGlow 进程,
-        // 导致 AOD/锁屏歌词无法更新。bindService 不会触发 onStartCommand,所以
-        // HyperGlowApplication.onCreate 主动 startForegroundService 来激活前台状态。
-        val foreground = runCatching {
-            startForeground(
-                NOTIFICATION_ID,
-                buildNotification(),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            )
-        }.isSuccess
-        if (!foreground) {
-            // 极少数情况下(系统后台拉起后转前台被拒)至少把常驻通知直挂出来。
-            postBridgeNotificationDirect()
+        val persistent = AodRenderPreferences.read(this).persistentNotification
+        if (persistent) {
+            // 提升为前台服务,避免 MIUI GreezeManager 在息屏时反复冻结 HyperGlow 进程,
+            // 导致 AOD/锁屏歌词无法更新。bindService 不会触发 onStartCommand,所以
+            // 调用方在开启常驻通知时用 startForegroundService 激活前台状态。
+            val foreground = runCatching {
+                startForeground(
+                    NOTIFICATION_ID,
+                    buildNotification(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            }.isSuccess
+            foregroundActive = foreground
+            if (!foreground) {
+                // 极少数情况下(系统后台拉起后转前台被拒)至少把常驻通知直挂出来。
+                postBridgeNotificationDirect()
+            } else {
+                // 已在前台/从关闭切回开启时显式再挂一次确保通知可见。
+                runCatching {
+                    getSystemService(NotificationManager::class.java)
+                        ?.notify(NOTIFICATION_ID, buildNotification())
+                }
+            }
+        } else {
+            // "常驻通知"关闭:退出前台并移除通知。Android 14+ 不允许应用用
+            // NotificationManager.cancel 取消前台服务通知,必须 stopForeground(REMOVE)
+            // 才能真正隐藏;服务保留为普通启动/绑定服务,状态栏不再有常驻通知,
+            // 相应的后台保活能力也随之减弱。
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            runCatching { getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID) }
+            foregroundActive = false
         }
-        // "常驻通知"关闭时:保持前台服务(进程不被冻结)但隐藏通知栏,让通知栏更干净。
-        if (!AodRenderPreferences.read(this).persistentNotification) {
-            getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
-        }
-        AppLog.bootstrap(TAG, "foreground_service_started foreground=$foreground")
+        AppLog.bootstrap(
+            TAG,
+            "foreground_service_started foreground=$foregroundActive persistent=$persistent"
+        )
         return START_STICKY
     }
 
@@ -118,7 +136,8 @@ class AodLyricBridgeService : Service() {
     private fun postBridgeNotificationDirect() {
         runCatching {
             ensureNotificationChannel()
-            getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, buildNotification())
+            getSystemService(NotificationManager::class.java)
+                ?.notify(NOTIFICATION_ID, buildNotification())
             AppLog.bootstrap(TAG, "bridge_notification_posted_direct")
         }.onFailure { error ->
             AppLog.w(TAG, "bridge notification fallback failed", error)
@@ -179,6 +198,7 @@ class AodLyricBridgeService : Service() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setShowWhen(false)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(pendingIntent)
             .build()
     }

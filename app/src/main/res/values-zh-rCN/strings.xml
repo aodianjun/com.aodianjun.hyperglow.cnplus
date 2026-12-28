@@ -395,7 +395,7 @@
 
     <string name="section_system_integration">系统集成</string>
     <string name="setting_foreground_notification">常驻通知</string>
-    <string name="summary_foreground_notification">保持前台服务运行，但不在状态栏显示通知。</string>
+    <string name="summary_foreground_notification">开启后在状态栏常驻显示歌词前台服务通知，并避免息屏歌词服务被系统冻结；关闭后移除该通知，服务可能受系统后台限制。</string>
     <string name="setting_hide_background_card">隐藏后台卡片</string>
     <string name="summary_hide_background_card">将 HyperGlow 从最近应用列表中排除。</string>
     <string name="setting_hide_launcher_icon">隐藏桌面图标</string>

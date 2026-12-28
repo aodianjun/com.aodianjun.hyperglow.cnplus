@@ -1669,11 +1669,13 @@ internal fun HomeScreen(
                                         enabled
                                     ).apply()
                                     persistentNotification = enabled
-                                    // 重新触发前台服务,让常驻通知按新开关显示/隐藏
+                                    // 重新触发歌词桥接服务:开启走 startForegroundService 升前台挂通知;
+                                    // 关闭走普通 startService,由服务 stopForeground(REMOVE) 撤下通知
+                                    // (不能对不升前台的 startForegroundService 调用,否则 5 秒后 ANR)。
                                     runCatching {
-                                        context.startService(
-                                            Intent(context, AodLyricBridgeService::class.java)
-                                        )
+                                        val intent = Intent(context, AodLyricBridgeService::class.java)
+                                        if (enabled) context.startForegroundService(intent)
+                                        else context.startService(intent)
                                     }
                                 },
                                 stringResource(R.string.setting_foreground_notification),

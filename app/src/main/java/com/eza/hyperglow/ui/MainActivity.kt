@@ -60,11 +60,16 @@ class MainActivity : ComponentActivity() {
         window.isNavigationBarContrastEnforced = false
         // 从前台上下文启动 AodLyricBridgeService。MIUI 禁止从后台启动前台服务,
         // HyperGlowApplication.onCreate 的 best-effort 尝试在息屏/后台时会失败;
-        // Activity 处于前台时补启,确保服务进入前台状态以对抗 GreezeManager 冻结。
+        // Activity 处于前台时补启。"常驻通知"关闭时只以普通 startService 触发重算,
+        // 不调用 startForegroundService,避免因不升前台而触发系统 ANR。
+        val bridgeIntent = Intent(this, AodLyricBridgeService::class.java)
+        val persistentNotification = com.eza.hyperglow.aod.AodRenderPreferences.read(this)
+            .persistentNotification
         runCatching {
-            startForegroundService(Intent(this, AodLyricBridgeService::class.java))
+            if (persistentNotification) startForegroundService(bridgeIntent)
+            else startService(bridgeIntent)
         }.onFailure { error ->
-            AppLog.w("MainActivity", "startForegroundService denied: ${error.message}")
+            AppLog.w("MainActivity", "bridge service start denied: ${error.message}")
         }
         // 插件应用内自动下载/自动更新:启动后延迟检查 plugins 滚动发行(幂等,失败静默)。
         PluginUpdateCenter.scheduleStartupCheck(applicationContext)
