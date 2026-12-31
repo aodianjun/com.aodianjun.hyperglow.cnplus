@@ -2,18 +2,18 @@ package com.eza.hyperglow.ui
 
 import androidx.compose.ui.graphics.vector.ImageVector
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Album1
+import top.yukonga.miuix.kmp.icon.symbol.SmartAlbum
 import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
-import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.icon.symbol.Copy
-import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
+import top.yukonga.miuix.kmp.icon.symbol.ExpandMore
 import top.yukonga.miuix.kmp.icon.symbol.HomeButton
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Layers
 import top.yukonga.miuix.kmp.icon.symbol.Location
 import top.yukonga.miuix.kmp.icon.symbol.Lock
-import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Music
 import top.yukonga.miuix.kmp.icon.symbol.Notes
 import top.yukonga.miuix.kmp.icon.symbol.Photos
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
@@ -32,17 +32,17 @@ import top.yukonga.miuix.kmp.symbol.toImageVector
  */
 internal object AppSymbols {
     val ArrowRight: VariableSymbol = MiuixIcons.Symbol.ChevronForward
-    val Album: VariableSymbol = MiuixIcons.Symbol.Album1
+    val Album: VariableSymbol = MiuixIcons.Symbol.SmartAlbum
     val Back: VariableSymbol = MiuixIcons.Symbol.Back
-    val Close: VariableSymbol = MiuixIcons.Symbol.Close1
+    val Close: VariableSymbol = MiuixIcons.Symbol.Close
     val Copy: VariableSymbol = MiuixIcons.Symbol.Copy
-    val ExpandMore: VariableSymbol = MiuixIcons.Symbol.ExpandMore1
+    val ExpandMore: VariableSymbol = MiuixIcons.Symbol.ExpandMore
     val Home: VariableSymbol = MiuixIcons.Symbol.HomeButton
     val Info: VariableSymbol = MiuixIcons.Symbol.Info
     val Layers: VariableSymbol = MiuixIcons.Symbol.Layers
     val Location: VariableSymbol = MiuixIcons.Symbol.Location
     val Lock: VariableSymbol = MiuixIcons.Symbol.Lock
-    val Music: VariableSymbol = MiuixIcons.Symbol.Music1
+    val Music: VariableSymbol = MiuixIcons.Symbol.Music
     val Notes: VariableSymbol = MiuixIcons.Symbol.Notes
     val Photos: VariableSymbol = MiuixIcons.Symbol.Photos
     val Refresh: VariableSymbol = MiuixIcons.Symbol.Refresh
