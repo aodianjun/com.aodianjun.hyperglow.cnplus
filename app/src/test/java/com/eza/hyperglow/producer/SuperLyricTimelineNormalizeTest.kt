@@ -43,7 +43,7 @@ class SuperLyricTimelineNormalizeTest {
                 slWord("心智人", 11_000L, 13_000L)
             )
         )
-        producer.listener.onLyric(view(line))
+        producer.deliver(view(line))
         val state = producer.state.value
         assertEquals(10_000L, state?.lineStartMs)
         assertEquals(13_000L, state?.lineEndMs)
@@ -62,7 +62,7 @@ class SuperLyricTimelineNormalizeTest {
                 slWord("心智人", 70_500L, 72_000L)
             )
         )
-        producer.listener.onLyric(view(line))
+        producer.deliver(view(line))
         val state = producer.state.value
         assertEquals(68_565L, state?.lineStartMs)
         assertEquals(74_461L, state?.lineEndMs)
@@ -72,7 +72,7 @@ class SuperLyricTimelineNormalizeTest {
     fun lineWithoutWordsKeepsItsWindowAsIs() {
         // 不带词表的一笔没有数据可归一 → 行窗原样(渲染侧 184 稳定化覆盖这一阶段)。
         val line = slLine("未花光心智人便透支", 10_000L, 12_000L)
-        producer.listener.onLyric(view(line))
+        producer.deliver(view(line))
         val state = producer.state.value
         assertEquals(10_000L, state?.lineStartMs)
         assertEquals(12_000L, state?.lineEndMs)

@@ -1,9 +1,8 @@
 package com.eza.hyperglow.producer
 
 import android.media.session.PlaybackState
-import com.hchen.superlyricapi.SuperLyricData
-import com.hchen.superlyricapi.SuperLyricLine
-import com.hchen.superlyricapi.SuperLyricWord
+import com.hchen.superlyricapi.model.Line
+import com.hchen.superlyricapi.model.Word
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -71,37 +70,34 @@ class SuperLyricSessionLivenessTest {
         endMs: Long,
         translation: String? = null,
         secondary: String? = null,
-        words: Array<SuperLyricWord>? = null
-    ): SuperLyricLine = SuperLyricLine(text, words, translation, secondary, startMs, endMs)
+        words: List<Word>? = null
+    ): Line = slLine(text, startMs, endMs, translation = translation, phonetic = secondary, words = words)
 
     /** 官方发布端约定：全量包携带整首行表、当前行下标，`lyric` 填首行。 */
     private fun fullPayload(
         lyricId: String,
-        lines: Array<SuperLyricLine>,
+        lines: List<Line>,
         currentIndex: Int = 0,
         durationMs: Long = 0L,
         positionMs: Long = -1L,
         title: String = TITLE,
         artist: String = ARTIST
-    ): SuperLyricData = SuperLyricData().apply {
-        setTitle(title)
-        setArtist(artist)
-        setLyricId(lyricId)
-        setAllLyrics(lines)
-        setCurrentLyricIndex(currentIndex)
-        setLyric(lines.first())
-        if (durationMs > 0L) setDuration(durationMs)
-        if (positionMs >= 0L) setPosition(positionMs)
-    }
+    ): SlTestView = slView(
+        lyric = slLyric(lyricId, title, artist, lines, durationMs),
+        index = currentIndex,
+        position = if (positionMs >= 0L) positionMs else 0L,
+        // 沿用旧语义：有活动行即视为播放（state=null → producer 按 line != null 判定）。
+        state = null
+    )
 
-    private fun fiveLines(): Array<SuperLyricLine> = arrayOf(
+    private fun fiveLines(): List<Line> = listOf(
         line("l0", 0L, 2_000L),
         line(
             "l1", 2_000L, 4_000L,
             translation = "译1", secondary = "ro1",
-            words = arrayOf(
-                SuperLyricWord("l", 2_000L, 3_000L),
-                SuperLyricWord("1", 3_000L, 4_000L)
+            words = listOf(
+                slWord("l", 2_000L, 3_000L),
+                slWord("1", 3_000L, 4_000L)
             )
         ),
         line("l2", 4_000L, 6_000L, translation = "译2", secondary = "ro2"),
@@ -176,7 +172,7 @@ class SuperLyricSessionLivenessTest {
         // 心跳仍停在 1000（已过 8s 宽限）：第三方 publisher 可以合法接管。
         producer.receiver.onLyric(
             TEST_PUBLISHER,
-            fullPayload("p3-seek-3-foreign", arrayOf(line("foreign", 0L, 2_000L)))
+            fullPayload("p3-seek-3-foreign", listOf(line("foreign", 0L, 2_000L)))
         )
         assertEquals("foreign", producer.state.value?.line)
     }
@@ -329,7 +325,7 @@ class SuperLyricSessionLivenessTest {
         nowMs = 1_000L + SuperLyricLyricProducer.PUBLISHER_SWITCH_GRACE_MS + 6_000L
         producer.receiver.onLyric(
             TEST_PUBLISHER,
-            fullPayload("p3-owner-1-foreign", arrayOf(line("foreign paused", 0L, 2_000L)))
+            fullPayload("p3-owner-1-foreign", listOf(line("foreign paused", 0L, 2_000L)))
         )
         assertEquals("l1", producer.state.value?.line)
         assertEquals(TITLE, producer.state.value?.title)
@@ -339,7 +335,7 @@ class SuperLyricSessionLivenessTest {
         nowMs = 4_000L + SuperLyricLyricProducer.PAUSED_RESIDENCY_OWNER_HOLD_MS + 1L
         producer.receiver.onLyric(
             TEST_PUBLISHER,
-            fullPayload("p3-owner-1-foreign-2", arrayOf(line("foreign takeover", 0L, 2_000L)))
+            fullPayload("p3-owner-1-foreign-2", listOf(line("foreign takeover", 0L, 2_000L)))
         )
         assertEquals("foreign takeover", producer.state.value?.line)
     }
@@ -352,7 +348,7 @@ class SuperLyricSessionLivenessTest {
 
         producer.receiver.onLyric(
             TEST_PUBLISHER,
-            fullPayload("p3-owner-2-foreign", arrayOf(line("foreign live", 0L, 2_000L)))
+            fullPayload("p3-owner-2-foreign", listOf(line("foreign live", 0L, 2_000L)))
         )
 
         val state = producer.state.value!!

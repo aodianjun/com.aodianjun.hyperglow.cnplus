@@ -10,10 +10,8 @@ import com.eza.hyperglow.customization.MULTI_LINE_NEXT_LINES_MAX
 import com.hchen.superlyricapi.LyricListener
 import com.hchen.superlyricapi.LyricView
 import com.hchen.superlyricapi.Receiver
+import com.hchen.superlyricapi.SessionSnapshot
 import com.hchen.superlyricapi.SuperLyric
-import com.hchen.superlyricapi.SuperLyricData
-import com.hchen.superlyricapi.SuperLyricLine
-import com.hchen.superlyricapi.SuperLyricWord
 import com.hchen.superlyricapi.model.Line as ApiLine
 import com.hchen.superlyricapi.model.Lyric as ApiLyric
 import com.hchen.superlyricapi.model.PlaybackState as ApiPlaybackState
@@ -32,23 +30,21 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
- * [LyricProducer] backed by the SuperLyric Xposed module, consumed through SuperLyricApi **4.0**.
+ * [LyricProducer] backed by the SuperLyric Xposed module, consumed through SuperLyricApi **5.0**.
  *
- * The SuperLyric module (system-service level, "super_lyric.v4") publishes whole lyrics via
- * Binder. This producer registers a [com.hchen.superlyricapi.LyricListener] through
+ * The SuperLyric module (system-service level, "super_lyric.v4" / 5.0 帧接口) publishes whole
+ * lyrics via Binder. This producer registers a [com.hchen.superlyricapi.LyricListener] through
  * [SuperLyric.receiver] and maps each [LyricView] frame into a [LyricProducerState].
  *
- * 4.0 的帧模型：
- * - v4 服务端在换歌/跳转/注册时发一次 FULL（整首 `Lyric`），行切换只发 STATE（index/
- *   position/speed/state），不再每行重发整曲包——3.7 时期「整曲包 + 增量包」的合成逻辑
- *   （`SuperLyricCache.resolve`）已经由 SDK 承担；
- * - 旧 3.x 服务端由 SDK 的 `LegacyTransport` 提升成同一帧模型，所以单测与运行期都不再需要
- *   `hasAllLyrics` / `currentLyricIndex` 的逐字段防护；
- * - 本类把帧还原成内部沿用的 `SuperLyricData` 形状（见 [toSuperLyricData]），选行/翻译/
- *   罗马音/下一行/快照逻辑与 3.7 时期保持一致；
+ * 5.0 的帧模型：
+ * - 5.0 服务端在换歌/跳转/注册时发一次 FULL（整首 `Lyric`），行切换只发 STATE（index/
+ *   position/speed/state）；`positionAt()` 按 capturedAtMs 外推；`Line.isDuet` 标记对唱副声部；
+ * - 4.0/3.x 服务端由 SDK 的传输层归一成同一模型；
+ * - 本类把帧转成内部 [SlData] 视图（[Lyric]/[Line] 只读模型 + 下标/位置），选行/翻译/
+ *   罗马音/下一行/快照逻辑与既有实现保持一致；
  * - 持有整首行表时经 [fullSongSnapshot] 直接提供快照，插件链直读；
- * - 注册成功与「重启歌词源」成功后主动 [com.hchen.superlyricapi.Receiver.latest] 一次，
- *   冷启动立即出词（见 [maybePullLatestLyric]）。
+ * - 注册成功与「重启歌词源」成功后主动 [com.hchen.superlyricapi.Receiver.latest] 一次
+ *   （5.0 返回 [com.hchen.superlyricapi.SessionSnapshot]），冷启动立即出词（见 [maybePullLatestLyric]）。
  *
  * Contract (see `docs/LYRIC_PRODUCER_CONTRACT.md`):
  * - Requires the SuperLyric module active in the system service. Its absence MUST NOT crash
@@ -124,17 +120,17 @@ class SuperLyricLyricProducer(
     private var lastNullStatePullLogElapsedMs: Long = 0L
 
     /**
-     * `SuperLyric.receiver().latest()` 读取缝：默认走真实 Binder 服务；单测可替换注入
-     * 固定帧或 null，不需要真实的 SuperLyric system service。
+     * `SuperLyric.receiver().latest()` 读取缝（5.0 返回 [SessionSnapshot]）：默认走真实
+     * Binder 服务；单测可替换注入固定快照，不需要真实的 SuperLyric system service。
      */
-    internal var latestLyricReader: () -> LyricView? = {
+    internal var latestSnapshotReader: () -> SessionSnapshot = {
         SuperLyric.receiver().latest()
     }
 
-    // 最近一笔携带全曲（allLyrics）的数据（resolve 合成后的视图），[fullSongSnapshot] 直读。
-    // 只进不出：后续不带 allLyrics 的增量包不清掉它；换歌时被新的全曲包覆盖。
+    // 最近一帧（整曲行表 + 下标/位置），[fullSongSnapshot] 直读。
+    // 只进不出：后续不带整曲的帧不清掉它；换歌时被新的整曲帧覆盖。
     @Volatile
-    private var latestFullData: SuperLyricData? = null
+    private var latestFullData: SlData? = null
 
     // --- 1s 级 MediaSession 活性探测状态（见 [maybeProbeSessionLiveness]） ---
     /** 最近一次真正发起 MediaSession 查询的时刻（1s 节流）。 */
@@ -179,127 +175,101 @@ class SuperLyricLyricProducer(
     private var snapshotCache: LyricSongSnapshot? = null
 
     /**
-     * 4.0 订阅端：[LyricListener] 收 [LyricView] 帧。v4 服务端只在换歌/跳转/注册时发 FULL，
-     * 行切换发 STATE（复用同一 [ApiLyric] 实例）；旧 3.x 服务端由 SDK 的 LegacyTransport
-     * 提升成同一帧模型。适配层把帧还原成内部沿用的 [SuperLyricData] 形状，下面的选行/发射/
-     * 快照逻辑与 3.7 时期保持一致。
+     * 5.0 订阅端：[LyricListener] 收 [LyricView] 帧。v5 服务端一次 FULL + 行切换 STATE；
+     * 4.0/3.x 服务端由 SDK 的传输层归一成同一模型（5.0 新增 capturedAtMs/isDuet，4.0 端跳过）。
      */
     internal val listener = object : LyricListener {
         override fun onLyric(view: LyricView) {
-            val publisher = view.publisher
-            AppLog.i(
-                "SuperLyricLyricProducer",
-                "onLyric: publisher=$publisher title=${view.lyric.title} " +
-                    "line=${view.line?.text?.take(24)} lines=${view.lyric.lineCount} " +
-                    "index=${view.index}"
+            deliver(
+                lyric = view.lyric,
+                index = view.index,
+                positionMs = view.positionAt(clock()),
+                speed = view.speed,
+                state = view.state,
+                publisher = view.publisher
             )
-            // 空包(无标题/无 id/无行)直接忽略:探测包、第三方 publisher 的空推送
-            // 不得把正在播放的歌词清空或顶成空元数据。
-            if (view.lyric.title.isBlank() && view.lyric.id.isBlank() &&
-                view.lyric.lines.isEmpty()
-            ) {
-                AppLog.i(
-                    "SuperLyricLyricProducer",
-                    "onLyric: ignoring contentless push (publisher=$publisher)"
-                )
-                return
-            }
-            val now = clock()
-            val owner = activePublisher
-            when {
-                // 旧服务端/未知 publisher:兼容接受,不抢占也不改写 owner(null 时保持 null)。
-                publisher == null -> Unit
-                owner == null -> activePublisher = publisher
-                owner != publisher -> {
-                    if (isActivePublisherLive(now)) {
-                        // owner 仍在播且心跳新鲜:第三方 publisher 的整首/增量包一律丢弃,
-                        // 不刷新 lastLyricElapsedMs、不改 state —— 否则会顶掉 owner 的歌词,
-                        // 或用别人的推送掩盖真实源停更。
-                        AppLog.i(
-                            "SuperLyricLyricProducer",
-                            "onLyric: ignoring publisher=$publisher (owner=$owner still live)"
-                        )
-                        return
-                    }
-                    switchPublisher(publisher, now)
-                }
-                // owner == publisher:正常接受。
-            }
-            lastLyricElapsedMs = now
-            pausedResidencySinceMs = 0L
-            mutableConnection.value = ProducerConnection.CONNECTED
-            handleIncoming(view)
         }
 
         override fun onStop(stop: Stop) {
-            val publisher = stop.publisher
+            onStopEvent(stop)
+        }
+    }
+
+    /**
+     * 单帧入口。也是单测缝：5.0 的 [LyricView] 构造器是 internal，测试直接喂模型字段。
+     */
+    internal fun deliver(
+        lyric: ApiLyric,
+        index: Int,
+        positionMs: Long,
+        speed: Float,
+        state: ApiPlaybackState?,
+        publisher: String?
+    ) {
+        AppLog.i(
+            "SuperLyricLyricProducer",
+            "onLyric: publisher=$publisher title=${lyric.title} " +
+                "line=${lyric.lines.getOrNull(index)?.text?.take(24)} " +
+                "lines=${lyric.lineCount} index=$index"
+        )
+        // 空包(无标题/无 id/无行)直接忽略:探测包、第三方 publisher 的空推送
+        // 不得把正在播放的歌词清空或顶成空元数据。
+        if (lyric.title.isBlank() && lyric.id.isBlank() && lyric.lines.isEmpty()) {
             AppLog.i(
                 "SuperLyricLyricProducer",
-                "onStop: publisher=$publisher reason=${stop.reason}"
+                "onLyric: ignoring contentless push (publisher=$publisher)"
             )
-            val owner = activePublisher
-            if (publisher != null && owner != null && publisher != owner) {
-                // 第三方 publisher 的 stop 与 owner 无关:不动 state/心跳,避免误清歌词。
-                AppLog.i(
-                    "SuperLyricLyricProducer",
-                    "onStop: ignoring publisher=$publisher (owner=$owner)"
-                )
-                return
-            }
-            // Playback paused/stopped: clear the active state so the arbiter can fall back / idle.
-            // owner 自己停止(或旧服务端 publisher=null / 尚无 owner)时释放所有权。
-            lastLyricElapsedMs = 0L
-            pausedResidencySinceMs = 0L
-            mutableState.value = null
-            activePublisher = null
+            return
         }
+        val now = clock()
+        val owner = activePublisher
+        when {
+            // 旧服务端/未知 publisher:兼容接受,不抢占也不改写 owner(null 时保持 null)。
+            publisher == null -> Unit
+            owner == null -> activePublisher = publisher
+            owner != publisher -> {
+                if (isActivePublisherLive(now)) {
+                    // owner 仍在播且心跳新鲜:第三方 publisher 的整首/增量包一律丢弃,
+                    // 不刷新 lastLyricElapsedMs、不改 state —— 否则会顶掉 owner 的歌词,
+                    // 或用别人的推送掩盖真实源停更。
+                    AppLog.i(
+                        "SuperLyricLyricProducer",
+                        "onLyric: ignoring publisher=$publisher (owner=$owner still live)"
+                    )
+                    return
+                }
+                switchPublisher(publisher, now)
+            }
+            // owner == publisher:正常接受。
+        }
+        lastLyricElapsedMs = now
+        pausedResidencySinceMs = 0L
+        mutableConnection.value = ProducerConnection.CONNECTED
+        handleIncoming(lyric, index, positionMs.coerceAtLeast(0L), speed, state)
     }
 
-    // 帧内 [ApiLyric] 实例 → 3.x 行数组的转换缓存:STATE 帧复用同一 Lyric,行内容不变,
-    // 复用数组后 [fullSongSnapshot] 走引用快路径,不必每行算指纹。
-    private var convertedLyric: ApiLyric? = null
-    private var convertedLines: Array<SuperLyricLine>? = null
-
-    private fun toSuperLyricData(view: LyricView): SuperLyricData {
-        val lyric = view.lyric
-        val lines = if (lyric === convertedLyric && convertedLines != null) {
-            convertedLines!!
-        } else {
-            lyric.lines.map(::toSuperLyricLine).toTypedArray().also {
-                convertedLyric = lyric
-                convertedLines = it
-            }
-        }
-        return SuperLyricData().apply {
-            setTitle(lyric.title)
-            setArtist(lyric.artist)
-            setAlbum(lyric.album)
-            setLyricId(lyric.id)
-            if (lyric.duration > 0L) setDuration(lyric.duration)
-            setPosition(view.position.coerceAtLeast(0L))
-            setCurrentLyricIndex(view.index)
-            setAllLyrics(lines)
-            view.line?.let { line ->
-                setLyric(toSuperLyricLine(line))
-                line.translation?.takeIf { it.isNotBlank() }?.let {
-                    setTranslation(SuperLyricLine(it, line.start, line.end))
-                }
-                line.phonetic?.takeIf { it.isNotBlank() }?.let {
-                    setSecondary(SuperLyricLine(it, line.start, line.end))
-                }
-            }
-        }
-    }
-
-    private fun toSuperLyricLine(line: ApiLine): SuperLyricLine =
-        SuperLyricLine(
-            line.text,
-            line.words?.map { SuperLyricWord(it.text, it.start, it.end) }?.toTypedArray(),
-            line.translation,
-            line.phonetic,
-            line.start,
-            line.end
+    private fun onStopEvent(stop: Stop) {
+        val publisher = stop.publisher
+        AppLog.i(
+            "SuperLyricLyricProducer",
+            "onStop: publisher=$publisher reason=${stop.reason}"
         )
+        val owner = activePublisher
+        if (publisher != null && owner != null && publisher != owner) {
+            // 第三方 publisher 的 stop 与 owner 无关:不动 state/心跳,避免误清歌词。
+            AppLog.i(
+                "SuperLyricLyricProducer",
+                "onStop: ignoring publisher=$publisher (owner=$owner)"
+            )
+            return
+        }
+        // Playback paused/stopped: clear the active state so the arbiter can fall back / idle.
+        // owner 自己停止(或旧服务端 publisher=null / 尚无 owner)时释放所有权。
+        lastLyricElapsedMs = 0L
+        pausedResidencySinceMs = 0L
+        mutableState.value = null
+        activePublisher = null
+    }
 
     /**
      * owner 是否仍在播且心跳新鲜。只有这种情况下才拒绝其他 publisher 的推送;
@@ -613,7 +583,7 @@ class SuperLyricLyricProducer(
     /** 暂停驻留：保留当前行，只把 playing/speed 改成冻结语义，并登记暂停起点供所有权判定。 */
     private fun emitPausedResidency(
         current: LyricProducerState,
-        data: SuperLyricData,
+        data: SlData,
         now: Long
     ) {
         val lines = data.allLyrics ?: return
@@ -638,7 +608,7 @@ class SuperLyricLyricProducer(
 
     /** 在当前全曲行表里定位 state 的活动行：下标可信时用下标，否则按行文本/起点兜底。 */
     private fun indexOfStateLine(
-        lines: Array<SuperLyricLine>,
+        lines: List<ApiLine>,
         state: LyricProducerState
     ): Int {
         val index = state.lineIndex
@@ -655,7 +625,7 @@ class SuperLyricLyricProducer(
      * 按播放位置选行：最后一条 `startTime <= position` 的行（与 currentLyricIndex 语义一致）。
      * 位置早于首行时回落首行；allLyrics 未按时间排序时仍取扫描中最后命中的一条。
      */
-    private fun lineIndexAt(lines: Array<SuperLyricLine>, positionMs: Long): Int {
+    private fun lineIndexAt(lines: List<ApiLine>, positionMs: Long): Int {
         var index = -1
         for (i in lines.indices) {
             if (lines[i].startTime <= positionMs) index = i
@@ -848,7 +818,7 @@ class SuperLyricLyricProducer(
         pulledLatestOnce = true
         lastPullLatestElapsedMs = now
         scope.launch {
-            val pulled = runCatching { latestLyricReader() }
+            val snapshot = runCatching { latestSnapshotReader() }
                 .onFailure {
                     AppLog.w(
                         "SuperLyricLyricProducer",
@@ -858,6 +828,21 @@ class SuperLyricLyricProducer(
                 }
                 .getOrNull()
             if (!started) return@launch
+            val pulled = when (snapshot) {
+                is SessionSnapshot.Active -> snapshot.view.toSlData()
+                is SessionSnapshot.Ended -> {
+                    // 会话已结束：与 onStop 同口径释放 owner（第三方 publisher 的停止不动 owner）。
+                    val publisher = snapshot.stop.publisher
+                    if (publisher == null || activePublisher == null || publisher == activePublisher) {
+                        lastLyricElapsedMs = 0L
+                        pausedResidencySinceMs = 0L
+                        mutableState.value = null
+                        activePublisher = null
+                    }
+                    null
+                }
+                else -> null
+            }
             if (pulled == null) {
                 if (force) {
                     AppLog.w(
@@ -881,8 +866,7 @@ class SuperLyricLyricProducer(
                 return@launch
             }
             val current = mutableState.value
-            val pulledData = toSuperLyricData(pulled)
-            if (!force && current != null && current.trackUri == trackUriOf(pulledData)) {
+            if (!force && current != null && current.trackUri == trackUriOf(pulled)) {
                 AppLog.i(
                     "SuperLyricLyricProducer",
                     "cold-start pull: current track already live, skipped ($reason)"
@@ -899,22 +883,42 @@ class SuperLyricLyricProducer(
         }
     }
 
+    private fun LyricView.toSlData(): SlData =
+        SlData(lyric, index, positionAt(clock()), line)
+
     /**
-     * 处理一帧 [LyricView]:转成内部 3.x 形状后选取活动行并发射。
+     * 处理一帧：模型三件套 → 归一视图 → 选取活动行并发射。
      *
-     * 4.0 的 v4 帧本身已带整首 `Lyric` 与当前下标(行切换只更新 STATE),旧 3.x 服务端由
-     * SDK 的 LegacyTransport 提升成同一形状——所以这里不再需要 3.7 时代的
-     * `SuperLyricCache.resolve` 合成与「增量包下标不可信」判定。
+     * 5.0 的帧本身已带整首 `Lyric` 与当前下标（行切换只更新 STATE）；4.0/3.x 服务端由
+     * SDK 的传输层归一成同一模型——不再需要 3.7 时代的 `SuperLyricCache.resolve` 合成。
      */
-    private fun handleIncoming(view: LyricView) {
-        val data = toSuperLyricData(view)
+    private fun handleIncoming(
+        lyric: ApiLyric,
+        index: Int,
+        positionMs: Long,
+        speed: Float,
+        state: ApiPlaybackState?
+    ) {
+        val data = SlData(lyric, index, positionMs, lyric.lines.getOrNull(index))
+        handleIncoming(data, speed, state)
+    }
+
+    private fun handleIncoming(data: SlData) {
+        handleIncoming(data, speed = 1f, state = null)
+    }
+
+    private fun handleIncoming(
+        data: SlData,
+        speed: Float,
+        state: ApiPlaybackState?
+    ) {
         if (data.hasAllLyrics()) {
             latestFullData = data
         }
         val indexedRow = data.hasAllLyrics() && data.hasCurrentLyricIndex()
-        // 首句前(v4 index=-1)没有活动行:metadata-only 状态,由 lyricPending 兜住纯音乐误判。
-        val line = if (view.index >= 0) selectActiveLine(data, indexedRow) else null
-        val playingOverride = when (view.state) {
+        // 首句前(index=-1)没有活动行:metadata-only 状态,由 lyricPending 兜住纯音乐误判。
+        val line = if (data.currentLyricIndex >= 0) selectActiveLine(data, indexedRow) else null
+        val playingOverride = when (state) {
             ApiPlaybackState.PLAYING, ApiPlaybackState.BUFFERING -> true
             ApiPlaybackState.PAUSED, ApiPlaybackState.STOPPED, ApiPlaybackState.ERROR -> false
             null -> null
@@ -924,7 +928,7 @@ class SuperLyricLyricProducer(
             data,
             indexedRow,
             playingOverride = playingOverride,
-            speedOverride = view.speed.takeIf { it > 0f }
+            speedOverride = speed.takeIf { it > 0f }
         )
     }
 
@@ -937,10 +941,10 @@ class SuperLyricLyricProducer(
      *   (getLyricAt 自带越界防护,取不到再回落 lyric)。
      * - 下标不可信(见 [handleIncoming] 的判定)时以推送行为准,等价于旧逐行语义。
      */
-    private fun selectActiveLine(resolved: SuperLyricData?, indexedRow: Boolean): SuperLyricLine? {
+    private fun selectActiveLine(resolved: SlData?, indexedRow: Boolean): ApiLine? {
         if (resolved == null) return null
         if (indexedRow) {
-            resolved.getLyricAt(resolved.getCurrentLyricIndex())?.let { return it }
+            resolved.getLyricAt(resolved.currentLyricIndex)?.let { return it }
         }
         return resolved.getLyric()
     }
@@ -957,7 +961,7 @@ class SuperLyricLyricProducer(
      */
     override fun fullSongSnapshot(): LyricSongSnapshot? {
         val data = latestFullData ?: return null
-        val lines = data.getAllLyrics() ?: return null
+        val lines = data.allLyrics.takeIf { it.isNotEmpty() } ?: return null
         if (lines.isEmpty()) return null
         val trackUri = trackUriOf(data)
         val durationMs = durationOf(data, lines)
@@ -996,8 +1000,8 @@ class SuperLyricLyricProducer(
                         startMs = line.startTime,
                         endMs = line.endTime,
                         text = line.text,
-                        translation = line.getTranslation().orEmpty(),
-                        roma = line.getSecondary().orEmpty(),
+                        translation = line.translation.orEmpty(),
+                        roma = line.phonetic.orEmpty(),
                         words = line.words?.map { it.toLyricWord() }?.takeIf { it.isNotEmpty() }
                     )
                 }
@@ -1015,7 +1019,7 @@ class SuperLyricLyricProducer(
     }
 
     /** 快照歌长:优先服务端总时长,缺失时退回末行结束时间。 */
-    private fun durationOf(data: SuperLyricData, lines: Array<SuperLyricLine>): Long =
+    private fun durationOf(data: SlData, lines: List<ApiLine>): Long =
         data.takeIf { it.hasDuration() }?.duration
             ?: lines.lastOrNull()?.endTime
             ?: 0L
@@ -1031,22 +1035,22 @@ class SuperLyricLyricProducer(
      *
      * 行内容真变化（译/副文本补到、词表细化、整曲替换）会让指纹失配，快照照常重建。
      */
-    private fun contentSignature(lines: Array<SuperLyricLine>): Long {
+    private fun contentSignature(lines: List<ApiLine>): Long {
         var hash = SIGNATURE_SEED
         hash = mixSignature(hash, lines.size.toLong())
         for (line in lines) {
             hash = mixSignature(hash, line.startTime)
             hash = mixSignature(hash, line.endTime)
             hash = mixSignature(hash, line.text.hashCode().toLong())
-            hash = mixSignature(hash, line.getTranslation()?.hashCode()?.toLong() ?: -1L)
-            hash = mixSignature(hash, line.getSecondary()?.hashCode()?.toLong() ?: -1L)
+            hash = mixSignature(hash, line.translation?.hashCode()?.toLong() ?: -1L)
+            hash = mixSignature(hash, line.phonetic?.hashCode()?.toLong() ?: -1L)
             val words = line.words
             hash = mixSignature(hash, (words?.size ?: -1).toLong())
             if (words != null) {
                 for (word in words) {
                     hash = mixSignature(hash, word.startTime)
                     hash = mixSignature(hash, word.endTime)
-                    hash = mixSignature(hash, word.word.hashCode().toLong())
+                    hash = mixSignature(hash, word.text.hashCode().toLong())
                 }
             }
         }
@@ -1063,7 +1067,7 @@ class SuperLyricLyricProducer(
     /**
      * 会话标识:3.7 起 `lyricId` 是稳定身份(也是缓存自愈的键),优先用它;旧模块退回标题。
      */
-    private fun trackUriOf(data: SuperLyricData?): String =
+    private fun trackUriOf(data: SlData?): String =
         data?.takeIf { it.hasLyricId() }?.lyricId
             ?.let { "superlyric:$it" }
             ?: "superlyric:${data?.title.orEmpty()}"
@@ -1085,7 +1089,7 @@ class SuperLyricLyricProducer(
     }
 
     /**
-     * Build and emit a [LyricProducerState] from the selected active [SuperLyricLine] (or null to
+     * Build and emit a [LyricProducerState] from the selected active [ApiLine] (or null to
      * keep only metadata).
      *
      * 下一行:
@@ -1109,8 +1113,8 @@ class SuperLyricLyricProducer(
      *   暂停驻留态需要把 playing 置 false、speed 置 0、采样时刻取探测时刻。
      */
     private fun emit(
-        line: SuperLyricLine?,
-        data: SuperLyricData?,
+        line: ApiLine?,
+        data: SlData?,
         indexedRow: Boolean,
         activeIndexOverride: Int? = null,
         positionMsOverride: Long? = null,
@@ -1155,8 +1159,6 @@ class SuperLyricLyricProducer(
             else -> -1
         }
         val nextAll = if (lyricIndex >= 0) allLyrics?.getOrNull(lyricIndex + 1) else null
-        // 旧路径(无 allLyrics 或下标不可信):`secondary` 是下一行,保留旧启发式。
-        val legacySecondary = data?.takeIf { it.hasSecondary() }?.secondary
         // 多行栈「未唱几行」:全曲包路径从下一行起连续取非空行,最多 MULTI_LINE_NEXT_LINES_MAX 条,
         // 第 1 条与 nextLine 同源。旧路径只有单行前瞻,诚实留空,由多行栈回落到 nextLine。
         val upcomingLines = if (lyricIndex >= 0 && allLyrics != null) {
@@ -1172,20 +1174,9 @@ class SuperLyricLyricProducer(
             emptyList()
         }
 
-        // 翻译/罗马音:全曲包路径优先行级字段(3.7 行模型),缺失时回落 data 级;旧路径沿用
-        // data 级翻译、罗马音恒空(旧版模块 data.secondary 是下一行,不能当罗马音用)。
-        val translatedLine = if (allLyrics != null) {
-            line?.takeIf { it.hasTranslation() }?.translation
-                ?: data?.takeIf { it.hasTranslation() }?.translation?.text.orEmpty()
-        } else {
-            data?.translation?.text.orEmpty()
-        }
-        val romanizedLine = if (allLyrics != null) {
-            line?.takeIf { it.hasSecondary() }?.secondary
-                ?: data?.takeIf { it.hasSecondary() }?.secondary?.text.orEmpty()
-        } else {
-            ""
-        }
+        // 翻译/罗马音:5.0 模型直接挂在行上(translation / phonetic);行缺失时为空。
+        val translatedLine = line?.translation.orEmpty()
+        val romanizedLine = line?.phonetic.orEmpty()
 
         // 歌长/进度:3.7 起服务端给出整曲时长与当前点位;缺失(旧模块)保持旧值(行末/行首)。
         // 歌长下限钳到行窗末尾、进度钳进 [0, 歌长]:AOD 快照校验要求 lineEndMs ≤ durationMs、
@@ -1228,7 +1219,9 @@ class SuperLyricLyricProducer(
             // 文档存在、只是还没唱到第一行。长前奏下不能据此判纯音乐(见 lyricPending)。
             // 3.4/3.5 旧模块没有 lyricId,逐行包 line 恒非空,恒为 false,行为不变。
             lyricPending = line == null && data?.hasLyricId() == true,
-            alignedRight = false,
+            // 5.0 的 Line.isDuet(对唱副声部行,如 Apple Music 右对齐行)直接映射分侧。
+            alignedRight = line?.isDuet == true,
+            alignedRightMarkers = line?.isDuet == true,
             lineStartMs = window?.beginMs ?: 0L,
             lineEndMs = window?.endMs ?: 0L,
             ruby = emptyList(),
@@ -1237,22 +1230,18 @@ class SuperLyricLyricProducer(
             nextLineStartMs = if (lyricIndex >= 0) {
                 nextAll?.startTime?.takeIf { it > 0L }
             } else {
-                legacySecondary?.startTime ?: window?.endMs?.takeIf { it > 0L }
+                window?.endMs?.takeIf { it > 0L }
             },
-            nextLine = if (lyricIndex >= 0) {
-                nextAll?.text.orEmpty()
-            } else {
-                legacySecondary?.text.orEmpty()
-            },
-            nextLineRomanized = nextAll?.takeIf { it.hasSecondary() }?.secondary.orEmpty(),
-            nextLineTranslated = nextAll?.takeIf { it.hasTranslation() }?.translation.orEmpty(),
+            nextLine = if (lyricIndex >= 0) nextAll?.text.orEmpty() else "",
+            nextLineRomanized = nextAll?.phonetic.orEmpty(),
+            nextLineTranslated = nextAll?.translation.orEmpty(),
             upcomingLines = upcomingLines,
             staleAfterMs = LINE_EVENT_STALE_AFTER_MS
         )
     }
 
-    private fun SuperLyricWord.toLyricWord() = LyricWord(
-        text = word,
+    private fun ApiWord.toLyricWord() = LyricWord(
+        text = text,
         romanized = "",
         startMs = startTime,
         endMs = endTime,

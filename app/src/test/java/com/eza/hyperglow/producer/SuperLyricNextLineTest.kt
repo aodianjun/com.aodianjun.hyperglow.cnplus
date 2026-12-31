@@ -33,7 +33,7 @@ class SuperLyricNextLineTest {
             )
         )
 
-        producer.listener.onLyric(slView(lyric, index = 0, position = 10_000L))
+        producer.deliver(slView(lyric, index = 0, position = 10_000L))
 
         val state = producer.state.value
         assertEquals("next line", state?.nextLine)
@@ -52,7 +52,7 @@ class SuperLyricNextLineTest {
             lines = listOf(slLine("only line", 10_000L, 12_000L))
         )
 
-        producer.listener.onLyric(slView(lyric, index = 0, position = 10_000L))
+        producer.deliver(slView(lyric, index = 0, position = 10_000L))
 
         val state = producer.state.value
         assertEquals("", state?.nextLine)
@@ -68,7 +68,7 @@ class SuperLyricNextLineTest {
             lines = listOf(slLine("current line", 0L, 0L))
         )
 
-        producer.listener.onLyric(slView(lyric, index = 0, position = 0L))
+        producer.deliver(slView(lyric, index = 0, position = 0L))
 
         assertNull(producer.state.value?.nextLineStartMs)
     }
@@ -84,7 +84,7 @@ class SuperLyricNextLineTest {
             lines = listOf(slLine("current line", 10_000L, 12_000L))
         )
 
-        producer.listener.onLyric(slView(lyric, index = 0, position = 10_000L))
+        producer.deliver(slView(lyric, index = 0, position = 10_000L))
 
         val state = producer.state.value
         assertEquals(SuperLyricLyricProducer.LINE_EVENT_STALE_AFTER_MS, state?.staleAfterMs)
@@ -111,7 +111,7 @@ class SuperLyricNextLineTest {
             )
         )
 
-        producer.listener.onLyric(slView(lyric, index = 0, position = 10_000L))
+        producer.deliver(slView(lyric, index = 0, position = 10_000L))
 
         val state = producer.state.value
         assertEquals("next line", state?.nextLine)
@@ -136,7 +136,7 @@ class SuperLyricNextLineTest {
             lines = listOf(slLine("only line", 10_000L, 12_000L))
         )
 
-        producer.listener.onLyric(slView(lyric, index = 0, position = 10_000L))
+        producer.deliver(slView(lyric, index = 0, position = 10_000L))
 
         val state = producer.state.value
         assertEquals("", state?.nextLine)

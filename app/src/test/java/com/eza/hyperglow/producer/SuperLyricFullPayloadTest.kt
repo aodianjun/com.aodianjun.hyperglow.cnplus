@@ -1,8 +1,7 @@
 package com.eza.hyperglow.producer
 
-import com.hchen.superlyricapi.SuperLyricData
-import com.hchen.superlyricapi.SuperLyricLine
-import com.hchen.superlyricapi.SuperLyricWord
+import com.hchen.superlyricapi.model.Line
+import com.hchen.superlyricapi.model.Word
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -47,34 +46,31 @@ class SuperLyricFullPayloadTest {
         endMs: Long,
         translation: String? = null,
         secondary: String? = null,
-        words: Array<SuperLyricWord>? = null
-    ): SuperLyricLine = SuperLyricLine(text, words, translation, secondary, startMs, endMs)
+        words: List<Word>? = null
+    ): Line = slLine(text, startMs, endMs, translation = translation, phonetic = secondary, words = words)
 
     /** 官方发布端约定：全量包携带整首行表、当前行下标，`lyric` 填首行（兼容旧接收端）。 */
     private fun fullPayload(
         lyricId: String,
-        lines: Array<SuperLyricLine>,
+        lines: List<Line>,
         currentIndex: Int = 0,
         durationMs: Long = 0L,
         positionMs: Long = -1L,
         title: String = FULL_TITLE,
         artist: String = FULL_ARTIST
-    ): SuperLyricData = SuperLyricData().apply {
-        setTitle(title)
-        setArtist(artist)
-        setLyricId(lyricId)
-        setAllLyrics(lines)
-        setCurrentLyricIndex(currentIndex)
-        setLyric(lines.first())
-        if (durationMs > 0L) setDuration(durationMs)
-        if (positionMs >= 0L) setPosition(positionMs)
-    }
+    ): SlTestView = slView(
+        lyric = slLyric(lyricId, title, artist, lines, durationMs),
+        index = currentIndex,
+        position = if (positionMs >= 0L) positionMs else 0L,
+        // 沿用旧语义：有活动行即视为播放（state=null → producer 按 line != null 判定）。
+        state = null
+    )
 
     @Test
     fun fullPayloadSelectsLineByCurrentIndexNotFirstLine() {
         // 冷启动全曲包：lyric=首行（官方约定）但下标指向第 3 行 → 活动行必须按下标取，
         // 否则整首歌被钉在第一行（本适配最容易踩的坑）。
-        val lines = arrayOf(
+        val lines = listOf(
             line("line 0", 0L, 2_000L),
             line("line 1", 2_000L, 4_000L),
             line("line 2", 4_000L, 6_000L),
@@ -95,14 +91,14 @@ class SuperLyricFullPayloadTest {
     fun fullPayloadLineLevelTranslationSecondaryAndWordsFeedState() {
         // 行级 translation/secondary 直接映射；罗马音此前恒为空（旧版模块 data.secondary
         // 是下一行，不能当罗马音用，故只在全曲包路径取行级副歌词）。
-        val lines = arrayOf(
+        val lines = listOf(
             line("l0", 0L, 1_000L),
             line(
                 "l1", 1_000L, 2_000L,
                 translation = "译1", secondary = "ro1",
-                words = arrayOf(
-                    SuperLyricWord("l", 1_000L, 1_500L),
-                    SuperLyricWord("1", 1_500L, 2_000L)
+                words = listOf(
+                    slWord("l", 1_000L, 1_500L),
+                    slWord("1", 1_500L, 2_000L)
                 )
             ),
             line("l2", 2_000L, 3_000L, translation = "译2", secondary = "ro2")
@@ -123,7 +119,7 @@ class SuperLyricFullPayloadTest {
 
     @Test
     fun fullPayloadMapsDurationPositionAndLyricIdTrackUri() {
-        val lines = arrayOf(line("l0", 10_000L, 12_000L), line("l1", 12_000L, 14_000L))
+        val lines = listOf(line("l0", 10_000L, 12_000L), line("l1", 12_000L, 14_000L))
 
         producer.receiver.onLyric(
             "netease",
@@ -142,7 +138,7 @@ class SuperLyricFullPayloadTest {
     @Test
     fun viewWithoutDurationFallsBackToLastLineEnd() {
         // 服务端没给歌长时退回末行结束时间;position 是 v4 帧的必带字段,原样发射(0 合法)。
-        val lines = arrayOf(line("l0", 10_000L, 12_000L), line("l1", 12_000L, 14_000L))
+        val lines = listOf(line("l0", 10_000L, 12_000L), line("l1", 12_000L, 14_000L))
 
         producer.receiver.onLyric("netease", fullPayload("nodur-1", lines, currentIndex = 1))
 
@@ -155,11 +151,11 @@ class SuperLyricFullPayloadTest {
     fun fullPayloadClampsDurationAndPositionIntoValidFrame() {
         // AOD 快照校验要求 lineEndMs ≤ durationMs 且 positionMs ∈ [0, durationMs]：
         // 服务端歌长比行窗还短、点位越过歌尾时钳制，避免整帧被拒收（歌词整段不刷新）。
-        val lines = arrayOf(
+        val lines = listOf(
             line("l0", 0L, 5_000L),
             line(
                 "l1", 5_000L, 9_000L,
-                words = arrayOf(SuperLyricWord("尾", 9_500L, 12_000L))
+                words = listOf(slWord("尾", 9_500L, 12_000L))
             )
         )
 
@@ -179,14 +175,14 @@ class SuperLyricFullPayloadTest {
 
     @Test
     fun fullSongSnapshotCarriesRowsAndSessionTriple() {
-        val lines = arrayOf(
+        val lines = listOf(
             line("l0", 0L, 2_000L),
             line(
                 "l1", 2_000L, 4_000L,
                 translation = "译1", secondary = "ro1",
-                words = arrayOf(
-                    SuperLyricWord("l", 2_000L, 3_000L),
-                    SuperLyricWord("1", 3_000L, 4_000L)
+                words = listOf(
+                    slWord("l", 2_000L, 3_000L),
+                    slWord("1", 3_000L, 4_000L)
                 )
             ),
             line("l2", 4_000L, 6_000L)
@@ -217,7 +213,7 @@ class SuperLyricFullPayloadTest {
 
     @Test
     fun fullSongSnapshotIsCachedWithinSessionAndRebuiltOnTrackChange() {
-        val lines = arrayOf(line("l0", 0L, 2_000L), line("l1", 2_000L, 4_000L))
+        val lines = listOf(line("l0", 0L, 2_000L), line("l1", 2_000L, 4_000L))
         producer.receiver.onLyric(
             "netease",
             fullPayload("cache-1", lines, currentIndex = 1, durationMs = 60_000L)
@@ -228,7 +224,7 @@ class SuperLyricFullPayloadTest {
         assertSame(first, producer.fullSongSnapshot())
 
         // 换歌（新 lyricId/新数组）→ 缓存失效并重建。
-        val nextLines = arrayOf(line("n0", 0L, 2_000L))
+        val nextLines = listOf(line("n0", 0L, 2_000L))
         producer.receiver.onLyric(
             "netease",
             fullPayload("cache-2", nextLines, durationMs = 30_000L)
@@ -244,7 +240,7 @@ class SuperLyricFullPayloadTest {
         // SuperLyric 4.2 起服务端每跨一行重发整曲包：接收侧拿到的是全新数组与全新行对象，
         // 内容不变。快照必须复用同一实例，否则插件链每行重跑、AOD 每行重投影
         // （真机症状：整首歌期间 chain scheduled 与快照重建各出现每行一次）。
-        val first = arrayOf(line("r0", 0L, 2_000L), line("r1", 2_000L, 4_000L))
+        val first = listOf(line("r0", 0L, 2_000L), line("r1", 2_000L, 4_000L))
         producer.receiver.onLyric(
             "netease",
             fullPayload("reuse-1", first, currentIndex = 0, durationMs = 60_000L)
@@ -253,7 +249,7 @@ class SuperLyricFullPayloadTest {
         assertNotNull(snapshot)
 
         // 同一首歌的下一行：新数组、新行对象，内容逐字段相同（模拟 4.2 的 toLegacyFull）。
-        val resent = arrayOf(line("r0", 0L, 2_000L), line("r1", 2_000L, 4_000L))
+        val resent = listOf(line("r0", 0L, 2_000L), line("r1", 2_000L, 4_000L))
         producer.receiver.onLyric(
             "netease",
             fullPayload("reuse-1", resent, currentIndex = 1, durationMs = 60_000L)
@@ -267,7 +263,7 @@ class SuperLyricFullPayloadTest {
     fun perLineFullPayloadRebuildsSnapshotWhenRowsChange() {
         // 内容指纹只认「行内容没变」：行级翻译后补、词表细化、整曲替换都必须让快照重建，
         // 否则插件链会一直看到旧的空翻译行。
-        val plain = arrayOf(line("t0", 0L, 2_000L), line("t1", 2_000L, 4_000L))
+        val plain = listOf(line("t0", 0L, 2_000L), line("t1", 2_000L, 4_000L))
         producer.receiver.onLyric(
             "netease",
             fullPayload("reuse-2", plain, currentIndex = 0, durationMs = 60_000L)
@@ -277,7 +273,7 @@ class SuperLyricFullPayloadTest {
         assertEquals("", snapshot!!.rows.first().translation)
 
         // 4.2 的下一次整曲包把翻译带了下来：数组还是新的，但内容变了。
-        val translated = arrayOf(
+        val translated = listOf(
             line("t0", 0L, 2_000L, translation = "译0"),
             line("t1", 2_000L, 4_000L)
         )
@@ -302,7 +298,7 @@ class SuperLyricFullPayloadTest {
             lines = listOf(slLine("p0", 0L, 2_000L), slLine("p1", 2_000L, 4_000L)),
             duration = 240_000L
         )
-        producer.listener.onLyric(slView(lyric, index = -1, position = 0L))
+        producer.deliver(slView(lyric, index = -1, position = 0L))
 
         val state = producer.state.value
         assertEquals("", state?.line)
@@ -314,23 +310,14 @@ class SuperLyricFullPayloadTest {
 
     @Test
     fun firstLineClearsLyricsPending() {
-        val metadata = SuperLyricData().apply {
-            setTitle("Pending Two")
-            setArtist("Pending Artist")
-            setLyricId("pending-2")
-            setDuration(240_000L)
-        }
-        producer.receiver.onLyric("netease", metadata)
+        val lines = listOf(line("p0", 0L, 2_000L), line("p1", 2_000L, 4_000L))
+        val lyric = slLyric("pending-2", "Pending Two", "Pending Artist", lines, 240_000L)
 
-        val lines = arrayOf(line("p0", 0L, 2_000L), line("p1", 2_000L, 4_000L))
-        producer.receiver.onLyric(
-            "netease",
-            fullPayload(
-                "pending-2", lines, currentIndex = 0, durationMs = 240_000L,
-                title = "Pending Two", artist = "Pending Artist"
-            )
-        )
+        // 首句前(index=-1):整首行表已有但还没有活动行 → lyricPending。
+        producer.deliver(slView(lyric, index = -1, position = 0L))
+        assertTrue(producer.state.value?.lyricPending == true)
 
+        producer.deliver(slView(lyric, index = 0, position = 0L))
         val state = producer.state.value
         assertEquals("p0", state?.line)
         assertEquals(LyricKind.LINE, state?.lyricKind)
@@ -349,10 +336,10 @@ class SuperLyricFullPayloadTest {
         )
         val lyric = slLyric("compose-1", FULL_TITLE, FULL_ARTIST, lines, 60_000L)
 
-        producer.listener.onLyric(slView(lyric, index = 0, position = 0L))
+        producer.deliver(slView(lyric, index = 0, position = 0L))
         val before = producer.fullSongSnapshot()
 
-        producer.listener.onLyric(slView(lyric, index = 2, position = 4_000L))
+        producer.deliver(slView(lyric, index = 2, position = 4_000L))
 
         val state = producer.state.value
         assertEquals("d2", state?.line)
@@ -385,7 +372,7 @@ class SuperLyricFullPayloadTest {
             OWNER_PUBLISHER,
             fullPayload(
                 "owner-1",
-                arrayOf(line("owner line", 0L, 2_000L)),
+                listOf(line("owner line", 0L, 2_000L)),
                 title = "Owner One Song"
             )
         )
@@ -395,7 +382,7 @@ class SuperLyricFullPayloadTest {
             TEST_PUBLISHER,
             fullPayload(
                 "intruder-1",
-                arrayOf(line("intruder line", 0L, 2_000L)),
+                listOf(line("intruder line", 0L, 2_000L)),
                 title = "Intruder One Song"
             )
         )
@@ -414,7 +401,7 @@ class SuperLyricFullPayloadTest {
             OWNER_PUBLISHER,
             fullPayload(
                 "owner-2",
-                arrayOf(line("owner stop line", 0L, 2_000L)),
+                listOf(line("owner stop line", 0L, 2_000L)),
                 title = "Owner Two Song"
             )
         )
@@ -428,31 +415,12 @@ class SuperLyricFullPayloadTest {
     }
 
     @Test
-    fun foreignEmptyPayloadDoesNotClearLiveOwner() {
-        publisherProducer.receiver.onLyric(
-            OWNER_PUBLISHER,
-            fullPayload(
-                "owner-3",
-                arrayOf(line("owner empty line", 0L, 2_000L)),
-                title = "Owner Three Song"
-            )
-        )
-
-        publisherProducer.receiver.onLyric(TEST_PUBLISHER, SuperLyricData())
-
-        val state = publisherProducer.state.value
-        assertNotNull(state)
-        assertEquals("owner empty line", state?.line)
-        assertEquals("Owner Three Song", state?.title)
-    }
-
-    @Test
     fun ownerStopClearsStateAndReleasesOwnership() {
         publisherProducer.receiver.onLyric(
             OWNER_PUBLISHER,
             fullPayload(
                 "owner-4",
-                arrayOf(line("owner release line", 0L, 2_000L)),
+                listOf(line("owner release line", 0L, 2_000L)),
                 title = "Owner Four Song"
             )
         )
@@ -465,7 +433,7 @@ class SuperLyricFullPayloadTest {
             TEST_PUBLISHER,
             fullPayload(
                 "new-owner-4",
-                arrayOf(line("new owner line", 0L, 2_000L)),
+                listOf(line("new owner line", 0L, 2_000L)),
                 title = "New Owner Four Song"
             )
         )
@@ -483,7 +451,7 @@ class SuperLyricFullPayloadTest {
             OWNER_PUBLISHER,
             fullPayload(
                 "owner-5",
-                arrayOf(line("stale owner line", 0L, 2_000L)),
+                listOf(line("stale owner line", 0L, 2_000L)),
                 title = "Owner Five Song"
             )
         )
@@ -493,7 +461,7 @@ class SuperLyricFullPayloadTest {
             TEST_PUBLISHER,
             fullPayload(
                 "switch-5",
-                arrayOf(line("switch line", 0L, 2_000L)),
+                listOf(line("switch line", 0L, 2_000L)),
                 title = "Switch Five Song"
             )
         )
@@ -514,7 +482,7 @@ class SuperLyricFullPayloadTest {
             OWNER_PUBLISHER,
             fullPayload(
                 "owner-7",
-                arrayOf(line("owner seven line", 0L, 2_000L)),
+                listOf(line("owner seven line", 0L, 2_000L)),
                 title = "Owner Seven Song"
             )
         )
@@ -525,7 +493,7 @@ class SuperLyricFullPayloadTest {
             TEST_PUBLISHER,
             fullPayload(
                 "intruder-7",
-                arrayOf(line("intruder seven line", 0L, 2_000L)),
+                listOf(line("intruder seven line", 0L, 2_000L)),
                 title = "Intruder Seven Song"
             )
         )
@@ -538,7 +506,7 @@ class SuperLyricFullPayloadTest {
             TEST_PUBLISHER,
             fullPayload(
                 "switch-7",
-                arrayOf(line("switch seven line", 0L, 2_000L)),
+                listOf(line("switch seven line", 0L, 2_000L)),
                 title = "Switch Seven Song"
             )
         )
@@ -553,7 +521,7 @@ class SuperLyricFullPayloadTest {
             OWNER_PUBLISHER,
             fullPayload(
                 "owner-6",
-                arrayOf(line("owner six line", 0L, 2_000L)),
+                listOf(line("owner six line", 0L, 2_000L)),
                 title = "Owner Six Song"
             )
         )
@@ -564,7 +532,7 @@ class SuperLyricFullPayloadTest {
             null,
             fullPayload(
                 "null-6",
-                arrayOf(line("null publisher line", 0L, 2_000L)),
+                listOf(line("null publisher line", 0L, 2_000L)),
                 title = "Null Six Song"
             )
         )
@@ -575,7 +543,7 @@ class SuperLyricFullPayloadTest {
             TEST_PUBLISHER,
             fullPayload(
                 "intruder-6",
-                arrayOf(line("intruder six line", 0L, 2_000L)),
+                listOf(line("intruder six line", 0L, 2_000L)),
                 title = "Intruder Six Song"
             )
         )
